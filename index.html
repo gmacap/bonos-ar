@@ -41,6 +41,10 @@
   --warn:#d4a96a;--warn-dim:#2e2412;
   --info:#7ab3d4;--info-dim:#121f2a;
   --danger:#d47a7a;--danger-dim:#2e1a1a;
+  /* El color de una variación: verde lo que se lee bien (sube un precio, baja
+     un spread), rojo lo contrario. En los temas oscuros son --accent2 y
+     --danger; el claro tiene los suyos. */
+  --var-pos:#6eb868;--var-neg:#d47a7a;
   --mono:'DM Mono',monospace;--serif:'Fraunces',serif;
   /* Los renglones de las tablas: uno de cada dos más claro, bien marcado para
      no saltar de renglón en tablas anchas, y el que está bajo el mouse. */
@@ -56,6 +60,7 @@ body.theme-mid{
   --warn:#d4a96a;--warn-dim:#2e2412;
   --info:#7ab3d4;--info-dim:#162130;
   --danger:#d47a7a;--danger-dim:#321f1f;
+  --var-pos:#5aaa54;--var-neg:#d47a7a;
   --zebra:rgba(255,255,255,.07);--fila-hover:rgba(142,204,136,.17);
 }
 /* TEMA CLARO */
@@ -68,6 +73,11 @@ body.theme-light{
   --warn:#6a3a00;--warn-dim:#f0d8b0;
   --info:#08406e;--info-dim:#b4d0ec;
   --danger:#7a1010;--danger-dim:#f0c4c4;
+  /* Con --accent2 y --danger (#0e480a, #7a1010) la variación casi no se
+     distinguía del texto: verde y rojo tan oscuros se leían negros. Estos se
+     ven verde y rojo y pasan 4,5:1 sobre todos los fondos claros, también la
+     fila alternada y la que está bajo el mouse (4,8 y 4,7:1 en la peor). */
+  --var-pos:#086a2a;--var-neg:#b42318;
   --zebra:rgba(20,60,20,.075);--fila-hover:rgba(20,94,16,.14);
 }
 /* Ajustes específicos tema claro para mejor legibilidad */
@@ -610,8 +620,9 @@ section.plegada>div:first-child,.lic-tus.plegada>div:first-child{margin-bottom:0
 .c-green{color:var(--accent);}
 .c-amber{color:var(--warn);}
 .c-blue{color:var(--info);}
-.c-chg-pos{color:var(--accent2);font-size:var(--fs11);}
-.c-chg-neg{color:var(--danger);font-size:var(--fs11);}
+.c-chg-pos{color:var(--var-pos);font-size:var(--fs11);}
+.c-chg-neg{color:var(--var-neg);font-size:var(--fs11);}
+body.theme-light .c-chg-pos,body.theme-light .c-chg-neg{font-weight:500;}
 tbody tr.selected .cv{color:var(--accent2);}
 tbody tr.selected .c-ticker{color:var(--accent);}
 
@@ -8195,7 +8206,7 @@ function dlkRenderIndexStrip(){
       <td style="padding:4px 8px;font-size:var(--fs12);color:${esHoy?'var(--accent)':'var(--text2)'};font-family:var(--mono)">${r.fecha.split('-').reverse().join('/')}</td>
       <td style="padding:4px 8px;text-align:right;font-size:var(--fs12);color:${esHoy?'var(--accent)':'var(--text)'};font-family:var(--mono)">$${r.valor.toFixed(4)}</td>
       <td style="padding:4px 8px;text-align:right;font-size:var(--fs12);${clrD}">${varDStr}</td>
-      <td style="padding:4px 8px;text-align:right;font-size:var(--fs12);color:${v30!=null?(v30>=0?'var(--accent2)':'var(--danger)'):'var(--text3)'}">${v30!=null?(v30>=0?'+':'')+v30.toFixed(2)+'%':'—'}</td>
+      <td style="padding:4px 8px;text-align:right;font-size:var(--fs12);color:${v30!=null?(v30>=0?'var(--var-pos)':'var(--var-neg)'):'var(--text3)'}">${v30!=null?(v30>=0?'+':'')+v30.toFixed(2)+'%':'—'}</td>
     </tr>`;
   }).join('');
 }
@@ -8349,7 +8360,7 @@ function cerRenderIndexStrip(){
     const prev365=sorted.find(x=>x.fecha<=fmtDate(new Date(parseDate(r.fecha).getTime()-365*86400000)));
     const var365=prev365?(r.valor/prev365.valor-1)*100:null;
     const clr=c=>c==null?'<span style="color:var(--text3)">—</span>'
-      :`<span style="color:${c>=0?'var(--accent2)':'var(--danger)'}">${c>=0?'+':''}${c.toFixed(4)}%</span>`;
+      :`<span style="color:${c>=0?'var(--var-pos)':'var(--var-neg)'}">${c>=0?'+':''}${c.toFixed(4)}%</span>`;
     return `<tr style="border-bottom:1px solid var(--border)${i===0?' background:var(--accent-dim)':''}">
       <td style="padding:4px 8px;color:${i===0?'var(--accent)':'var(--text2)'};font-size:var(--fs12)">${r.fecha.split('-').reverse().join('/')}</td>
       <td style="padding:4px 8px;text-align:right;color:${i===0?'var(--accent)':'var(--text)'};font-family:var(--mono);font-size:var(--fs12)">${r.valor.toFixed(6)}</td>
@@ -13451,7 +13462,7 @@ function betrCelda(ticker){
   if(!elegidos.length)return td(boton('elegir CER')+indLinea());
   const r=betrDe(ticker,elegidos);
   if(r.error)return td(`<span style="color:var(--danger);font-size:var(--fs9)">${betrEsc(r.error)}</span><br>${boton('cambiar')}`);
-  const col=r.tnaReal>=0?'var(--accent2)':'var(--danger)';
+  const col=r.tnaReal>=0?'var(--var-pos)':'var(--var-neg)';
   const avisos=[];
   if(r.pocoConfiable)avisos.push(`<span title="Quedan ${r.dias.proy} días hábiles por proyectar: el despeje amplifica cualquier error de precio" style="color:var(--warn)">⚠</span>`);
   if(r.extrapola)avisos.push(`<span title="Los CER elegidos no rodean al vencimiento del bono: la tasa se extrapola" style="color:var(--warn)">↗</span>`);
@@ -20464,7 +20475,7 @@ function susRenderPanel(sec,D){
   if(!res)return;
   const mk=(man,mkt,fmt)=>man?` <span style="font-size:var(--fs10);color:var(--text3)">(manual · mercado ${fmt(mkt)})</span>`:'';
   const refTxt=r.ref?(r.ref.k?`${r.ref.k}${Math.abs(r.ref.g)>0?` (${r.ref.g>0?'+':'−'}${Math.abs(r.ref.g)} d)`:''}`:'curva de dollar linked'):'—';
-  const difCol=v=>v==null?'var(--text3)':v>=0?'var(--accent2)':'var(--danger)';
+  const difCol=v=>v==null?'var(--text3)':v>=0?'var(--var-pos)':'var(--var-neg)';
   res.innerHTML=`
     <div class="section-label">Parámetros</div>
     <table class="res-table" style="margin-bottom:12px">
@@ -22057,7 +22068,7 @@ function spreadLegRender(){
   rows.sort((a,b)=>a.vcto>b.vcto?1:-1);
   const fmt=v=>{
     if(v==null)return'<span style="color:var(--text3)">—</span>';
-    const col=v>=0?'var(--accent2)':'var(--danger)';
+    const col=v>=0?'var(--var-pos)':'var(--var-neg)';
     return`<span style="color:${col}">${v>=0?'+':''}${v.toFixed(2)}%</span>`;
   };
   slegHistRender().catch(e=>console.warn('[sleg]',e.message));
@@ -22646,7 +22657,7 @@ async function desvRender(sec){
     return`<tr onclick="desvSet('${sec}','bono','${f.ticker}')" style="cursor:pointer;${act?'background:var(--surface2)':''}">
       <td style="${td};text-align:left;color:var(--accent2);font-weight:600">${f.ticker}${f.dual?`<span title="${f.vs==='propia'?`Dual ${DUAL_COMBO_NOMBRE[f.combo]||''}: se mide contra la curva de los duales de su combinación`:`Dual ${DUAL_COMBO_NOMBRE[f.combo]||''}: se mide contra la curva de los bonos puros, sin entrar a su ajuste`}" style="color:var(--info);font-weight:400"> d</span>`:''}</td>
       <td style="${td};color:var(--text3)">${c.eje==='dias'?Math.round(f.x):desvN(f.x,2)}</td>
-      <td style="${td};color:${f.actual>=0?'var(--accent)':'var(--danger)'}">${f.actual>=0?'+':''}${Math.round(f.actual)}</td>
+      <td style="${td};color:${f.actual>=0?'var(--var-pos)':'var(--var-neg)'}">${f.actual>=0?'+':''}${Math.round(f.actual)}</td>
       <td style="${td}">${st?Math.round(st.media):'—'}</td><td style="${td}">${st?Math.round(st.sd):'—'}</td>
       <td style="${td};${zc};font-weight:600">${st?(z>=0?'+':'')+desvN(z):'—'}</td>
       <td style="${td}">${st?Math.round(st.pct)+'°':'—'}</td><td style="${td};color:var(--text3)">${f.hist.length}</td></tr>`;
@@ -30030,7 +30041,7 @@ function liqRender(sec){
         :(nota||'Estimado con las dos tasas promedio del MAE')+(hayOf?' · El BCRA publica con un día de atraso: esta rueda todavía no salió.':''))
     +licTile('Resto del mercado',ult.resto!=null?'$ '+liqB(ult.resto)+' bill.':'—',null,nota||'Estimado: el volumen del MAE menos lo estimado para el BCRA')
     +licTile('Tasa promedio',`${licN(ult.t)}% · sin BCRA ${licN(ult.n)}%`,null,`TNA promedio ponderada de todo el REPO y sin las operaciones del BCRA, que toma a ${LIQ_TASA_BCRA}%`)
-    +(ant&&ant.val!=null&&ult.val!=null?licTile('BCRA contra la rueda anterior',(ult.val-ant.val>=0?'+':'')+liqB(ult.val-ant.val)+' bill.',ult.val>=ant.val?'var(--accent2)':'var(--danger)',`El ${liqDia(ant.f)} tomó $ ${liqB(ant.val)} bill.${ant.of!=null?'':' (estimado)'}`):'')
+    +(ant&&ant.val!=null&&ult.val!=null?licTile('BCRA contra la rueda anterior',(ult.val-ant.val>=0?'+':'')+liqB(ult.val-ant.val)+' bill.',ult.val>=ant.val?'var(--var-pos)':'var(--var-neg)',`El ${liqDia(ant.f)} tomó $ ${liqB(ant.val)} bill.${ant.of!=null?'':' (estimado)'}`):'')
     +(cmp.length?licTile(`Estimación vs. BCRA · ${cmp.length} ruedas`,`± ${liqB(medD)} bill. mediana`,null,
       `En las ${cmp.length} ruedas de la ventana con dato del BCRA, la estimación le erra por ${liqB(medD)} billones de mediana; `
       +`${absD.filter(a=>a<=0.05).length} quedan dentro de 0,05 billones, y la que más se aleja es la del ${liqDia(peor.f)}, por ${liqB(Math.abs(peor.d))}. `
@@ -30181,7 +30192,7 @@ function liqTileSerie(k,nombre,X,fmt,fmtD,tip){
   if(!u)return'';
   const ini=X.map(x=>liqDeBCRA(k,x.f)).find(v=>v!=null);
   const d=ini!=null?u.v-ini:null;
-  const delta=d!=null?` <span style="font-size:var(--fs10);color:${d>=0?'var(--accent2)':'var(--danger)'}">${d>=0?'+':'−'}${fmtD(Math.abs(d))}</span>`:'';
+  const delta=d!=null?` <span style="font-size:var(--fs10);color:${d>=0?'var(--var-pos)':'var(--var-neg)'}">${d>=0?'+':'−'}${fmtD(Math.abs(d))}</span>`:'';
   return licTile(`${nombre} · ${liqDia(u.f)}`,fmt(u.v)+delta,null,`${tip}. Dato del BCRA del ${liqDia(u.f)}${d!=null?`; en la ventana, ${d>=0?'+':'−'}${fmtD(Math.abs(d))}`:''}.`);
 }
 
@@ -33177,7 +33188,7 @@ function comFilaExternos(f){
 }
 
 const _comBps=v=>v==null||!isFinite(v)?'<span style="color:var(--text3)">—</span>'
-  :`<span style="color:${v>=0?'var(--danger)':'var(--accent)'}">${v>=0?'+':''}${Math.round(v)} bps</span>`;
+  :`<span style="color:${v>=0?'var(--var-neg)':'var(--var-pos)'}">${v>=0?'+':''}${Math.round(v)} bps</span>`;
 
 function comTile(b,destacado){
   const esDias=b.ejeX==='dias';
@@ -33216,7 +33227,7 @@ function comFilaFX(f){
   const celda=k=>{
     const d=f.fx[k],su=d.esPct?'%':'';
     const va=d.esPct?_fS(d.var)+' pp':_fP(d.var);
-    const col=d.var==null?'var(--text3)':(d.var>=0?'var(--danger)':'var(--accent)');
+    const col=d.var==null?'var(--text3)':(d.var>=0?'var(--var-neg)':'var(--var-pos)');
     return `<span style="white-space:nowrap"><span style="color:var(--text3)">${k}</span> ${_fN(d.fin,2)}${su} <span style="color:${col}">${va}</span></span>`;
   };
   return `<div style="font-family:var(--mono);font-size:var(--fs11);display:flex;flex-wrap:wrap;gap:14px;padding:.6rem .85rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;margin-bottom:.7rem">${ks.map(celda).join('')}</div>`;
