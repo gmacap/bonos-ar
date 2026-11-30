@@ -11,6 +11,9 @@
 # Manda cuando cambia algo de esas tres filas (puntas, cantidades, volumen), a
 # lo sumo cada 5 segundos. Si la hoja se congela (Trader cerrado o sin
 # conexión), deja de mandar y la app vuelve sola a BYMA a los 90 segundos.
+# Arranca solo al iniciar sesión (acceso directo en la carpeta Inicio de
+# Windows) y puede hacerlo antes que Excel y Trader: espera a que la hoja se
+# mueva. Corre uno solo por sesión.
 #
 # La clave para el Worker va en la variable de entorno de usuario
 # BONOS_T0_TOKEN, nunca en este archivo: el repo es público.
@@ -145,21 +148,45 @@ if (-not $token) {
   exit 1
 }
 
-Log "T+0 en vivo: leo $Archivo cada $CadaSeg s y mando a $Worker cuando cambia. Ctrl+C para cortar."
-$ultimaFirma = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0
+# Uno solo por sesión: arranca solo al iniciar sesión, y un doble clic de más no
+# tiene que duplicar los envíos.
+$unico = New-Object Threading.Mutex($false, 'Local\bonos-ar-t0-puente')
+$tengo = $false
+try { $tengo = $unico.WaitOne(0) } catch [Threading.AbandonedMutexException] { $tengo = $true }
+if (-not $tengo) { Log 'Ya hay otro puente corriendo en esta sesión: cierro este.'; exit 0 }
+
+# El orden no importa: puede arrancar antes que Excel y que Trader. Sin la hoja
+# abierta, espera; con la hoja abierta pero quieta (Trader sin conectar, o el
+# archivo recién abierto con los precios de la última vez), también: manda sólo
+# lo que se movió desde la lectura anterior, así una hoja congelada nunca se
+# hace pasar por vivo.
+Log "T+0 en vivo: leo $Archivo cada $CadaSeg s y mando a $Worker cuando se mueve. Ctrl+C para cortar."
+$previa = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0; $ultimoMov = Get-Date
 while ($true) {
   Start-Sleep -Seconds ([Math]::Max($CadaSeg, $pausa)); $pausa = 0
   try { $d = Leer } catch { $d = "Excel no respondió ($($_.Exception.Message.Trim())); reintento." }
   if ($d -is [string]) {
     if ($estado -ne $d) { Log $d; $estado = $d }
+    $previa = $null
     continue
   }
-  if ($d.firma -eq $ultimaFirma) { continue }
+  $primera = $null -eq $previa
+  $movio = -not $primera -and ($d.firma -ne $previa)
+  $previa = $d.firma
+  if ($primera) { continue }
+  if (-not $movio) {
+    # Unos segundos sin cambios en plena rueda no son noticia; dos minutos, sí.
+    if ($estado -eq 'ok' -and ((Get-Date) - $ultimoMov).TotalSeconds -lt 120) { continue }
+    $quieta = 'La hoja está abierta pero quieta: espero que Trader la mueva (conectado y sincronizando).'
+    if ($estado -ne $quieta) { Log $quieta; $estado = $quieta }
+    continue
+  }
+  $ultimoMov = Get-Date
   try {
     $cuerpo = [Text.Encoding]::UTF8.GetBytes((Json $d.filas))
     [void](Invoke-RestMethod -Uri $Worker -Method Post -Body $cuerpo -TimeoutSec 15 `
       -ContentType 'application/json; charset=utf-8' -Headers @{ Authorization = "Bearer $token" })
-    $ultimaFirma = $d.firma; $mandados++
+    $mandados++
     if ($estado -ne 'ok') { Log 'Mandando.'; $estado = 'ok' }
   } catch {
     $st = 0; try { $st = [int]$_.Exception.Response.StatusCode } catch {}
