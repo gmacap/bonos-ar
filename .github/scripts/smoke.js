@@ -8296,12 +8296,16 @@ const omitir = (label, motivo) =>
   }
 
   // FX: spot, MEP, cable, canje y brecha con bid y offer, con el AL30. T+1 del
-  // libro de data912; T+0 vacío a propósito hasta que haya contado inmediato.
+  // libro de data912; T+0 del contado de BYMA, que sin respuesta queda vacío.
   console.log('\nFX');
   const fxs = await page.evaluate(async () => {
     const espera = ms => new Promise(r => setTimeout(r, ms));
-    const out = {}, antes = FX.libro, cerca = (a, b) => a != null && Math.abs(a - b) < 1e-9;
+    const out = {}, antes = FX.libro, antesCi = { ci: FX.ci, err: FX.ciErr }, cerca = (a, b) => a != null && Math.abs(a - b) < 1e-9;
+    // Con datos de prueba: el pedido real que dispara abrir la solapa los pisaría.
+    for (let k = 0; k < 120 && FX.pidiendo; k++) await espera(250);
+    const traer = fxTraer; fxTraer = async () => {};
     try {
+      FX.ci = null; FX.ciErr = 'prueba';
       const L = { al30: { bid: 1000, ask: 1010 }, al30d: { bid: 0.5, ask: 0.51 }, al30c: { bid: 0.48, ask: 0.49 } };
       const c = fxCalc(L, 1500);
       out.cuentas = cerca(c.mep.bid, 1000 / 0.51) && cerca(c.mep.ask, 1010 / 0.5) && cerca(c.ccl.bid, 1000 / 0.49) && cerca(c.ccl.ask, 1010 / 0.48)
@@ -8324,7 +8328,7 @@ const omitir = (label, motivo) =>
         && /AL30 \/ AL30D/.test(caja('mep').querySelector('.fx-caja-tit').title);
       out.t1 = filasDe('mep')[1].includes(n2(1000 / 0.51)) && filasDe('mep')[1].includes(n2(1010 / 0.5)) && filasDe('canje')[1].includes('+' + n2((0.5 / 0.49 - 1) * 100) + '%');
       out.t0 = ['mep', 'cable', 'canje', 'brecha'].every(k => { const tr = caja(k).querySelector('tbody tr');
-        return tr.classList.contains('fx-vacio') && /más adelante/.test(tr.title) && (filasDe(k)[0].match(/—/g) || []).length === 2; });
+        return tr.classList.contains('fx-vacio') && /BYMA.*no responde/.test(tr.title) && (filasDe(k)[0].match(/—/g) || []).length === 3; });
       out.puntas = filasDe('al30').length === 3;
       out.sub = [...document.querySelectorAll('#page-fx .calc-nav button')].some(b => b.textContent === 'FX');
       switchSection('usd'); switchUsdTab('usd-fx'); await espera(300);
@@ -8332,14 +8336,76 @@ const omitir = (label, motivo) =>
         && document.querySelectorAll('#page-usd-fx .fx-caja').length === 6
         && [...document.querySelectorAll('#page-usd-fx .calc-nav button')].some(b => b.textContent === 'FX');
     } catch (e) { out.err = e.message; }
-    finally { FX.libro = antes; fxPintar(); switchSection('pesos'); switchTab('breakeven'); }
+    finally { fxTraer = traer; FX.libro = antes; FX.ci = antesCi.ci; FX.ciErr = antesCi.err; fxPintar(); switchSection('pesos'); switchTab('breakeven'); }
     return out;
   });
   check(fxs.cuentas, 'FX: MEP y cable cruzando las puntas del AL30, canje directo entre AL30D y AL30C, brecha sobre el spot', JSON.stringify(fxs));
   check(fxs.filas && fxs.t1 && fxs.puntas && fxs.sub, 'FX: spot, MEP, cable, canje y brecha, cada uno en su caja con bid y offer, y las puntas del AL30 abajo', JSON.stringify(fxs));
   check(fxs.sinFuente, 'FX: sin la columna «De dónde sale»; cómo se calcula va en el globo del título de cada caja', JSON.stringify(fxs));
-  check(fxs.t0, 'FX: T+0 queda vacío y dice que está pendiente', JSON.stringify(fxs));
+  check(fxs.t0, 'FX: sin el contado de BYMA, T+0 queda vacío y dice por qué', JSON.stringify(fxs));
   check(fxs.usd, 'FX: también en Calculadoras de dólares', JSON.stringify(fxs));
+
+  // T+0 del contado de BYMA, con su hora, y la variación de cada dólar y plazo
+  // contra el cierre de la rueda anterior en ese plazo.
+  const fxv = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {}, bk = { libro: FX.libro, ci: FX.ci, ciHora: FX.ciHora, ciErr: FX.ciErr, cb: FX.cierreByma, hist: FX.hist, fuente: FX.fuente, sp: A3500_LIVE };
+    const n2 = v => v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const f = (x, pp) => (x >= 0 ? '+' : '') + n2(x) + (pp ? ' pp' : '%');
+    for (let k = 0; k < 120 && FX.pidiendo; k++) await espera(250);
+    const traer = fxTraer; fxTraer = async () => {};
+    try {
+      const it = (s, st, bid, ask, trade, prev, hora) => ({ symbol: s, settlementType: st, bidPrice: bid, offerPrice: ask, trade, previousClosingPrice: prev, tradeHour: hora });
+      const by = fxDeByma([it('AL30', '1', 1010, 1020, 1015, 1000, '11:20:05'), it('AL30D', '1', 0.5, 0.51, 0.505, 0.5, '11:27:01'), it('AL30C', '1', 0.48, 0.49, 0.485, 0.47, '11:25'),
+        it('AL30', '2', 1000, 1010, 1005, 990, '11:27'), it('AL30D', '2', 0.49, 0.5, 0.495, 0.49, '11:27'), it('AL30C', '2', 0.47, 0.48, 0.475, 0.46, '11:27'), it('GD30', '1', 1, 2, 1, 1, '11:59')]);
+      out.byma = by.hora === '11:27' && by.ci.al30.bid === 1010 && by.h24.al30c.ask === 0.48 && by.cierre[0].al30 === 1000 && by.cierre[1].al30d === 0.49 && !by.ci.gd30;
+      FX.libro = { al30: { bid: 1000, ask: 1010, c: 1005 }, al30d: { bid: 0.5, ask: 0.51, c: 0.505 }, al30c: { bid: 0.48, ask: 0.49, c: 0.485 } };
+      FX.fuente = 'data912'; FX.ci = by.ci; FX.ciHora = by.hora; FX.ciErr = null; FX.cierreByma = by.cierre;
+      FX.hist = { ant: cantRuedaAnt(), m: { al30: 980, al30d: 0.5, al30c: 0.47 } };
+      A3500_LIVE = { valor: 1500, hora: '12:00', plazo: '000', variacion: 0.5 };
+      switchSection('pesos'); switchTab('fx'); await espera(200); fxPintar();
+      const caja = k => document.querySelector(`#page-fx .fx-caja[data-fx="${k}"]`);
+      const celdas = (k, i) => [...caja(k).querySelectorAll('tbody tr')[i].cells];
+      const v = (k, i) => celdas(k, i)[3].textContent.trim();
+      // El medio de las puntas contra el mismo cruce con los cierres: en 24 hs
+      // los del histórico de data912; en contado, los de BYMA.
+      const spC = 1500 / 1.005;
+      out.var = { mep1: v('mep', 1), mep1e: f(((1000 / 0.51 + 1010 / 0.5) / 2 / (980 / 0.5) - 1) * 100),
+        mep0: v('mep', 0), mep0e: f(((1010 / 0.51 + 1020 / 0.5) / 2 / (1000 / 0.5) - 1) * 100),
+        cj1: v('canje', 1), cj1e: f(((0.5 / 0.49 - 1 + 0.51 / 0.48 - 1) / 2 - (0.5 / 0.47 - 1)) * 100, true),
+        br: v('brecha', 0), bre: f(((1010 / 0.51 + 1020 / 0.5) / 2 / 1500 - 1 - (1000 / 0.5 / spC - 1)) * 100, true),
+        th: [...caja('cable').querySelectorAll('thead th')].map(x => x.textContent).join('|') };
+      out.var.ok = out.var.mep1 === out.var.mep1e && out.var.mep0 === out.var.mep0e && out.var.cj1 === out.var.cj1e && out.var.br === out.var.bre && out.var.th === 'Plazo|Bid|Offer|Var.';
+      out.t0 = celdas('mep', 0)[0].textContent.includes('BYMA 11:27') && !caja('mep').querySelector('tbody tr').classList.contains('fx-vacio')
+        && /20 minutos/.test(celdas('mep', 0)[0].title) && caja('al30').querySelectorAll('tbody tr')[0].cells[1].textContent.trim() === '1.010,00';
+      out.spot = /\+0,50%/.test(caja('spot').textContent) && caja('spot').textContent.includes(n2(spC));
+      out.globo = /medio de las puntas/.test(celdas('mep', 1)[3].title) && /histórico de data912/.test(celdas('mep', 1)[3].title) && /BYMA/.test(celdas('mep', 0)[3].title);
+      // Sin el histórico de esa rueda, el cierre de 24 hs de BYMA.
+      FX.hist = { ant: '2000-01-03', m: { al30: 1, al30d: 1, al30c: 1 } }; fxPintar();
+      out.respaldo = v('mep', 1) === f(((1000 / 0.51 + 1010 / 0.5) / 2 / (990 / 0.49) - 1) * 100) && /BYMA/.test(celdas('mep', 1)[3].title);
+      switchSection('usd'); switchUsdTab('usd-fx'); await espera(200); fxPintar();
+      out.usd = document.querySelectorAll('#page-usd-fx .fx-caja td.fx-var').length === 7;
+    } catch (e) { out.err = e.message; }
+    finally {
+      fxTraer = traer;
+      Object.assign(FX, { libro: bk.libro, ci: bk.ci, ciHora: bk.ciHora, ciErr: bk.ciErr, cierreByma: bk.cb, hist: bk.hist, fuente: bk.fuente });
+      A3500_LIVE = bk.sp; fxPintar(); switchSection('pesos'); switchTab('breakeven');
+    }
+    return out;
+  });
+  check(fxv.byma && fxv.t0, 'FX: T+0 sale del contado de BYMA, con la hora del último operado a la vista', JSON.stringify(fxv));
+  check(fxv.var && fxv.var.ok && fxv.spot && fxv.globo && fxv.respaldo && fxv.usd,
+        'FX: cada dólar y plazo varía contra el cierre anterior de ese plazo (canje y brecha en pp), también en dólares', JSON.stringify(fxv));
+  // Con BYMA de verdad: el contado tiene que andar cerca del 24 hs.
+  const fxr = await page.evaluate(async () => {
+    try { await Promise.race([fxTraer(true), new Promise(r => setTimeout(r, 30000))]); } catch (e) {}
+    const c0 = fxCalc(fxLibro(0), null), c1 = fxCalc(fxLibro(1), null), m0 = fxRef(c0.mep), m1 = fxRef(c1.mep);
+    return { ci: !!FX.ci, err: FX.ciErr, hora: FX.ciHora, m0, m1 };
+  });
+  if (!fxr.ci) omitir('FX: el contado real de BYMA', 'BYMA no respondió: ' + fxr.err);
+  else if (!(fxr.m0 > 0 && fxr.m1 > 0)) omitir('FX: el contado real de BYMA', 'sin puntas ni operaciones de contado ahora');
+  else check(Math.abs(fxr.m0 / fxr.m1 - 1) < 0.03 && /^\d\d:\d\d$/.test(fxr.hora || ''),
+        'FX: el contado real de BYMA llega, con su hora, y su MEP anda cerca del de 24 hs', JSON.stringify(fxr));
 
   // Comentario: el Morning Brief, privado del equipo. Lo da la base (RLS); acá
   // se reemplaza la lectura para no depender de Supabase ni de una sesión.

@@ -300,7 +300,7 @@ tr.run-fuera>td{opacity:.38;}
 .brief-lect input:focus{outline:none;border-color:var(--accent);}
 .brief-lect-nota{font-size:var(--fs10);color:var(--text3);font-family:var(--mono);}
 /* FX: el dólar en todas sus formas, con bid y offer. */
-.fx-cuerpo{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:14px;align-items:start;padding:8px 16px 40px;max-width:1200px;}
+.fx-cuerpo{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:14px;align-items:start;padding:8px 16px 40px;max-width:1200px;}
 .fx-cuerpo>.fx-aviso{grid-column:1/-1;}
 .fx-caja{border:1px solid var(--border2);background:var(--surface);min-width:0;}
 .fx-caja-tit{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border2);background:var(--surface2);font-family:var(--mono);font-size:var(--fs12);font-weight:600;color:var(--text);letter-spacing:.06em;cursor:help;}
@@ -314,13 +314,17 @@ tr.run-fuera>td{opacity:.38;}
 .fx-tabla thead th{cursor:default;padding:6px 10px;text-align:right;}
 .fx-tabla thead th.fx-izq{text-align:left;}
 .fx-tabla thead th:hover{color:var(--text3);}
-.fx-tabla td{padding:7px 10px;font-family:var(--mono);font-size:var(--fs13);text-align:right;border-bottom:1px solid var(--border);height:auto;white-space:nowrap;}
+.fx-tabla td{padding:7px 8px;font-family:var(--mono);font-size:var(--fs13);text-align:right;border-bottom:1px solid var(--border);height:auto;white-space:nowrap;}
 .fx-tabla td.fx-inst{text-align:left;font-weight:600;color:var(--text);border-right:1px solid var(--border);vertical-align:middle;}
 .fx-tabla td.fx-plazo{text-align:left;color:var(--text2);font-size:var(--fs12);}
 .fx-tabla td.fx-nota{text-align:left;color:var(--text3);font-size:var(--fs10);white-space:normal;line-height:1.35;}
 .fx-tabla tr.fx-vacio td:not(.fx-inst){color:var(--text3);}
 .fx-tabla td.fx-unico{text-align:center;}
 .fx-liq{display:block;font-size:var(--fs9);color:var(--text3);}
+.fx-tabla td.fx-var{font-size:var(--fs11);}
+.fx-liq.fx-demora{color:var(--warn);}
+.fx-spot-var{display:block;margin-top:6px;font-size:var(--fs12);}
+.fx-spot-var .fx-liq{display:inline;margin-left:6px;}
 .fx-sub{font-size:var(--fs10);color:var(--text3);font-family:var(--mono);margin-bottom:6px;}
 .fx-aviso{font-size:var(--fs11);color:var(--warn);font-family:var(--mono);}
 /* Las tasas de cada punta: calculadas, no se editan; las ve quien arma el run. */
@@ -7806,7 +7810,7 @@ function bcraReintentarTodo(){
 const MAE_CIERRE_H=15;
 const MAE_PATH_FOR='/api/mercado/resumen/FOR';
 const MAE_PATH_DDF='/api/mercado/resumen/DDF';
-let A3500_LIVE=null;    // {valor, hora:'HH:MM', plazo:'000'|'001'} — mayorista intradiario del MAE
+let A3500_LIVE=null;    // {valor, hora:'HH:MM', plazo:'000'|'001', variacion:% contra el cierre anterior} — mayorista intradiario del MAE
 let MAE_FUTUROS=[];     // [{ticker,mes,anio,precio,hora}] curva DDF ascendente
 let _a3500Pintado=null; // último TC propagado, para no repintar de gusto
 
@@ -7852,7 +7856,8 @@ async function maeFetchSpot(){
   if(!filas.length)return null;
   filas.sort((a,b)=>maeUltimoTickTs(b)-maeUltimoTickTs(a));
   const f=filas[0];
-  A3500_LIVE={valor:+f.ultimo,hora:maeHoraART(maeUltimoTickTs(f)),plazo};
+  A3500_LIVE={valor:+f.ultimo,hora:maeHoraART(maeUltimoTickTs(f)),plazo,
+    variacion:f.variacion!=null&&isFinite(+f.variacion)?+f.variacion:null};
   return A3500_LIVE;
 }
 // El mayorista en vivo es el de 24 hs porque hoy no hubo contado.
@@ -15028,6 +15033,7 @@ async function refrescoCiclo(){
   // y el del botón se había quedado sin el MAE.
   try{await fetchAllPrices(true);}catch(e){}
   try{await usdFetch();}catch(e){}
+  try{if(fxVisible())await fxTraer(false);}catch(e){}
 }
 
 function refrescoIniciar(){
@@ -16148,29 +16154,120 @@ function convCalc(s){
 //     vender cable); offer = AL30D offer / AL30C bid − 1. La barra de arriba lo
 //     cruza por pesos, y da una punta más ancha.
 //   · BRECHA: el MEP sobre el spot, los dos de contado (T+0).
-// T+1 sale del libro de data912, que la app toma como 24 hs. T+0 queda vacío a
-// propósito (25/11/2026): la única fuente con contado inmediato era BYMA, que
-// no responde desde el 16/11; se va a agregar más adelante, y entra por
-// fxLibro(0). Está igual en las dos secciones.
-var FX={libro:null,ts:0,fuente:null,pidiendo:false};
+// T+1 sale del libro de data912, en vivo, que es de 24 hs: su cierre anterior
+// es el mismo que el de 24 hs de BYMA (82.200 el AL30 al 27/11/2026). T+0 sale
+// de BYMA, del panel de bonos públicos en contado inmediato (settlementType 1),
+// que BYMA publica con unos 20 minutos de demora: el 30/11/2026 a las 11:47
+// informaba operaciones de las 11:27. Por eso cada fila de T+0 dice de qué hora
+// es el dato. Se buscó otra fuente: data912 no tiene contado inmediato (su
+// especificación sólo lista arg_bonds, sin parámetros) y CriptoYa da el mismo
+// valor y la misma hora en contado y en 24 hs, sin puntas.
+//
+// La variación es contra el cierre de la rueda anterior en el mismo plazo: el
+// medio de las puntas (sin una de las dos, el último operado) contra el mismo
+// cruce armado con los cierres. Los de 24 hs, del histórico de data912 si ya
+// tiene esa rueda; si no, el cierre anterior de 24 hs que informa BYMA; si
+// tampoco, el que se despeja de la variación del día de data912. Los de
+// contado, de BYMA. MEP y cable varían en %; canje y brecha, que ya son un %,
+// en puntos porcentuales. El spot, con la variación que informa el MAE.
+// Está igual en las dos secciones.
+var FX={libro:null,ts:0,fuente:null,pidiendo:false,ci:null,ciHora:null,ciTs:0,ciErr:null,cierreByma:null,hist:null};
+var FX_BYMA=null;
+const FX_SIM=[['AL30','al30'],['AL30D','al30d'],['AL30C','al30c']];
 function fxPg(s){return document.getElementById(s==='usd'?'page-usd-fx':'page-fx');}
-// Las puntas de AL30, AL30D y AL30C de una respuesta de precios.
+function fxVisible(){
+  try{return(currentSection==='usd'&&currentUsdTab==='usd-fx')||(currentSection!=='usd'&&currentTab==='fx');}
+  catch(e){return false;}
+}
+// Las puntas y el último de AL30, AL30D y AL30C de una respuesta de precios.
 function fxDe(rows){
   const m=new Map((rows||[]).map(x=>[x.symbol,x]));
-  const p=sym=>{const x=m.get(sym);return x?{bid:+x.px_bid>0?+x.px_bid:null,ask:+x.px_ask>0?+x.px_ask:null,fuente:x._fuente||null}:null;};
+  const p=sym=>{const x=m.get(sym);return x?{bid:+x.px_bid>0?+x.px_bid:null,ask:+x.px_ask>0?+x.px_ask:null,c:+x.c>0?+x.c:null,fuente:x._fuente||null}:null;};
   return{al30:p('AL30'),al30d:p('AL30D'),al30c:p('AL30C')};
 }
-// El libro de un plazo: 1 es el de data912; 0, contado inmediato, todavía no.
-function fxLibro(plazo){return plazo===1?FX.libro:null;}
-// Las cotizaciones de un libro; sin alguna punta, esa queda vacía.
+// Lo que hace falta de una respuesta de BYMA: el libro de contado inmediato, el
+// de 24 hs (para cuando data912 no responde), la hora del último operado de
+// contado y los cierres anteriores de cada plazo.
+function fxDeByma(items){
+  const S=new Map(FX_SIM),n=v=>+v>0?+v:null;
+  const libro={0:{},1:{}},cierre={0:{},1:{}};
+  let hora=null;
+  for(const it of items||[]){
+    const k=it&&S.get(it.symbol),st=it&&String(it.settlementType);
+    if(!k||(st!=='1'&&st!=='2'))continue;
+    const pl=st==='1'?0:1;
+    libro[pl][k]={bid:n(it.bidPrice),ask:n(it.offerPrice),c:n(it.trade)||n(it.closingPrice),fuente:'byma'};
+    if(n(it.previousClosingPrice))cierre[pl][k]=n(it.previousClosingPrice);
+    const h=String(it.tradeHour||'').slice(0,5);
+    if(!pl&&/^\d\d:\d\d$/.test(h)&&(!hora||h>hora))hora=h;
+  }
+  const lleno=L=>Object.keys(L).length?L:null;
+  return{ci:lleno(libro[0]),h24:lleno(libro[1]),hora,cierre};
+}
+// El panel de BYMA, a lo sumo una vez por minuto. Si no respondió hace poco no
+// se lo vuelve a esperar, como el respaldo de precios; ↻ lo pide igual.
+function fxTraerByma(fresco){
+  if(!fresco&&FX_BYMA&&Date.now()-FX_BYMA.ts<60000)return FX_BYMA.p;
+  if(!fresco&&Date.now()<BYMA_CAIDO)return Promise.reject(new Error('no respondió hace un rato'));
+  const p=bymaPanel('public-bonds').then(fxDeByma);
+  FX_BYMA={ts:Date.now(),p};
+  p.catch(()=>{if(FX_BYMA&&FX_BYMA.p===p)FX_BYMA=null;BYMA_CAIDO=Date.now()+10*60000;});
+  return p;
+}
+// Los cierres de 24 hs de la rueda anterior en el histórico de data912, que se
+// pide a lo sumo cada seis horas (seriesHist912).
+async function fxTraerHist(){
+  const ant=cantRuedaAnt(),m={};
+  await Promise.all(FX_SIM.map(async([s,k])=>{const v=(await seriesHist912(s)).get(ant);if(v>0)m[k]=v;}));
+  FX.hist={ant,m};
+}
+// El libro de un plazo: 1 es el de data912 (24 hs); 0, el contado de BYMA.
+function fxLibro(plazo){return plazo===1?FX.libro:plazo===0?FX.ci:null;}
+// Los cierres de la rueda anterior de un plazo, con la forma de un libro (bid,
+// offer y último iguales al cierre) para cruzarlos con fxCalc.
+function fxCierre(plazo){
+  const ant=cantRuedaAnt(),B=(FX.cierreByma||{})[plazo]||{},H=FX.hist&&FX.hist.ant===ant?FX.hist.m:{};
+  const out={ant,fuentes:[]},fu=new Set();
+  for(const[s,k]of FX_SIM){
+    let v=null,f=null;
+    if(plazo===1){
+      if(H[k]>0){v=H[k];f='histórico de data912';}
+      else if(B[k]>0){v=B[k];f='BYMA';}
+      else{const d=cantDerivado(s);if(d>0){v=d;f='despejado de la variación del día de data912';}}
+    }else if(B[k]>0){v=B[k];f='BYMA';}
+    if(v>0){out[k]={bid:v,ask:v,c:v};fu.add(f);}
+  }
+  out.fuentes=[...fu];
+  return out;
+}
+// El cierre anterior del mayorista, de la variación que informa el MAE. Sólo
+// el de contado: el de 24 hs que va los días sin contado no trae variación.
+function fxSpotCierre(sp){
+  if(!sp||sp.plazo!=='000'||sp.variacion==null||!isFinite(sp.variacion)||sp.variacion<=-100)return null;
+  return sp.valor/(1+sp.variacion/100);
+}
+// Las cotizaciones de un libro; sin alguna punta, esa queda vacía. ult es el
+// mismo cruce con el último operado de cada bono.
 function fxCalc(L,spot){
   const q=(a,b)=>a>0&&b>0?a/b:null,cj=(a,b)=>a>0&&b>0?a/b-1:null;
-  if(!L)return{mep:{bid:null,ask:null},ccl:{bid:null,ask:null},canje:{bid:null,ask:null},brecha:{bid:null,ask:null}};
+  if(!L)return{mep:{bid:null,ask:null,ult:null},ccl:{bid:null,ask:null,ult:null},canje:{bid:null,ask:null,ult:null},brecha:{bid:null,ask:null,ult:null}};
   const A=L.al30||{},D=L.al30d||{},C=L.al30c||{};
-  const mep={bid:q(A.bid,D.ask),ask:q(A.ask,D.bid)},ccl={bid:q(A.bid,C.ask),ask:q(A.ask,C.bid)};
-  const canje={bid:cj(D.bid,C.ask),ask:cj(D.ask,C.bid)};
-  const brecha={bid:spot>0&&mep.bid?mep.bid/spot-1:null,ask:spot>0&&mep.ask?mep.ask/spot-1:null};
+  const mep={bid:q(A.bid,D.ask),ask:q(A.ask,D.bid),ult:q(A.c,D.c)},ccl={bid:q(A.bid,C.ask),ask:q(A.ask,C.bid),ult:q(A.c,C.c)};
+  const canje={bid:cj(D.bid,C.ask),ask:cj(D.ask,C.bid),ult:cj(D.c,C.c)};
+  const br=v=>spot>0&&v?v/spot-1:null;
+  const brecha={bid:br(mep.bid),ask:br(mep.ask),ult:br(mep.ult)};
   return{mep,ccl,canje,brecha};
+}
+// Contra qué se mide la variación: el medio de las puntas, o el último operado
+// si falta una de las dos.
+function fxRef(p){return p&&p.bid!=null&&p.ask!=null?(p.bid+p.ask)/2:(p&&p.ult!=null?p.ult:null);}
+// La variación de un par contra su cierre: en % para un precio, en puntos
+// porcentuales para lo que ya es un % (canje y brecha).
+function fxVar(par,cie,pp){
+  const a=fxRef(par),b=fxRef(cie);
+  if(a==null||b==null||!isFinite(a)||!isFinite(b))return null;
+  if(pp)return{v:(a-b)*100,pp:true,a,b};
+  return b>0?{v:(a/b-1)*100,pp:false,a,b}:null;
 }
 function fxRender(s){
   s=s==='usd'?'usd':'pesos';
@@ -16178,25 +16275,34 @@ function fxRender(s){
   if(!pg)return;
   if(!pg.querySelector('.fx-cuerpo')){
     pg.insertAdjacentHTML('beforeend',`<div class="run-cab"><span class="pane-title">FX</span>
-      <button type="button" class="btn" onclick="fxTraer(true)" title="Vuelve a pedir el libro del AL30 a data912 y el mayorista al MAE">↻ Actualizar</button>
+      <button type="button" class="btn" onclick="fxTraer(true)" title="Vuelve a pedir el libro del AL30 a data912 y a BYMA, y el mayorista al MAE">↻ Actualizar</button>
       <span class="run-nota fx-hora"></span></div>
-    <div class="run-nota" style="padding:0 16px">El dólar con bid y offer, calculado con el AL30. Bid es lo que te pagan por vender dólares; offer, lo que pagás por comprarlos. MEP = AL30 / AL30D y cable = AL30 / AL30C, cruzando las puntas; canje = AL30D / AL30C − 1, directo entre los dos dólares, sin pasar por pesos; brecha = MEP / spot − 1, los dos de contado. T+1 sale del libro de data912. T+0 se agrega más adelante: hace falta el libro de contado inmediato, y la única fuente que lo tenía, BYMA, no responde desde el 16/11. Pasá el mouse por el título de cada caja para ver cómo se calcula.</div>
+    <div class="run-nota" style="padding:0 16px">El dólar con bid y offer, calculado con el AL30. Bid es lo que te pagan por vender dólares; offer, lo que pagás por comprarlos. MEP = AL30 / AL30D y cable = AL30 / AL30C, cruzando las puntas; canje = AL30D / AL30C − 1, directo entre los dos dólares, sin pasar por pesos; brecha = MEP / spot − 1, los dos de contado. T+1 sale del libro de data912, en vivo. T+0 sale del contado inmediato de BYMA, que lo publica con unos 20 minutos de demora: la fila dice de qué hora es el dato. Var. es contra el cierre de la rueda anterior en el mismo plazo, con el medio de las puntas; canje y brecha, en puntos porcentuales. Pasá el mouse por el título de cada caja para ver cómo se calcula.</div>
     <div class="fx-cuerpo"></div>`);
   }
   fxPintar();
   fxTraer(false);
 }
-// El libro sale de la misma tanda de precios que la barra de dólares; el spot,
-// del MAE, si todavía no está.
+// El libro de 24 hs sale de la misma tanda de precios que la barra de dólares;
+// el de contado, de BYMA; el spot, del MAE, si todavía no está. Los cierres de
+// 24 hs, del histórico de data912.
 async function fxTraer(fresco){
   if(FX.pidiendo)return;
   FX.pidiendo=true;
   try{
-    const[rows]=await Promise.all([
+    const[rows,by]=await Promise.all([
       fetchData912('arg_bonds',!!fresco).catch(()=>null),
+      fxTraerByma(!!fresco).catch(e=>{FX.ciErr=e.message||String(e);return null;}),
       fresco||!(A3500_LIVE&&A3500_LIVE.valor>0)?maeRefrescar(true).catch(()=>{}):null,
+      fxTraerHist().catch(()=>{}),
     ]);
     if(rows){FX.libro=fxDe(rows);FX.ts=Date.now();FX.fuente=PRECIOS_FUENTE.fuente;}
+    if(by){
+      FX.ci=by.ci;FX.ciHora=by.hora;FX.ciTs=Date.now();FX.ciErr=null;FX.cierreByma=by.cierre;
+      // Sin data912, el T+1 es el de 24 hs de BYMA: el respaldo de precios toma
+      // el plazo del selector de arriba, que puede estar en contado.
+      if(FX.fuente!=='data912'&&by.h24){FX.libro=by.h24;FX.fuente='byma';}
+    }
   }finally{FX.pidiendo=false;}
   fxPintar();
 }
@@ -16205,52 +16311,71 @@ function fxPintarSec(s){
   const pg=fxPg(s),cu=pg&&pg.querySelector('.fx-cuerpo');
   if(!cu)return;
   const sp=typeof A3500_LIVE!=='undefined'&&A3500_LIVE&&A3500_LIVE.valor>0?A3500_LIVE:null;
-  const sp24=!!(sp&&sp.plazo==='001');
+  const sp24=!!(sp&&sp.plazo==='001'),spC=fxSpotCierre(sp);
   const L1=fxLibro(1),L0=fxLibro(0),c1=fxCalc(L1,null),c0=fxCalc(L0,sp&&!sp24?sp.valor:null);
+  const K1=fxCierre(1),K0=fxCierre(0),k1=fxCalc(K1,null),k0=fxCalc(K0,spC);
   const t0=siguienteHabil(parseDate(hoyAR())),t1=addHabiles(t0,1);
   const dia=d=>d.toLocaleDateString('es-AR',{weekday:'short'}).replace('.','')+' '+cantFec(fmtDate(d));
   const n2=v=>v.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const px=v=>v!=null&&isFinite(v)?n2(v):'—';
   const pc=v=>v!=null&&isFinite(v)?(v>=0?'+':'')+n2(v*100)+'%':'—';
   const e=betrEsc;
-  const T0='T+0 se agrega más adelante: hace falta el libro de contado inmediato, y la única fuente que lo tenía, BYMA, no responde desde el 16/11';
+  const T0=L0?`Contado inmediato de BYMA, que lo publica con unos 20 minutos de demora${FX.ciHora?': el último operado que informa es de las '+FX.ciHora:''}`
+    :`T+0 sale del contado inmediato de BYMA${FX.ciErr?', que no responde ('+FX.ciErr+')':', que todavía no llegó'}`;
   const de=L1&&FX.fuente&&FX.fuente!=='data912'?(FX.fuente==='byma'?'BYMA (data912 no responde)':'el archivo (sin puntas: ni data912 ni BYMA responden)'):'data912';
+  const antTxt=dia(parseDate(K1.ant));
   // Cada instrumento en su caja. Lo que antes iba en "De dónde sale" queda en
   // el globo del título.
-  const plazo=n=>`<td class="fx-plazo" title="Liquida el ${e(dia(n?t1:t0))}">T+${n}<span class="fx-liq">${e(dia(n?t1:t0))}</span></td>`;
-  const fila=(n,par,f)=>{
+  const plazo=n=>`<td class="fx-plazo" title="${e('Liquida el '+dia(n?t1:t0)+(n?'':'. '+T0))}">T+${n}<span class="fx-liq">${e(dia(n?t1:t0))}</span>`
+    +`${!n&&L0&&FX.ciHora?`<span class="fx-liq fx-demora">BYMA ${e(FX.ciHora)}</span>`:''}</td>`;
+  const fv=(v,pp)=>`<span class="${v>=0?'c-chg-pos':'c-chg-neg'}">${v>=0?'+':''}${n2(v)}${pp?' pp':'%'}</span>`;
+  // La variación de una fila, con qué se comparó en el globo.
+  const vc=(par,cie,pp,f,fuentes)=>{
+    const x=fxVar(par,cie,pp);
+    if(!x)return`<td class="fx-var" title="${e('Sin cierre del '+antTxt+' en este plazo para comparar')}">—</td>`;
+    const quien=par.bid!=null&&par.ask!=null?'El medio de las puntas':'El último operado';
+    return`<td class="fx-var" title="${e(`${quien}, ${f(x.a)}, contra el cierre del ${antTxt}, ${f(x.b)}. Cierres: ${fuentes}`)}">${fv(x.v,pp)}</td>`;
+  };
+  const fila=(n,par,f,var_)=>{
     const vacio=!par||(par.bid==null&&par.ask==null),tit=!L0&&n===0?` title="${e(T0)}"`:'';
-    return`<tr${vacio?' class="fx-vacio"':''}${tit}>${plazo(n)}<td>${f(par&&par.bid)}</td><td>${f(par&&par.ask)}</td></tr>`;
+    return`<tr${vacio?' class="fx-vacio"':''}${tit}>${plazo(n)}<td>${f(par&&par.bid)}</td><td>${f(par&&par.ask)}</td>${var_}</tr>`;
   };
   const caja=(k,nombre,tit,filas)=>`<section class="fx-caja" data-fx="${k}" aria-label="${nombre}"><div class="fx-caja-tit" title="${e(tit)}">${nombre}</div>`
-    +`<table class="fx-tabla"><colgroup><col style="width:34%"><col style="width:33%"><col style="width:33%"></colgroup>`
-    +`<thead><tr><th class="fx-izq">Plazo</th><th>Bid</th><th>Offer</th></tr></thead><tbody>${filas}</tbody></table></section>`;
+    +`<table class="fx-tabla"><colgroup><col style="width:25%"><col style="width:26%"><col style="width:26%"><col style="width:23%"></colgroup>`
+    +`<thead><tr><th class="fx-izq">Plazo</th><th>Bid</th><th>Offer</th><th title="${e('Contra el cierre de la rueda anterior ('+antTxt+') en el mismo plazo')}">Var.</th></tr></thead><tbody>${filas}</tbody></table></section>`;
+  const fu1=K1.fuentes.join(' y ')||'—',fu0=K0.fuentes.join(' y ')||'—';
   let h='';
   if(L1&&FX.fuente==='archivo')h+=`<div class="fx-aviso">⚠ Ni data912 ni BYMA responden: los precios archivados no tienen puntas, así que no hay bid ni offer.</div>`;
-  // El spot: uno solo, el último operado.
+  // El spot: uno solo, el último operado, con la variación del MAE.
+  const spVar=sp&&spC?`<span class="fx-spot-var" title="${e('La variación que informa el MAE contra el cierre anterior del contado, '+px(spC))}">${fv(sp.variacion,false)}<span class="fx-liq">contra el cierre, ${px(spC)}</span></span>`:'';
   h+=`<section class="fx-caja" data-fx="spot" aria-label="SPOT"><div class="fx-caja-tit" title="${sp24?'Hoy el MAE no operó el mayorista de contado (feriado en EE.UU., el dólar no liquida): va el de 24 hs (UST$T 001).':'Mayorista contado (UST$T) del MAE.'} El MAE no publica puntas: es el último operado${maeRuedaAbierta()?'':'; con la rueda cerrada, el cierre'}">SPOT<span>${sp24?`T+1 · liquida ${e(dia(t1))}`:`T+0 · liquida ${e(dia(t0))}`}</span></div>`
-    +`<div class="fx-spot${sp?'':' fx-vacio'}"><b>${sp?px(sp.valor):'—'}</b><span class="fx-liq">${sp?`último${sp.hora?' · '+e(sp.hora):''} · sin puntas`:'Sin dato del MAE: probá ↻ Actualizar'}</span>`
+    +`<div class="fx-spot${sp?'':' fx-vacio'}"><b>${sp?px(sp.valor):'—'}</b><span class="fx-liq">${sp?`último${sp.hora?' · '+e(sp.hora):''} · sin puntas`:'Sin dato del MAE: probá ↻ Actualizar'}</span>${spVar}`
     +`${sp24?'<span class="fx-aviso" style="display:block;margin-top:4px;font-size:var(--fs10)">⚠ 24 hs: hoy el MAE no operó contado</span>':''}</div></section>`;
-  const fMep='AL30 / AL30D · bid = AL30 bid / AL30D offer · offer = AL30 offer / AL30D bid · T+1 de '+de;
-  const fCcl='AL30 / AL30C · bid = AL30 bid / AL30C offer · offer = AL30 offer / AL30C bid · T+1 de '+de;
-  const fCj='AL30D / AL30C − 1, directo entre los dos dólares, sin pasar por pesos · bid = AL30D bid / AL30C offer − 1 · offer = AL30D offer / AL30C bid − 1 · T+1 de '+de;
-  h+=caja('mep','MEP',fMep,fila(0,c0.mep,px)+fila(1,c1.mep,px));
-  h+=caja('cable','CABLE',fCcl,fila(0,c0.ccl,px)+fila(1,c1.ccl,px));
-  h+=caja('canje','CANJE',fCj,fila(0,c0.canje,pc)+fila(1,c1.canje,pc));
-  h+=caja('brecha','BRECHA','MEP T+0 / spot − 1, los dos de contado'+(L0?'':'. Pendiente: necesita el MEP de contado'),fila(0,c0.brecha,pc));
+  const de0=L0?'T+0 de BYMA, con unos 20 minutos de demora'+(FX.ciHora?' (último operado: '+FX.ciHora+')':''):'T+0 de BYMA, todavía sin dato';
+  const fMep='AL30 / AL30D · bid = AL30 bid / AL30D offer · offer = AL30 offer / AL30D bid · T+1 de '+de+' · '+de0;
+  const fCcl='AL30 / AL30C · bid = AL30 bid / AL30C offer · offer = AL30 offer / AL30C bid · T+1 de '+de+' · '+de0;
+  const fCj='AL30D / AL30C − 1, directo entre los dos dólares, sin pasar por pesos · bid = AL30D bid / AL30C offer − 1 · offer = AL30D offer / AL30C bid − 1 · T+1 de '+de+' · '+de0+' · Var. en puntos porcentuales';
+  h+=caja('mep','MEP',fMep,fila(0,c0.mep,px,vc(c0.mep,k0.mep,false,px,fu0))+fila(1,c1.mep,px,vc(c1.mep,k1.mep,false,px,fu1)));
+  h+=caja('cable','CABLE',fCcl,fila(0,c0.ccl,px,vc(c0.ccl,k0.ccl,false,px,fu0))+fila(1,c1.ccl,px,vc(c1.ccl,k1.ccl,false,px,fu1)));
+  h+=caja('canje','CANJE',fCj,fila(0,c0.canje,pc,vc(c0.canje,k0.canje,true,pc,fu0))+fila(1,c1.canje,pc,vc(c1.canje,k1.canje,true,pc,fu1)));
+  h+=caja('brecha','BRECHA','MEP T+0 / spot − 1, los dos de contado'+(L0?'. El MEP es de BYMA, con unos 20 minutos de demora; el spot, el último del MAE':'. Pendiente: necesita el MEP de contado')+' · Var. en puntos porcentuales',
+    fila(0,c0.brecha,pc,vc(c0.brecha,k0.brecha,true,pc,fu0+' y mayorista del MAE')));
   // Lo que entra en la cuenta: las puntas de cada bono.
   const p3=(v,d)=>v!=null&&isFinite(v)?v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
   const bono=(sym,k,d)=>{const x1=L1&&L1[k],x0=L0&&L0[k];
     return`<tr><td class="fx-inst">${sym}</td><td title="${e(T0)}">${p3(x0&&x0.bid,d)}</td><td title="${e(T0)}">${p3(x0&&x0.ask,d)}</td><td>${p3(x1&&x1.bid,d)}</td><td>${p3(x1&&x1.ask,d)}</td></tr>`;};
-  h+=`<section class="fx-caja" data-fx="al30" aria-label="Puntas del AL30" style="grid-column:1/-1;max-width:760px"><div class="fx-caja-tit" title="Las puntas con las que se calcula todo lo de arriba. T+1 de ${e(de)}">PUNTAS DEL AL30</div>
+  h+=`<section class="fx-caja" data-fx="al30" aria-label="Puntas del AL30" style="grid-column:1/-1;max-width:760px"><div class="fx-caja-tit" title="${e('Las puntas con las que se calcula todo lo de arriba. T+1 de '+de+' · '+de0)}">PUNTAS DEL AL30${L0&&FX.ciHora?`<span>T+0 de BYMA, último operado ${e(FX.ciHora)}</span>`:''}</div>
     <table class="fx-tabla"><colgroup><col style="width:16%"><col style="width:21%"><col style="width:21%"><col style="width:21%"><col style="width:21%"></colgroup>
     <thead><tr><th class="fx-izq">Bono</th><th title="${e(T0)}">T+0 bid</th><th title="${e(T0)}">T+0 offer</th><th>T+1 bid</th><th>T+1 offer</th></tr></thead><tbody>
     ${bono('AL30','al30',2)}${bono('AL30D','al30d',3)}${bono('AL30C','al30c',3)}</tbody></table></section>`;
   cu.innerHTML=h;
   const hora=pg.querySelector('.fx-hora');
   if(hora){
-    const hh=ts=>new Date(ts).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-    hora.textContent=(FX.ts?`Libro del AL30 de las ${hh(FX.ts)}`:'Sin libro del AL30 todavía')+(sp&&sp.hora?` · mayorista de las ${sp.hora}`:'');
+    const hh=ts=>new Date(ts).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false});
+    const quien=FX.fuente==='byma'?'BYMA':FX.fuente==='archivo'?'el archivo':'data912';
+    hora.textContent=[FX.ts?`T+1 de ${quien} de las ${hh(FX.ts)}`:'Sin libro del AL30 todavía',
+      L0?`T+0 de BYMA${FX.ciHora?' hasta las '+FX.ciHora:''} (unos 20 minutos de demora)`:FX.ciErr?'T+0: BYMA no responde':null,
+      sp&&sp.hora?`mayorista de las ${sp.hora}`:null].filter(Boolean).join(' · ');
   }
 }
 
@@ -25487,10 +25612,17 @@ function seriesFwdRenderControles(sec){
   const prevC=selC.value,prevL=selL.value;
   const opts=tickers.map(t=>`<option value="${t}">${t}</option>`).join('');
   selC.innerHTML=opts;selL.innerHTML=opts;
+  // Por defecto, el más corto y el más largo de los que cotizan de punta a
+  // punta del rango; si no hay dos, de los que tienen la última rueda. Con
+  // todos, uno que ya venció y una letra recién listada no comparten ninguna
+  // rueda y el par sale vacío (30/11/2026: TX26 contra S16L7).
+  const F=st.cacheFwd.fechas||[],f0=F[0],f1=F[F.length-1],tiene=(t,f)=>!!f&&st.cacheFwd.porBono.get(t).has(f);
+  const enteros=tickers.filter(t=>tiene(t,f0)&&tiene(t,f1)),ultimos=tickers.filter(t=>tiene(t,f1));
+  const base=enteros.length>1?enteros:ultimos.length>1?ultimos:tickers;
   if(tickers.includes(prevC))selC.value=prevC;
-  else if(tickers.length)selC.value=tickers[0];
+  else if(base.length)selC.value=base[0];
   if(tickers.includes(prevL))selL.value=prevL;
-  else if(tickers.length>1)selL.value=tickers[tickers.length-1];
+  else if(base.length>1)selL.value=base[base.length-1];
 }
 
 function seriesFwdRefrescar(sec){
