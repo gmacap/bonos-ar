@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // royal-resonance-d470  —  worker.js
-// Rutas: /mae · /byma · /brief (POST) · /test-snapshot (POST) · BCRA proxy (default)
+// Rutas: /mae · /byma · /brief (POST) · /t0 (POST) · /test-snapshot (POST) · BCRA proxy (default)
 //        scheduled cron (weekdays 20:15 UTC = 17:15 ART)
 //
 // /rofex y /iol se eliminaron: /rofex apuntaba al entorno demo de Primary
@@ -18,6 +18,10 @@
 //                         Sin esta variable, /brief devuelve 503. El mismo
 //                         valor va como network secret del entorno de la nube
 //                         (Authorization: Bearer …), y sólo ahí.
+//   T0_TOKEN              secreto para POST /t0                   [encrypted]
+//                         Sin esta variable, /t0 devuelve 503. El mismo valor
+//                         va en la variable de usuario BONOS_T0_TOKEN de la PC
+//                         donde corre tools/t0-puente.ps1, y sólo ahí.
 //
 // Seguridad (ver ALLOWED_ORIGINS / MAE_ALLOWED_PATHS más abajo):
 //   · CORS restringido a los orígenes de la app (antes era '*')
@@ -225,6 +229,29 @@ function briefFila(b) {
   };
 }
 
+// El T+0 en vivo como filas de fx_t0, o el motivo por el que no se acepta.
+// Sólo las tres especies, una vez cada una, con precios positivos o null.
+const T0_ESPECIES = ['AL30', 'AL30D', 'AL30C'];
+function t0Filas(b) {
+  if (!b || typeof b !== 'object' || !Array.isArray(b.filas) || !b.filas.length || b.filas.length > T0_ESPECIES.length)
+    return 'filas inválidas';
+  const recibido = new Date().toISOString(), vistas = new Set(), out = [];
+  const precio = v => v == null ? null : (typeof v === 'number' && isFinite(v) && v > 0 && v < 1e8 ? v : NaN);
+  for (const f of b.filas) {
+    if (!f || typeof f !== 'object' || !T0_ESPECIES.includes(f.especie) || vistas.has(f.especie)) return 'especie inválida';
+    vistas.add(f.especie);
+    const fila = { especie: f.especie, bid: precio(f.bid), offer: precio(f.offer), ultimo: precio(f.ultimo), cierre_ant: precio(f.cierre_ant) };
+    if (Object.values(fila).some(x => Number.isNaN(x))) return `precio inválido en ${f.especie}`;
+    let operado = null;
+    if (f.operado != null) {
+      if (typeof f.operado !== 'string' || f.operado.length > 40 || isNaN(Date.parse(f.operado))) return `operado inválido en ${f.especie}`;
+      operado = new Date(f.operado).toISOString();
+    }
+    out.push({ ...fila, operado, recibido });
+  }
+  return out;
+}
+
 // Comparación en tiempo constante para no filtrar el token por timing
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
@@ -284,6 +311,33 @@ export default {
       } catch (e) {
         console.error('brief:', e.message);
         return jsonError('No se pudo guardar el brief', 502, cors);
+      }
+    }
+
+    // ── T+0 en vivo ────────────────────────────────────────────────────────────
+    // POST /t0: lo manda el puente de la PC de la mesa (tools/t0-puente.ps1),
+    // que lee la hoja que Trader sincroniza con Excel, con Authorization: Bearer
+    // T0_TOKEN. Escribe con SERVICE_ROLE en fx_t0, que sólo lee el equipo
+    // (supabase/fx-t0.sql). La clave sirve sólo para esto: no lee nada ni toca
+    // otra tabla.
+    if (url.pathname === '/t0') {
+      if (request.method !== 'POST') return jsonError('POST required', 405, cors);
+      if (!env.T0_TOKEN) return jsonError('T0_TOKEN no configurado en el Worker', 503, cors);
+      if (!safeEqual(request.headers.get('Authorization') || '', `Bearer ${env.T0_TOKEN}`))
+        return jsonError('No autorizado', 401, cors);
+      const texto = await request.text();
+      if (texto.length > 5000) return jsonError('Demasiado grande', 413, cors);
+      let b;
+      try { b = JSON.parse(texto); } catch (e) { return jsonError('JSON inválido', 400, cors); }
+      const filas = t0Filas(b);
+      if (typeof filas === 'string') return jsonError(filas, 400, cors);
+      try {
+        await supaUpsert(env, 'fx_t0', filas, 'especie');
+        return new Response(JSON.stringify({ ok: true, filas: filas.length }),
+          { headers: { 'Content-Type': 'application/json', ...cors } });
+      } catch (e) {
+        console.error('t0:', e.message);
+        return jsonError('No se pudo guardar el T+0', 502, cors);
       }
     }
 

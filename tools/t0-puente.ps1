@@ -1,0 +1,178 @@
+﻿# ═══════════════════════════════════════════════════════════════════════════
+# bonos-ar · Puente del T+0 en vivo
+#
+# Lee la hoja que Trader (Millennium, CVSA FE) sincroniza con Excel y manda al
+# Worker el contado inmediato (0001) del AL30, el AL30D y el AL30C. El Worker
+# lo guarda en la tabla fx_t0 de Supabase, que sólo lee el equipo
+# (supabase/fx-t0.sql), y la solapa FX lo usa como T+0 mientras siga llegando.
+# Compliance aprobó mostrarlo adentro del equipo el 30/11/2026.
+#
+# Sólo lee: no escribe en la hoja, no la guarda y no toca Trader.
+# Manda cuando cambia algo de esas tres filas (puntas, cantidades, volumen), a
+# lo sumo cada 5 segundos. Si la hoja se congela (Trader cerrado o sin
+# conexión), deja de mandar y la app vuelve sola a BYMA a los 90 segundos.
+#
+# La clave para el Worker va en la variable de entorno de usuario
+# BONOS_T0_TOKEN, nunca en este archivo: el repo es público.
+#
+# USO
+#   Doble clic en tools\t0-puente.cmd, o:
+#     powershell -NoProfile -ExecutionPolicy Bypass -File tools\t0-puente.ps1
+#   -Prueba    lee la hoja una vez y muestra lo que mandaría, sin mandar nada
+#   -Archivo   otra ruta para la hoja (por defecto %USERPROFILE%\bonos-ar-t0\FX.xlsx)
+#   -CadaSeg   cada cuántos segundos se lee (por defecto 5)
+# ═══════════════════════════════════════════════════════════════════════════
+param(
+  [string]$Archivo = (Join-Path $env:USERPROFILE 'bonos-ar-t0\FX.xlsx'),
+  [string]$Worker  = 'https://royal-resonance-d470.santosechezarreta5.workers.dev/t0',
+  [ValidateRange(2, 300)][int]$CadaSeg = 5,
+  [switch]$Prueba
+)
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+# Las especies que se mandan, con la moneda que Trader pone en el símbolo.
+# El Worker acepta sólo estas tres.
+$ESPECIES = @{ 'AL30' = 'ARS'; 'AL30D' = 'USD'; 'AL30C' = 'EXT' }
+$COLUMNAS = 'Symbol', 'Best Bid Price', 'Best Ask Price', 'Last Traded Price', 'Last Traded Time', 'Previous Close'
+
+# La hoja abierta, buscada por su ruta en la tabla de objetos de Windows: Trader
+# la abre en una instancia de Excel aparte, que GetActiveObject no ve.
+if (-not ('T0Rot' -as [type])) {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public static class T0Rot {
+  [DllImport("ole32.dll")] static extern int GetRunningObjectTable(int r, out IRunningObjectTable p);
+  [DllImport("ole32.dll")] static extern int CreateBindCtx(int r, out IBindCtx p);
+  public static object Libro(string ruta) {
+    IRunningObjectTable rot;
+    if (GetRunningObjectTable(0, out rot) != 0) return null;
+    IEnumMoniker en; rot.EnumRunning(out en);
+    IMoniker[] m = new IMoniker[1];
+    while (en.Next(1, m, IntPtr.Zero) == 0) {
+      IBindCtx ctx; CreateBindCtx(0, out ctx);
+      string nombre;
+      try { m[0].GetDisplayName(ctx, null, out nombre); } catch { continue; }
+      if (string.Equals(nombre, ruta, StringComparison.OrdinalIgnoreCase)) {
+        object o; rot.GetObject(m[0], out o); return o;
+      }
+    }
+    return null;
+  }
+}
+'@
+}
+
+function Log([string]$m) { Write-Host ('{0:HH:mm:ss}  {1}' -f (Get-Date), $m) }
+
+function Num($x) {
+  if ($x -is [double] -and $x -gt 0 -and -not [double]::IsInfinity($x)) { return $x }
+  $d = 0.0
+  if ($x -is [string] -and [double]::TryParse($x, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d) -and $d -gt 0) { return $d }
+  return $null
+}
+
+# "30/11/2026-14:52:40" (hora de Buenos Aires) a ISO 8601 con su huso.
+function Hora($x) {
+  if ($x -is [double]) { return [DateTime]::FromOADate($x).ToString("yyyy-MM-dd'T'HH:mm:ss") + '-03:00' }
+  $s = [string]$x
+  if ($s -match '^(\d{2})/(\d{2})/(\d{4})-(\d{2}):(\d{2}):(\d{2})$') {
+    return '{0}-{1}-{2}T{3}:{4}:{5}-03:00' -f $Matches[3], $Matches[2], $Matches[1], $Matches[4], $Matches[5], $Matches[6]
+  }
+  return $null
+}
+
+# Lee la hoja. Devuelve @{ filas; firma } o un texto con lo que falta. La firma
+# es la fila entera de las tres especies: si nada cambió, no se manda.
+function Leer {
+  $libro = [T0Rot]::Libro($Archivo)
+  if (-not $libro) { return "No encuentro $Archivo abierto en Excel. Abrilo y dejá corriendo la sincronización de Trader." }
+  try {
+    foreach ($hoja in $libro.Worksheets) {
+      $v = $hoja.UsedRange.Value2
+      if ($v -isnot [object[,]]) { continue }
+      $nf = $v.GetUpperBound(0); $nc = $v.GetUpperBound(1)
+      $col = @{}
+      for ($c = 1; $c -le $nc; $c++) { $t = [string]$v[1, $c]; if ($t) { $col[$t.Trim()] = $c } }
+      if (-not $col.ContainsKey('Symbol')) { continue }
+      $faltan = @($COLUMNAS | Where-Object { -not $col.ContainsKey($_) })
+      if ($faltan.Count) { return "A la hoja le faltan columnas: $($faltan -join ', ')" }
+      $filas = @(); $firma = @()
+      for ($r = 2; $r -le $nf; $r++) {
+        $sym = ([string]$v[$r, $col['Symbol']]).Trim()
+        if ($sym -notmatch '^(AL30[DC]?)-0001-C-CT-(ARS|USD|EXT)$') { continue }
+        if ($ESPECIES[$Matches[1]] -ne $Matches[2]) { continue }
+        $esp = $Matches[1]
+        if ($filas | Where-Object { $_.especie -eq $esp }) { continue }
+        $filas += [ordered]@{
+          especie    = $esp
+          bid        = Num $v[$r, $col['Best Bid Price']]
+          offer      = Num $v[$r, $col['Best Ask Price']]
+          ultimo     = Num $v[$r, $col['Last Traded Price']]
+          cierre_ant = Num $v[$r, $col['Previous Close']]
+          operado    = Hora $v[$r, $col['Last Traded Time']]
+        }
+        $firma += (@(1..$nc | ForEach-Object { [string]$v[$r, $_] }) -join '|')
+      }
+      if (-not $filas.Count) { return 'La hoja no tiene AL30, AL30D ni AL30C en contado inmediato (0001).' }
+      return @{ filas = $filas; firma = ($firma -join "`n") }
+    }
+    return 'No encuentro en el libro una hoja con la columna Symbol en la primera fila.'
+  } finally {
+    # Soltar las referencias: si quedan colgadas, Excel no termina de cerrarse.
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($libro)
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+  }
+}
+
+function Json($filas) { ConvertTo-Json -InputObject @{ filas = $filas } -Depth 4 -Compress }
+
+if ($Prueba) {
+  $d = Leer
+  if ($d -is [string]) { Log $d; exit 1 }
+  Log "Leí $($d.filas.Count) especies de $Archivo. Esto es lo que mandaría (no mandé nada):"
+  Write-Host (Json $d.filas)
+  exit 0
+}
+
+$token = $env:BONOS_T0_TOKEN
+if (-not $token) { $token = [Environment]::GetEnvironmentVariable('BONOS_T0_TOKEN', 'User') }
+if (-not $token) {
+  Log 'Falta la clave: la variable de entorno de usuario BONOS_T0_TOKEN está vacía.'
+  Log 'Generala con el comando de las instrucciones y cargá el mismo valor como T0_TOKEN en el Worker.'
+  exit 1
+}
+
+Log "T+0 en vivo: leo $Archivo cada $CadaSeg s y mando a $Worker cuando cambia. Ctrl+C para cortar."
+$ultimaFirma = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0
+while ($true) {
+  Start-Sleep -Seconds ([Math]::Max($CadaSeg, $pausa)); $pausa = 0
+  try { $d = Leer } catch { $d = "Excel no respondió ($($_.Exception.Message.Trim())); reintento." }
+  if ($d -is [string]) {
+    if ($estado -ne $d) { Log $d; $estado = $d }
+    continue
+  }
+  if ($d.firma -eq $ultimaFirma) { continue }
+  try {
+    $cuerpo = [Text.Encoding]::UTF8.GetBytes((Json $d.filas))
+    [void](Invoke-RestMethod -Uri $Worker -Method Post -Body $cuerpo -TimeoutSec 15 `
+      -ContentType 'application/json; charset=utf-8' -Headers @{ Authorization = "Bearer $token" })
+    $ultimaFirma = $d.firma; $mandados++
+    if ($estado -ne 'ok') { Log 'Mandando.'; $estado = 'ok' }
+  } catch {
+    $st = 0; try { $st = [int]$_.Exception.Response.StatusCode } catch {}
+    $msg = switch ($st) {
+      401     { 'El Worker rechazó la clave: BONOS_T0_TOKEN no coincide con T0_TOKEN.' }
+      503     { 'El Worker todavía no tiene T0_TOKEN, o no tiene la ruta /t0 desplegada.' }
+      default { "No se pudo mandar ($($_.Exception.Message.Trim())); reintento." }
+    }
+    if ($estado -ne $msg) { Log $msg; $estado = $msg }
+    if ($st -eq 401 -or $st -eq 503) { $pausa = 60 }
+  }
+  if (((Get-Date) - $resumen).TotalMinutes -ge 5) {
+    if ($mandados) { Log "Mandé $mandados actualizaciones en los últimos 5 minutos." }
+    $mandados = 0; $resumen = Get-Date
+  }
+}

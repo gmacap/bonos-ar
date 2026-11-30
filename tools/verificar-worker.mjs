@@ -60,6 +60,17 @@ check(mine.cors === APP, 'origen de la app permitido', `devolvió ${mine.cors}`)
 const other = await fetch(W + '/cer?id=30&limit=1', { headers: { Origin: 'https://sitio-ajeno.com' } });
 check(!other.headers.get('access-control-allow-origin'), 'origen ajeno sin header CORS');
 
+// El T+0 en vivo escribe en Supabase con la service_role: sin la clave, nada.
+// Con la clave no se prueba acá, para no pisar el dato vivo con uno de prueba.
+console.log('\nT+0 · /t0');
+const t0Get = await get('/t0');
+check(t0Get.status === 405, 'GET rechazado (si da 200, la ruta todavía no está desplegada)', `devolvió ${t0Get.status}`);
+const t0Sin = await get('/t0', { method: 'POST', body: '{"filas":[{"especie":"AL30","bid":1}]}' });
+check(t0Sin.status === 401 || t0Sin.status === 503,
+  t0Sin.status === 503 ? 'sin clave (falta T0_TOKEN en Cloudflare)' : 'sin clave rechazado', `devolvió ${t0Sin.status}`);
+const t0Mal = await get('/t0', { method: 'POST', headers: { Authorization: 'Bearer incorrecta' }, body: '{}' });
+check(t0Mal.status === 401 || t0Mal.status === 503, 'clave incorrecta rechazada', `devolvió ${t0Mal.status}`);
+
 console.log('\nFuncionamiento normal');
 check(mine.status === 200 && mine.body.includes('results'), 'el proxy BCRA sigue respondiendo datos');
 

@@ -8396,6 +8396,83 @@ const omitir = (label, motivo) =>
   check(fxv.byma && fxv.t0, 'FX: T+0 sale del contado de BYMA, con la hora del último operado a la vista', JSON.stringify(fxv));
   check(fxv.var && fxv.var.ok && fxv.spot && fxv.globo && fxv.respaldo && fxv.usd,
         'FX: cada dólar y plazo varía contra el cierre anterior de ese plazo (canje y brecha en pp), también en dólares', JSON.stringify(fxv));
+  // T+0 en vivo del Trader de la mesa: sólo para el equipo, mientras llegue, y
+  // sin mezclar especies con BYMA.
+  const fxw = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {}, bk = { libro: FX.libro, ci: FX.ci, ciHora: FX.ciHora, ciErr: FX.ciErr, cb: FX.cierreByma, hist: FX.hist, fuente: FX.fuente, vivo: FX.vivo, vivoErr: FX.vivoErr, eq: BRIEF_EQUIPO, sp: A3500_LIVE };
+    const n2 = v => v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const f = x => (x >= 0 ? '+' : '') + n2(x) + '%';
+    for (let k = 0; k < 120 && FX.pidiendo; k++) await espera(250);
+    // Ni el pedido real ni el reloj de 10 segundos pisan los datos de prueba.
+    const traer = fxTraer, leer = fxLeerVivo, tic = fxVivoTic;
+    let pedidos = 0, filas = [];
+    fxTraer = async () => {}; fxVivoTic = async () => {};
+    fxLeerVivo = async () => { pedidos++; return filas.map(x => ({ ...x })); };
+    try {
+      FX.libro = { al30: { bid: 1000, ask: 1010, c: 1005 }, al30d: { bid: 0.5, ask: 0.51, c: 0.505 }, al30c: { bid: 0.48, ask: 0.49, c: 0.485 } };
+      FX.fuente = 'data912'; FX.hist = null; A3500_LIVE = null;
+      FX.ci = { al30: { bid: 1010, ask: 1020, c: 1015 }, al30d: { bid: 0.5, ask: 0.51, c: 0.505 }, al30c: { bid: 0.48, ask: 0.49, c: 0.485 } };
+      FX.ciHora = '11:27'; FX.ciErr = null; FX.cierreByma = { 0: { al30: 1000, al30d: 0.5, al30c: 0.47 }, 1: {} };
+      const ahora = new Date().toISOString(), viejo = new Date(Date.now() - 5 * 60000).toISOString();
+      filas = [
+        { especie: 'AL30', bid: 1100, offer: 1110, ultimo: 1105, cierre_ant: 1050, operado: '2026-11-30T17:52:40+00:00', recibido: ahora },
+        { especie: 'AL30D', bid: 0.55, offer: 0.56, ultimo: 0.555, cierre_ant: 0.54, operado: '2026-11-30T17:52:30+00:00', recibido: ahora },
+        { especie: 'AL30C', bid: 0.53, offer: 0.54, ultimo: 0.535, cierre_ant: 0.52, operado: '2026-11-30T17:51:00+00:00', recibido: ahora },
+      ];
+      // Fuera del equipo ni se pide: T+0 es el de BYMA.
+      BRIEF_EQUIPO = false;
+      await fxTraerVivo();
+      out.fuera = pedidos === 0 && FX.vivo === null && fxLibro(0) === FX.ci;
+      // Del equipo, con las tres especies recién llegadas: T+0 en vivo, con sus cierres.
+      BRIEF_EQUIPO = true;
+      const cambio = await fxTraerVivo();
+      switchSection('pesos'); switchTab('fx'); await espera(200); fxPintar();
+      const caja = k => document.querySelector(`#page-fx .fx-caja[data-fx="${k}"]`);
+      const celdas = (k, i) => [...caja(k).querySelectorAll('tbody tr')[i].cells];
+      out.vivo = { cambio, pedidos, plazo: celdas('mep', 0)[0].textContent.replace(/\s+/g, ' ').trim(),
+        bid: celdas('mep', 0)[1].textContent.trim(), bide: n2(1100 / 0.56),
+        v: celdas('mep', 0)[3].textContent.trim(), ve: f(((1100 / 0.56 + 1110 / 0.55) / 2 / (1050 / 0.54) - 1) * 100),
+        globo: celdas('mep', 0)[3].title, al30: caja('al30').querySelectorAll('tbody tr')[0].cells[1].textContent.trim(),
+        t1: celdas('mep', 1)[1].textContent.trim(), hora: document.querySelector('#page-fx .fx-hora').textContent };
+      out.vivo.ok = cambio && pedidos === 1 && /en vivo 14:52:40/.test(out.vivo.plazo) && !/BYMA/.test(out.vivo.plazo)
+        && out.vivo.bid === out.vivo.bide && out.vivo.v === out.vivo.ve && /Trader/.test(out.vivo.globo)
+        && out.vivo.al30 === '1.100,00' && out.vivo.t1 === n2(1000 / 0.51) && /T\+0 en vivo del Trader, último operado 14:52:40/.test(out.vivo.hora);
+      // Lo mismo otra vez no repinta.
+      out.quieto = (await fxTraerVivo()) === false;
+      switchSection('usd'); switchUsdTab('usd-fx'); await espera(200); fxPintar();
+      out.usd = /en vivo/.test(document.querySelector('#page-usd-fx .fx-caja[data-fx="mep"] tbody tr').cells[0].textContent);
+      switchSection('pesos'); switchTab('fx'); await espera(200);
+      // Una especie que dejó de llegar: T+0 vuelve entero a BYMA.
+      filas = filas.map(x => x.especie === 'AL30C' ? { ...x, recibido: viejo } : x);
+      out.mezcla = (await fxTraerVivo()) === true && fxLibro(0) === FX.ci;
+      // La hoja congelada: BYMA con su demora, y arriba dice desde cuándo no llega.
+      filas = filas.map(x => ({ ...x, recibido: viejo }));
+      await fxTraerVivo(); fxPintar();
+      out.cortado = { plazo: celdas('mep', 0)[0].textContent, hora: document.querySelector('#page-fx .fx-hora').textContent };
+      out.cortado.ok = /BYMA 11:27/.test(out.cortado.plazo) && !/en vivo/.test(out.cortado.plazo) && /cortado desde las \d\d:\d\d:\d\d/.test(out.cortado.hora)
+        && /BYMA/.test(celdas('mep', 0)[3].title);
+      // Sin la tabla todavía, el equipo ve qué falta.
+      fxLeerVivo = async () => { throw new Error(fxVivoErr({ message: 'relation "public.fx_t0" does not exist' })); };
+      await fxTraerVivo(); fxPintar();
+      out.sinTabla = /supabase\/fx-t0\.sql/.test(document.querySelector('#page-fx .fx-hora').textContent) && fxLibro(0) === FX.ci;
+      // Fuera del equipo (o al cerrar sesión) se olvida.
+      fxLeerVivo = async () => { pedidos++; return filas; };
+      BRIEF_EQUIPO = false; filas = filas.map(x => ({ ...x, recibido: ahora }));
+      await fxTraerVivo(); fxPintar();
+      out.olvido = FX.vivo === null && fxLibro(0) === FX.ci && !/Trader|en vivo/.test(document.querySelector('#page-fx .fx-hora').textContent);
+    } catch (e) { out.err = e.message; }
+    finally {
+      fxTraer = traer; fxLeerVivo = leer; fxVivoTic = tic; BRIEF_EQUIPO = bk.eq;
+      Object.assign(FX, { libro: bk.libro, ci: bk.ci, ciHora: bk.ciHora, ciErr: bk.ciErr, cierreByma: bk.cb, hist: bk.hist, fuente: bk.fuente, vivo: bk.vivo, vivoErr: bk.vivoErr });
+      A3500_LIVE = bk.sp; fxPintar(); switchSection('pesos'); switchTab('breakeven');
+    }
+    return out;
+  });
+  check(fxw.fuera && fxw.vivo && fxw.vivo.ok && fxw.quieto && fxw.usd,
+        'FX: para el equipo, T+0 en vivo del Trader de la mesa, con la hora del último operado y sus cierres; afuera ni se pide', JSON.stringify(fxw));
+  check(fxw.mezcla && fxw.cortado && fxw.cortado.ok && fxw.sinTabla && fxw.olvido,
+        'FX: si el Trader deja de mandar (aunque sea una especie) T+0 vuelve entero a BYMA, y al equipo se le dice por qué', JSON.stringify(fxw));
   // Con BYMA de verdad: el contado tiene que andar cerca del 24 hs.
   const fxr = await page.evaluate(async () => {
     try { await Promise.race([fxTraer(true), new Promise(r => setTimeout(r, 30000))]); } catch (e) {}
