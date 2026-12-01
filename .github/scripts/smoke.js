@@ -2885,6 +2885,14 @@ const omitir = (label, motivo) =>
              'el volumen del ano no se corta en el tope de PostgREST',
              `${pag.ruedas} ruedas con dato`);
 
+  // Las puntas del cierre: las dos y la tasa al medio; sin las dos, o
+  // cruzadas, nada.
+  const pun = await page.evaluate(() => ({
+    ok: JSON.stringify(curvasPuntas(99, 101, m => m * 2)), uno: JSON.stringify(curvasPuntas(99, null, m => m)),
+    cruzadas: JSON.stringify(curvasPuntas(101, 99, m => m)), roto: JSON.stringify(curvasPuntas(99, 101, () => { throw new Error('x'); })) }));
+  check(pun.ok === '{"bid":99,"ask":101,"tir_medio":200}' && pun.uno === '{}' && pun.cruzadas === '{}' && pun.roto === '{"bid":99,"ask":101}',
+        'la foto guarda las dos puntas y la tasa al medio; sin las dos, nada', JSON.stringify(pun));
+
   console.log('\nComentario: el panel');
   const com404 = await page.evaluate(async () => {
     try { await comFetch(true); return { ok: true }; }

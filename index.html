@@ -24658,6 +24658,33 @@ function curvasLibroDe(bid,ask,monto){
   return o;
 }
 
+// Las dos puntas del cierre y la tasa al medio de las puntas (01/12/2026).
+// El último operado puede ser una operación suelta lejos del valor del bono, y
+// al día siguiente "revierte" sola: en el backtest de valor relativo de esa
+// fecha, casi toda la reversión de los desvíos contra la curva era eso. Con el
+// medio de las puntas ese ruido desaparece. tirDe calcula la tasa del sector
+// (TNA, TIR real, margen, TNA en dólares o TIR) para un precio dado, con la misma
+// función que la del último operado. Sin las dos puntas, o cruzadas, no va nada.
+function curvasPuntas(bid,ask,tirDe){
+  if(!(bid>0)||!(ask>0)||ask<bid)return{};
+  const o={bid:+(+bid).toFixed(4),ask:+(+ask).toFixed(4)};
+  try{
+    const tm=tirDe?tirDe((+bid+ +ask)/2):null;
+    if(tm!=null&&isFinite(tm))o.tir_medio=+(+tm).toFixed(6);
+  }catch(e){}
+  return o;
+}
+let _curvasPuntasOK=null;
+async function curvasSoportaPuntas(){
+  if(_curvasPuntasOK!=null)return _curvasPuntasOK;
+  try{
+    const{error}=await supa.from('bond_price_snapshots').select('bid,ask,tir_medio').limit(1);
+    _curvasPuntasOK=!error;
+    if(error)console.warn('[curvas] la tabla todavía no tiene bid/ask/tir_medio (supabase/libro-puntas.sql):',error.message);
+  }catch(e){_curvasPuntasOK=false;}
+  return _curvasPuntasOK;
+}
+
 let _curvasLibroOK=null;
 async function curvasSoportaLibro(){
   if(_curvasLibroOK!=null)return _curvasLibroOK;
@@ -24731,8 +24758,12 @@ async function _curvasSnapshotTodayImpl(){
         b.lastPrecio=px;
         const r=usdResCalcRow(b,liq);
         if(r.tir==null||isNaN(r.tir)||r.md==null)return;
+        // Las puntas, sólo si están en la base del precio que se guarda: con MEP
+        // o pesos elegidos son MEP; en cable, no.
+        const puntas=usdCurrency==='MEP'||usdCurrency==='ARS'
+          ?curvasPuntas(b.lastBid,b.lastAsk,m=>{b.lastPrecio=m;const x=usdResCalcRow(b,liq);return x&&x.tir;}):{};
         rows.push({snapshot_date:today,ticker:b.ticker,sector,price:+px.toFixed(4),tir:+r.tir.toFixed(6),md:+r.md.toFixed(4),dias:curvasDiasHasta(b.vencimiento,liq),
-          ...curvasLibroDe(b.lastBid,b.lastAsk,b.lastMonto)});
+          ...curvasLibroDe(b.lastBid,b.lastAsk,b.lastMonto),...puntas});
       }catch(e){}
       finally{b.lastPrecio=bk;}
     });
@@ -24757,7 +24788,7 @@ async function _curvasSnapshotTodayImpl(){
         if(!e||isNaN(e.tna)||!e.dias)return;
         const mdTF=(!isNaN(e.modDuration)&&e.modDuration>0)?+e.modDuration.toFixed(4):null;
         rows.push({snapshot_date:today,ticker:b.ticker,sector:'TF',price:+b.precio.toFixed(4),tir:+e.tna.toFixed(6),md:mdTF,dias:e.dias,
-          ...curvasLibroDe(b.bid,b.ask,b.monto)});
+          ...curvasLibroDe(b.bid,b.ask,b.monto),...curvasPuntas(b.bid,b.ask,m=>{const x=enrich({...b,precio:m});return x&&x.tna;})});
       }catch(ex){}
     });
   }
@@ -24773,7 +24804,7 @@ async function _curvasSnapshotTodayImpl(){
         if(!e||isNaN(e.tir)||!e.dias)return;
         const mdCER=(!isNaN(e.modDuration)&&e.modDuration>0)?+e.modDuration.toFixed(4):null;
         rows.push({snapshot_date:today,ticker:b.ticker,sector:'CER',price:+b.precio.toFixed(4),tir:+e.tir.toFixed(6),md:mdCER,dias:e.dias,
-          ...curvasLibroDe(b.bid,b.ask,b.monto)});
+          ...curvasLibroDe(b.bid,b.ask,b.monto),...curvasPuntas(b.bid,b.ask,m=>{const x=cerEnrich({...b,precio:m});return x&&x.tir;})});
       }catch(ex){}
     });
   }
@@ -24788,7 +24819,7 @@ async function _curvasSnapshotTodayImpl(){
         if(!e||isNaN(e.margenTNA)||!e.dias)return;
         const mdTAMAR=(!isNaN(e.modDuration)&&e.modDuration>0)?+e.modDuration.toFixed(4):null;
         rows.push({snapshot_date:today,ticker:b.ticker,sector:'TAMAR',price:+b.precio.toFixed(4),tir:+e.margenTNA.toFixed(6),md:mdTAMAR,dias:e.dias,
-          ...curvasLibroDe(b.bid,b.ask,b.monto)});
+          ...curvasLibroDe(b.bid,b.ask,b.monto),...curvasPuntas(b.bid,b.ask,m=>{const x=tamarEnrich({...b,precio:m});return x&&x.margenTNA;})});
       }catch(ex){}
     });
   }
@@ -24803,7 +24834,7 @@ async function _curvasSnapshotTodayImpl(){
         if(!e||e.tna==null||!e.dias)return;
         const mdDLK=(e.dias>0&&!isNaN(e.tna))?+(e.dias/365/(1+e.tna/100)).toFixed(4):null;
         rows.push({snapshot_date:today,ticker:b.ticker,sector:'DLK',price:+b.precio.toFixed(4),tir:+e.tna.toFixed(6),md:mdDLK,dias:e.dias,
-          ...curvasLibroDe(b.bid,b.ask,b.monto)});
+          ...curvasLibroDe(b.bid,b.ask,b.monto),...curvasPuntas(b.bid,b.ask,m=>{const x=dlkEnrich({...b,precio:m});return x&&x.tna;})});
       }catch(ex){}
     });
   }
@@ -24817,7 +24848,7 @@ async function _curvasSnapshotTodayImpl(){
       const f=fijTasas(b);
       if(!f)return;
       rows.push({snapshot_date:today,ticker:b.ticker,sector:'TF',price:+b.precio.toFixed(4),tir:+f.tna.toFixed(6),md:+f.md.toFixed(4),dias:f.dias,
-        ...curvasLibroDe(b.bid,b.ask,b.monto)});
+        ...curvasLibroDe(b.bid,b.ask,b.monto),...curvasPuntas(b.bid,b.ask,m=>{const x=fijTasas({...b,precio:m});return x&&x.tna;})});
     });
   }
 
@@ -24832,6 +24863,8 @@ async function _curvasSnapshotTodayImpl(){
   const fallos=[];
   if(!await curvasSoportaLibro())
     for(const r of rows){delete r.monto;delete r.spread;}
+  if(!await curvasSoportaPuntas())
+    for(const r of rows){delete r.bid;delete r.ask;delete r.tir_medio;}
   for(const[sector,sRows]of bySector){
     const deduped=[...new Map(sRows.map(r=>[r.ticker,r])).values()];
     try{
