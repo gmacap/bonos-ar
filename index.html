@@ -1578,6 +1578,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
         <select id="dual-metrica" onchange="dualSetPref('metrica',this.value)" style="background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:1px 4px;font-size:var(--fs10);font-family:var(--mono);color:var(--text);outline:none;text-transform:none;letter-spacing:0;cursor:pointer">
           <option value="margen">Margen s/TAMAR</option>
           <option value="tea">TEA en el escenario</option>
+          <option value="prima">Prima: historia</option>
         </select></label>
       <label style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs10);color:var(--text3);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap">Plazo máximo
         <select id="dual-plazo" onchange="dualSetPref('plazoMax',+this.value)" style="background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:1px 4px;font-size:var(--fs10);font-family:var(--mono);color:var(--text);outline:none;text-transform:none;letter-spacing:0;cursor:pointer">
@@ -13035,7 +13036,7 @@ function dualTnaDeMensual(m,margen){
   return(Math.pow(1+m,12*32/365)-1)*365/32*100-(margen||0);
 }
 
-function dualCalcular(t){
+function dualCalcular(t,puros){
   const tipo=dualTipo(t);
   if(!tipo)return{ticker:t&&t.ticker,error:'No es dual'};
   const liq=G_LIQ||addHabiles(TODAY,1);
@@ -13106,6 +13107,28 @@ function dualCalcular(t){
   }
 
   out.indif=dualIndiferencia(out);
+
+  // La prima, contra los puros del mismo plazo y con el precio del dual. Sólo
+  // cuando se pasan los puros: la solapa los arma una vez por pintada, y
+  // Cartera, que llama a dualCalcular por cada posición y cada escenario, no la
+  // necesita y no puede pagar armar las curvas cada vez.
+  if(P&&tipo!=='tf'&&puros){
+    const pu=puros;
+    let a=null;
+    try{
+      if(tipo==='cer'){
+        const ce=cerEnrich({...CER_BONDS.find(b=>b.ticker===t.ticker),precio:P});
+        a=dualResigna(pu.cer,ce.dias,ce.tir,ce.modDuration);
+      }else{
+        const de=dlkEnrich({...DLK_BONDS.find(b=>b.ticker===t.ticker),precio:P});
+        if(de.tna!=null)a=dualResigna(pu.dlk,de.dias,de.tna,de.dias/365/(1+de.tna/100));
+      }
+    }catch(x){}
+    out.puroA=a;
+    out.puroB=dualResigna(pu.tamar,e.dias,e.margenTNA,e.modDuration);
+    out.prima=dualPrimaDe(out.puroA,out.puroB);
+    out.primaHist=dualPrimaHistDe(t.ticker,out.prima);
+  }
   return out;
 }
 
@@ -13146,6 +13169,159 @@ function dualIndiferencia(r){
   return{valor,esc:r.tamar.tnaEsc,rem:beRemTamarVentana(r.tamar.fixVto),unidad:'% TNA',ruedas:P};
 }
 
+// ── La prima ─────────────────────────────────────────────────────────────────
+// Un dual vale por lo menos lo que vale cada pata sola: lo que se paga de más
+// es la prima del seguro que da la otra pata. Se mide en tasa, contra los bonos
+// puros del mismo plazo (01/12/2026):
+//   vs. puro A       la TIR real del CER sin cupón puro —o la TNA en dólares
+//                    del dollar linked puro— menos la del dual
+//   vs. TAMAR puro   el margen sobre TAMAR del TAMAR puro menos el del dual
+// Las dos en pb por año, con el precio del dual. La prima es la menor de las
+// dos medida en precio (pb por la duración de la pata), que en la práctica es
+// la de menos pb: lo que el dual rinde de menos que la mejor alternativa pura.
+// Su pata es la que el mercado toma como base y la otra, el seguro. Negativa,
+// el dual rinde más que el puro de su base: el seguro viene gratis.
+//
+// El puro sale de interpolar en días entre el que vence antes y el que vence
+// después; con el mismo vencimiento, ese bono. Sin uno de cada lado no hay
+// comparación: el 30/11/2026 la curva TAMAR pura terminaba en el TMG28 (639
+// días) y la CER sin cupón en el TZXM9 (848), y extrapolar con el ajuste de la
+// curva daba disparates (la CER, 14% real en 2030). Con una sola pata medida,
+// la prima es como mucho ésa: un techo.
+//
+// Las tasas son las que guardan las fotos de curvas —TIR real de cerEnrich,
+// margen de tamarEnrich con la TAMAR constante, TNA de dlkEnrich—, así la de
+// hoy y la historia se miden igual. La rama fija de los duales de tasa fija no
+// se mide: su tasa no se calcula como la de las LECAP.
+//
+// Ese día el TXMJ8 resignaba 487 pb contra el TZX28, que vence el mismo día, y
+// 163 pb contra el TAMAR puro interpolado entre el TMF28 y el TMG28: el mercado
+// lo tomaba como un TAMAR + 3% con un piso de tasa real 0%, y la prima, 163 pb,
+// era el doble de su mediana desde mayo (70 pb).
+const DUAL_PURO_MIN_DIAS=30;      // los puros más cortos no entran
+const DUAL_PRIMA_HIST_MIN=20;     // ruedas de historia para dar el percentil
+const DUAL_PRIMA_DESDE_DIAS=400;  // la historia más larga que se pide
+let DUAL_HIST={datos:null,pidiendo:false,error:null};
+
+// Los duales, los de hoy y los conocidos: en la historia los que vencieron
+// siguen siendo duales.
+function dualTickers(){
+  const s=new Set();
+  try{(TAMAR_BONDS||[]).forEach(t=>{if(dualTipo(t))s.add(t.ticker);});}catch(e){}
+  Object.values((typeof DUALES_CONOCIDOS!=='undefined'&&DUALES_CONOCIDOS)||{}).forEach(l=>(l||[]).forEach(tk=>s.add(tk)));
+  return s;
+}
+// Un CER sin cupón: la lista lo dice; uno que ya no está se reconoce por la
+// duración, que en un cero es los días sobre 1 + TIR.
+function dualCerEsCero(ticker,dias,tir,md){
+  const d=(CER_BONDS||[]).find(b=>b.ticker===ticker);
+  if(d)return d.tipo!=='cupon';
+  return md>0&&dias>0&&isFinite(tir)&&Math.abs(md-dias/365/(1+tir/100))<0.05;
+}
+// El puro del plazo: pts = [{ticker,dias,y}]. Sin uno de cada lado, null.
+function dualInterpPuro(pts,dias){
+  if(!(dias>0))return null;
+  const p=(pts||[]).filter(q=>q&&q.dias>0&&isFinite(q.y)).sort((a,b)=>a.dias-b.dias||String(a.ticker).localeCompare(String(b.ticker)));
+  const iguales=p.filter(q=>q.dias===dias);
+  if(iguales.length)return{y:iguales.reduce((s,q)=>s+q.y,0)/iguales.length,refs:iguales.map(q=>q.ticker),exacto:true};
+  const lo=p.filter(q=>q.dias<dias).pop(),hi=p.find(q=>q.dias>dias);
+  if(!lo||!hi)return null;
+  return{y:lo.y+(hi.y-lo.y)*(dias-lo.dias)/(hi.dias-lo.dias),refs:[lo.ticker,hi.ticker],exacto:false};
+}
+// Lo que resigna una pata contra su puro, en pb por año.
+function dualResigna(pts,dias,yDual,md){
+  if(yDual==null||!isFinite(yDual))return null;
+  const p=dualInterpPuro(pts,dias);
+  if(!p)return null;
+  return{pb:(p.y-yDual)*100,puro:p.y,dual:yDual,refs:p.refs,exacto:p.exacto,md:md>0?md:null};
+}
+// La prima: la pata que menos le cuesta al precio. Con una sola, un techo.
+function dualPrimaDe(a,b){
+  const ok=[a&&isFinite(a.pb)?{...a,pata:'A'}:null,b&&isFinite(b.pb)?{...b,pata:'B'}:null].filter(Boolean);
+  if(!ok.length)return null;
+  if(ok.length===1)return{techo:ok[0].pb,pata:ok[0].pata};
+  const costo=x=>x.md?x.pb*x.md:x.pb;
+  const m=ok[0].md&&ok[1].md?(costo(ok[0])<=costo(ok[1])?ok[0]:ok[1]):(ok[0].pb<=ok[1].pb?ok[0]:ok[1]);
+  return{pb:m.pb,base:m.pata,pctPrecio:m.md?m.pb/100*m.md:null};
+}
+// Los puros de hoy, con las mismas tasas que las fotos.
+function dualPurosVivos(){
+  const D=dualTickers(),out={cer:[],dlk:[],tamar:[]};
+  const usar=b=>b&&b.precio>0&&!D.has(b.ticker)&&!fijTasas(b);
+  (CER_BONDS||[]).forEach(b=>{
+    if(!usar(b))return;
+    try{const e=cerEnrich(b);
+      if(e.dias>=DUAL_PURO_MIN_DIAS&&isFinite(e.tir)&&dualCerEsCero(b.ticker,e.dias,e.tir,e.modDuration))out.cer.push({ticker:b.ticker,dias:e.dias,y:e.tir});}catch(x){}
+  });
+  (DLK_BONDS||[]).forEach(b=>{
+    if(!usar(b))return;
+    try{const e=dlkEnrich(b);
+      if(e.dias>=DUAL_PURO_MIN_DIAS&&e.tna!=null&&isFinite(e.tna))out.dlk.push({ticker:b.ticker,dias:e.dias,y:e.tna});}catch(x){}
+  });
+  (TAMAR_BONDS||[]).forEach(b=>{
+    if(!usar(b))return;
+    try{const e=tamarEnrich(b);
+      if(e.dias>=DUAL_PURO_MIN_DIAS&&isFinite(e.margenTNA))out.tamar.push({ticker:b.ticker,dias:e.dias,y:e.margenTNA});}catch(x){}
+  });
+  return out;
+}
+
+// La historia, con las fotos de curvas de CER, DLK y TAMAR: por dual, la prima
+// de cada rueda con las mismas cuentas que la de hoy.
+function dualPrimaHistCalc(filas,duales){
+  const D=duales||dualTickers(),porDia=new Map();
+  (filas||[]).forEach(r=>{
+    if(r.tir==null||!(r.dias>0)||!isFinite(+r.tir))return;
+    let d=porDia.get(r.snapshot_date);
+    if(!d){d={CER:[],DLK:[],TAMAR:[]};porDia.set(r.snapshot_date,d);}
+    if(d[r.sector])d[r.sector].push({ticker:r.ticker,dias:+r.dias,y:+r.tir,md:r.md!=null?+r.md:null});
+  });
+  const out=new Map();
+  [...porDia.keys()].sort().forEach(f=>{
+    const d=porDia.get(f);
+    const puros=s=>d[s].filter(q=>!D.has(q.ticker)&&q.dias>=DUAL_PURO_MIN_DIAS&&(s!=='CER'||dualCerEsCero(q.ticker,q.dias,q.y,q.md)));
+    const pu={CER:puros('CER'),DLK:puros('DLK'),TAMAR:puros('TAMAR')};
+    d.TAMAR.forEach(b=>{
+      if(!D.has(b.ticker))return;
+      const sec=d.CER.some(q=>q.ticker===b.ticker)?'CER':d.DLK.some(q=>q.ticker===b.ticker)?'DLK':null;
+      if(!sec)return;
+      const x=d[sec].find(q=>q.ticker===b.ticker);
+      const a=dualResigna(pu[sec],x.dias,x.y,x.md),bb=dualResigna(pu.TAMAR,b.dias,b.y,b.md);
+      const prima=dualPrimaDe(a,bb);
+      if(!prima)return;
+      if(!out.has(b.ticker))out.set(b.ticker,[]);
+      out.get(b.ticker).push({f,tipo:sec==='CER'?'cer':'dlk',a:a&&a.pb,b:bb&&bb.pb,prima});
+    });
+  });
+  return out;
+}
+function dualVisible(){try{return currentSection==='pesos'&&currentTab==='dual';}catch(e){return false;}}
+async function dualCargarHist(){
+  if(DUAL_HIST.datos||DUAL_HIST.pidiendo)return;
+  DUAL_HIST.pidiendo=true;DUAL_HIST.error=null;
+  try{
+    const d=parseDate(hoyAR());d.setDate(d.getDate()-DUAL_PRIMA_DESDE_DIAS);
+    let desde=fmtDate(d);
+    const em=dualBonos().filter(t=>dualTipo(t)!=='tf').map(t=>t.emision).filter(Boolean).sort()[0];
+    if(em&&em>desde)desde=em;
+    const filas=await seriesFetchPag(()=>supa.from('bond_price_snapshots').select('snapshot_date,ticker,sector,tir,dias,md')
+      .in('sector',['CER','DLK','TAMAR']).gte('snapshot_date',desde).lt('snapshot_date',hoyAR())
+      .order('snapshot_date',{ascending:true}).order('sector',{ascending:true}).order('ticker',{ascending:true}));
+    DUAL_HIST.datos=dualPrimaHistCalc(filas);
+  }catch(e){DUAL_HIST.error=e&&e.message||String(e);}
+  finally{DUAL_HIST.pidiendo=false;if(dualVisible())dualRender();}
+}
+// La prima de hoy contra la historia del bono: mediana y percentil.
+function dualPrimaHistDe(tk,prima){
+  const h=((DUAL_HIST.datos&&DUAL_HIST.datos.get(tk))||[]).filter(p=>p.prima&&p.prima.pb!=null);
+  if(!h.length)return null;
+  const v=h.map(p=>p.prima.pb),o={n:v.length,desde:h[0].f};
+  if(v.length<DUAL_PRIMA_HIST_MIN)return o;
+  o.med=fichaMediana(v);
+  if(prima&&prima.pb!=null)o.pctl=100*v.filter(x=>x<=prima.pb).length/v.length;
+  return o;
+}
+
 // ── Tabla ────────────────────────────────────────────────────────────────────
 const DUAL_COLS=[
   ['ticker','Ticker',''],
@@ -13154,12 +13330,15 @@ const DUAL_COLS=[
   ['dias','Días','Días al pago'],
   ['precio','Precio $','Por 100 de nominal. El dual dólar cotiza en pesos por 100 USD'],
   ['ramaA','Rama A (esc.)','Lo que paga al vencimiento la pata fija, CER o dólar, por 100 de nominal y en pesos, con el sendero elegido'],
-  ['ramaB','Rama B: TAMAR + margen (esc.)','Lo que paga al vencimiento la pata TAMAR más su margen, por 100 de nominal y en pesos: la TAMAR ya publicada más el sendero elegido para lo que falta'],
+  ['ramaB','Rama B (esc.)','Lo que paga al vencimiento la pata TAMAR más su margen, por 100 de nominal y en pesos: la TAMAR ya publicada más el sendero elegido para lo que falta'],
   ['gana','Gana','La pata que paga más en el escenario, y por cuánto'],
   ['margenTNA','Margen s/TAMAR','El de la solapa TAMAR: lo que rinde el precio por encima de la TAMAR si gana la rama B, en TNA'],
   ['tnaA','TNA rama A','Lo que rinde el precio si gana siempre la rama A: TNA real en CER, en dólares en el dual dólar y en pesos en la tasa fija'],
   ['tea','TEA (esc.)','Tasa efectiva anual del precio contra la pata que gana en el escenario'],
   ['indif','Indiferencia','Inflación o devaluación mensual con la que las dos patas pagan lo mismo, dada la TAMAR del escenario (en la tasa fija, la TAMAR que empata a la fija). Abajo, el escenario y el REM en la misma ventana y unidad'],
+  ['vsA','Vs. puro A','Pb por año que el dual rinde de menos que el bono puro de su rama A del mismo plazo: TIR real contra los CER sin cupón, TNA en dólares contra los dollar linked. Interpolado en días entre el que vence antes y el que vence después; sin uno de cada lado, sin puro'],
+  ['vsB','Vs. TAMAR puro','Pb por año que el dual rinde de menos que el TAMAR puro del mismo plazo, en margen sobre TAMAR con la TAMAR constante, como en las curvas. Interpolado en días; sin uno de cada lado, sin puro'],
+  ['prima','Prima','La menor de las dos, medida en precio: lo que el dual rinde de menos que la mejor alternativa pura, en pb por año. Su color dice qué pata toma el mercado como base. Abajo, el % del precio y el percentil contra su propia historia'],
 ];
 function dualValorOrden(r,k){
   if(k==='ticker'||k==='vcto')return r[k]||'';
@@ -13167,6 +13346,9 @@ function dualValorOrden(r,k){
   if(k==='gana')return r.ramaA>0&&r.ramaB>0?r.ramaA/r.ramaB:null;
   if(k==='tnaA')return r.tnaA?r.tnaA.v:null;
   if(k==='indif')return r.indif&&isFinite(r.indif.valor)?r.indif.valor:null;
+  if(k==='vsA')return r.puroA?r.puroA.pb:null;
+  if(k==='vsB')return r.puroB?r.puroB.pb:null;
+  if(k==='prima')return r.prima&&r.prima.pb!=null?r.prima.pb:null;
   const v=r[k];
   return v!=null&&isFinite(v)?v:null;
 }
@@ -13227,22 +13409,59 @@ function dualCeldaIndif(r){
   return{html:dualDosLineas(`<span style="font-size:var(--fs9);color:var(--text3)">${tip.variable}</span> <span style="font-weight:600">${dualN(i.valor)}${i.unidad}</span>`,sub),title:t};
 }
 
+const dualPb=v=>v==null||!isFinite(v)?'—':String(Math.round(v));
+function dualCeldaPuro(r,lado){
+  if(r.tipo==='tf')return{html:'<span class="c-muted">—</span>',title:'Los duales de tasa fija no se miden contra los puros: la tasa de su rama fija no se calcula como la de las LECAP'};
+  if(!r.precio)return{html:'—',title:''};
+  const x=lado==='A'?r.puroA:r.puroB;
+  const nombre=lado==='B'?'TAMAR':r.tipo==='cer'?'CER sin cupón':'dollar linked';
+  if(!x)return{html:'<span class="c-muted" style="font-size:var(--fs11)">sin puro</span>',
+    title:`No hay un ${nombre} puro que venza antes y otro después del ${betrF(r.vcto)}. Sin uno de cada lado no se compara: extrapolar la curva da cualquier cosa`};
+  const u=lado==='B'?'% sobre TAMAR':r.tipo==='cer'?'% real':'% en dólares';
+  const ref=x.exacto?`${x.refs.join(', ')}, que vence el mismo día`:`interpolado entre ${x.refs[0]} y ${x.refs[1]}`;
+  const title=`El dual rinde ${dualN(x.dual)}${u}; el ${nombre} puro del mismo plazo, ${dualN(x.puro)}${u} (${ref}). `
+    +(x.pb>=0?`Resigna ${dualPb(x.pb)} pb por año contra él`:`Rinde ${dualPb(-x.pb)} pb por año más que él`);
+  return{html:dualDosLineas(dualPb(x.pb),x.refs.join('–')),title};
+}
+function dualCeldaPrima(r){
+  const p=r.prima,tip=DUAL_TIPOS[r.tipo]||{};
+  if(r.tipo==='tf')return{html:'<span class="c-muted">—</span>',title:'Los duales de tasa fija no se miden contra los puros'};
+  if(!p)return{html:'—',title:r.precio?'No hay puros del plazo en ninguna de las dos patas':''};
+  if(p.techo!=null){
+    const cual=p.pata==='A'?(r.tipo==='cer'?'CER':'dollar linked'):'TAMAR',otra=p.pata==='A'?'TAMAR':(r.tipo==='cer'?'CER':'dollar linked');
+    return{html:`<span class="c-muted">≤ ${dualPb(p.techo)}</span>`,
+      title:`Sólo hay puro del plazo para la pata ${cual}: la prima es como mucho ${dualPb(p.techo)} pb por año. Sin el ${otra} puro no se sabe qué pata toma el mercado como base`};
+  }
+  const esA=p.base==='A',col=esA?tip.color:DUAL_TAMAR_COLOR,h=r.primaHist;
+  const como=esA?`un ${r.tipo==='cer'?'CER':'dollar linked'} con la TAMAR de seguro`:`un TAMAR + ${dualN(r.margen)}% con la pata ${tip.corto||''} de seguro`;
+  const sub=[p.pctPrecio!=null?`${p.pctPrecio.toFixed(1)}% precio`:null,h&&h.pctl!=null?`pctl ${Math.round(h.pctl)}`:null].filter(Boolean).join(' · ');
+  const title=`El mercado lo toma como ${como}. `
+    +(p.pb>=0?`Rinde ${dualPb(p.pb)} pb por año menos que el puro de esa pata`:`Rinde ${dualPb(-p.pb)} pb por año más que el puro de esa pata: el seguro viene gratis`)
+    +(p.pctPrecio!=null?`, ${p.pctPrecio.toFixed(1)}% del precio por su duración.`:'.')
+    +(h&&h.pctl!=null?` Desde el ${betrF(h.desde)}, en ${h.n} ruedas, la mediana fue ${dualPb(h.med)} pb: hoy está en el percentil ${Math.round(h.pctl)}.`
+      :DUAL_HIST.pidiendo?' La historia se está cargando.'
+      :h&&h.n?` Con ${h.n} ruedas de historia todavía no hay percentil (hacen falta ${DUAL_PRIMA_HIST_MIN}).`:'');
+  return{html:dualDosLineas(`<span style="font-weight:600">${dualPb(p.pb)}</span>`,sub||'pb por año',col),title};
+}
+
 function dualInit(){
   dualLoadLs();
   proyPintarSelectores();
   curvaPintarSelectores();
-  const m=document.getElementById('dual-metrica');if(m)m.value=DUAL_PREF.metrica==='tea'?'tea':'margen';
+  const m=document.getElementById('dual-metrica');if(m)m.value=['tea','prima'].includes(DUAL_PREF.metrica)?DUAL_PREF.metrica:'margen';
   const p=document.getElementById('dual-plazo');if(p)p.value=String(DUAL_PREF.plazoMax||0);
   if(!TAMAR_INDEX.length)tamarFetchIndex();
   if(!CER_PROJ.size&&PROJ_INFLACION.length){try{projCalcularCER();}catch(e){}}
   dualRender();
+  dualCargarHist();
 }
 
 function dualRender(){
   const tbody=document.getElementById('dual-tbody'),thead=document.getElementById('dual-thead');
   if(!tbody||!thead)return;
+  let puros=null;try{puros=dualPurosVivos();}catch(e){}
   DUAL_DATA=dualBonos().map(t=>{
-    try{return dualCalcular(t);}
+    try{return dualCalcular(t,puros);}
     catch(e){return{ticker:t.ticker,tipo:dualTipo(t),vcto:t.vcto,error:e.message};}
   });
   const k=DUAL_PREF.orden||'vcto',asc=DUAL_PREF.asc!==false;
@@ -13276,6 +13495,7 @@ function dualRender(){
       ?`<span style="${pesosEsCierre(t)?'color:var(--info)':''}">${fmtPrecio(r.precio)}</span>${pesosCierreMarca(t)}`
       :'<span class="c-muted">sin precio</span>';
     const a=dualCeldaRamaA(r),b=dualCeldaRamaB(r),ind=dualCeldaIndif(r);
+    const vA=dualCeldaPuro(r,'A'),vB=dualCeldaPuro(r,'B'),pr=dualCeldaPrima(r);
     let gana='—',ganaT='';
     if(r.gana){
       const esA=r.gana==='A';
@@ -13303,6 +13523,9 @@ function dualRender(){
       +td(tnaA,{title:tnaAT})
       +td(`<span class="c-green" style="font-weight:600">${r.tea!=null&&isFinite(r.tea)?fmtP2(r.tea):'—'}</span>`)
       +td(ind.html,{title:ind.title})
+      +td(vA.html,{title:vA.title})
+      +td(vB.html,{title:vB.title})
+      +td(pr.html,{title:pr.title})
       +'</tr>';
   }).join('');
   dualRenderChart(DUAL_DATA);
@@ -13315,6 +13538,10 @@ function dualRenderChart(filas){
   const canvas=document.getElementById('dual-chart');
   if(!canvas||typeof Chart==='undefined')return;
   if(dualChart){dualChart.destroy();dualChart=null;}
+  const selPlazo=document.getElementById('dual-plazo');
+  if(selPlazo)selPlazo.disabled=DUAL_PREF.metrica==='prima';
+  document.querySelectorAll('#page-dual [data-curva-sel="dual"]').forEach(el=>{el.style.display=DUAL_PREF.metrica==='prima'?'none':'';});
+  if(DUAL_PREF.metrica==='prima'){dualRenderChartPrima(canvas);return;}
   const tea=DUAL_PREF.metrica==='tea';
   const titulo=document.getElementById('dual-chart-titulo');
   if(titulo)titulo.textContent=tea?'TEA en el escenario':'Margen s/TAMAR';
@@ -13369,6 +13596,61 @@ function dualRenderChart(filas){
       }
     }
   });
+}
+
+// La prima en el tiempo: una línea por dual con la de cada rueda archivada
+// —sólo las que tienen las dos patas medidas— y la de hoy al final. Arriba de
+// cero el dual cuesta más que el puro de su pata base; abajo, el seguro viene
+// gratis.
+const DUAL_PRIMA_COLORES=['#f472b6','#2dd4bf','#fb923c','#818cf8','#a3e635','#94a3b8'];   // ninguno es el de una pata
+function dualRenderChartPrima(canvas){
+  const titulo=document.getElementById('dual-chart-titulo'),H=DUAL_HIST.datos;
+  if(!H){
+    if(titulo)titulo.textContent='Prima: historia · '+(DUAL_HIST.error?'no se pudo cargar ('+DUAL_HIST.error+')':'cargando');
+    if(!DUAL_HIST.pidiendo&&!DUAL_HIST.error)dualCargarHist();
+    return;
+  }
+  if(titulo)titulo.textContent='Prima: historia';
+  const hoy=hoyAR(),series=new Map();
+  H.forEach((v,tk)=>{
+    const p=v.filter(x=>x.prima&&x.prima.pb!=null).map(x=>({f:x.f,y:x.prima.pb,base:x.prima.base,tipo:x.tipo}));
+    if(p.length)series.set(tk,p);
+  });
+  (DUAL_DATA||[]).forEach(r=>{
+    if(!r.prima||r.prima.pb==null)return;
+    if(!series.has(r.ticker))series.set(r.ticker,[]);
+    series.get(r.ticker).push({f:hoy,y:r.prima.pb,base:r.prima.base,tipo:r.tipo});
+  });
+  const vcto=tk=>{const r=(DUAL_DATA||[]).find(x=>x.ticker===tk);return r&&r.vcto||'9999';};
+  const tks=[...series.keys()].sort((a,b)=>vcto(a).localeCompare(vcto(b))||a.localeCompare(b));
+  if(!tks.length){if(titulo)titulo.textContent='Prima: historia · ningún dual tiene puros del plazo en las dos patas';return;}
+  const fechas=[...new Set(tks.flatMap(tk=>series.get(tk).map(p=>p.f)))].sort();
+  const idx=new Map(fechas.map((f,i)=>[f,i]));
+  const datasets=tks.map((tk,i)=>{
+    const col=DUAL_PRIMA_COLORES[i%DUAL_PRIMA_COLORES.length],data=fechas.map(()=>null);
+    series.get(tk).forEach(p=>{data[idx.get(p.f)]=p.y;});
+    return{label:tk,data,puntos:series.get(tk),borderColor:col,backgroundColor:col,borderWidth:1.6,
+      pointRadius:0,pointHoverRadius:4,spanGaps:true,tension:0.15};
+  });
+  const baseDe=p=>p.base==='A'?((DUAL_TIPOS[p.tipo]||{}).corto||'rama A'):'TAMAR';
+  dualChart=new Chart(canvas,{type:'line',data:{labels:fechas,datasets},options:{
+    responsive:true,maintainAspectRatio:false,animation:{duration:0},interaction:{mode:'index',intersect:false},
+    plugins:{
+      legend:{display:true,position:'top',align:'end',labels:{color:'#8a9a8a',boxWidth:8,boxHeight:8,font:{size:10}}},
+      datalabels:{display:false},
+      tooltip:{filter:it=>it.raw!=null,callbacks:{
+        title:ctx=>ctx[0]?(ctx[0].label===hoy?'hoy':betrF(ctx[0].label)):'',
+        label:ctx=>{
+          const p=(ctx.dataset.puntos||[]).find(x=>x.f===ctx.label);
+          return`${ctx.dataset.label}: ${Math.round(ctx.raw)} pb`+(p?` · base ${baseDe(p)}`:'');
+        }}}
+    },
+    scales:{
+      x:{grid:{color:colGrilla()},ticks:{color:colGris(),font:{size:9},autoSkip:true,maxTicksLimit:10,
+        callback:(v,i)=>{const f=fechas[i]||'';return f===hoy?'hoy':f.slice(8,10)+'/'+f.slice(5,7);}}},
+      y:{grid:{color:c=>c.tick&&c.tick.value===0?colGrilla(true):colGrilla()},ticks:{color:colGris(),font:{size:9}},
+        title:{display:true,text:'Prima (pb por año)',color:colGris(),font:{size:9}}}
+    }}});
 }
 
 function beTamarToggleSelector(){

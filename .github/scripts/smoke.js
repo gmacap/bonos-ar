@@ -4161,14 +4161,44 @@ const omitir = (label, motivo) =>
     proySetFuente('tamar', fuente);
     out.sync = SUPA_USER_KEYS.includes(DUAL_LS);
     out.modal = !!document.getElementById('tamar-m-temfija');
+
+    // La prima: el puro interpolado en días y sin extrapolar, la menor de las
+    // dos patas medida en precio, y la historia con las mismas cuentas.
+    const pts = [{ ticker: 'A', dias: 100, y: 5 }, { ticker: 'B', dias: 200, y: 7 }];
+    out.interp = { medio: dualInterpPuro(pts, 150), igual: dualInterpPuro(pts, 200), afuera: dualInterpPuro(pts, 250) };
+    out.primaDe = { dos: dualPrimaDe({ pb: 487, md: 1.49 }, { pb: 163, md: 1.14 }), una: dualPrimaDe({ pb: 388, md: 1.9 }, null),
+      nada: dualPrimaDe(null, null) };
+    const H = dualPrimaHistCalc([
+      { snapshot_date: '2026-11-27', ticker: 'ZZC1', sector: 'CER', tir: 11, dias: 500, md: 500 / 365 / 1.11 },
+      { snapshot_date: '2026-11-27', ticker: 'ZZC2', sector: 'CER', tir: 13, dias: 500, md: 2.1 },
+      { snapshot_date: '2026-11-27', ticker: 'ZZD', sector: 'CER', tir: 6, dias: 500, md: 1.3 },
+      { snapshot_date: '2026-11-27', ticker: 'ZZT1', sector: 'TAMAR', tir: 10, dias: 400, md: 1 },
+      { snapshot_date: '2026-11-27', ticker: 'ZZT2', sector: 'TAMAR', tir: 12, dias: 600, md: 1.2 },
+      { snapshot_date: '2026-11-27', ticker: 'ZZD', sector: 'TAMAR', tir: 9.5, dias: 500, md: 1.1 },
+    ], new Set(['ZZD']));
+    out.hist = H.get('ZZD') || null;
+    // En vivo: cada prima es la menor de sus dos patas medida en precio.
+    out.conPrima = 0; out.primaMal = [];
+    for (const r of DUAL_DATA) {
+      if (!r.prima || r.prima.pb == null) continue;
+      out.conPrima++;
+      const a = r.puroA, b = r.puroB, c = x => x.md ? x.pb * x.md : x.pb;
+      const esp = (a.md && b.md ? c(a) <= c(b) : a.pb <= b.pb) ? a.pb : b.pb;
+      if (Math.abs(r.prima.pb - esp) > 1e-9) out.primaMal.push(`${r.ticker}: ${r.prima.pb} vs ${esp}`);
+    }
+    const prevM = DUAL_PREF.metrica;
+    dualSetPref('metrica', 'prima');
+    out.tituloPrima = document.getElementById('dual-chart-titulo').textContent;
+    out.plazoOff = document.getElementById('dual-plazo').disabled;
+    dualSetPref('metrica', prevM);
     return out;
   });
   check(dua.tipoTTD26 === 'tf' && Math.abs(dua.fijaTTD26 - 100 * Math.pow(1.0214, 676 / 30)) < 1e-9 && Math.abs(dua.fijaTTD26 - 161.14) < 0.01,
         'la rama fija del TTD26 es 2,14% TEM capitalizable 30/360 desde la emisión', String(dua.fijaTTD26));
   check(dua.tipos.conTem === 'tf' && dua.tipos.sinNada === null, 'un bono TAMAR es dual tasa fija sólo si tiene TEM fija', JSON.stringify(dua.tipos));
   check(Math.abs(dua.inversa - 30) < 1e-9, 'la TNA de TAMAR que devuelve una tasa mensual es la inversa de la de tamarEnrich', String(dua.inversa));
-  check(dua.boton && dua.selectores && dua.curvaSel && dua.cols === 12 && dua.sync && dua.modal,
-        'la solapa DUAL tiene su botón, los tres senderos, el selector de curva y doce columnas',
+  check(dua.boton && dua.selectores && dua.curvaSel && dua.cols === 15 && dua.sync && dua.modal,
+        'la solapa DUAL tiene su botón, los tres senderos, el selector de curva y quince columnas',
         JSON.stringify({ boton: dua.boton, selectores: dua.selectores, curva: dua.curvaSel, cols: dua.cols, sync: dua.sync, modal: dua.modal }));
   if (!dua.filas) omitir('duales en vivo', 'sin duales sin vencer');
   else {
@@ -4180,6 +4210,25 @@ const omitir = (label, motivo) =>
           'el gráfico tiene un punto por dual, y la métrica y el plazo máximo lo cambian',
           JSON.stringify({ puntos: dua.puntos, conMargen: dua.conMargen, anio: dua.puntosAnio, esperadosAnio: dua.conMargenAnio, titulo: dua.tituloTea }));
     check(dua.repinta === true, 'cambiar el sendero de TAMAR repinta la solapa DUAL sola');
+    if (!dua.conPrima) omitir('prima en vivo', 'ningún dual tiene puros del plazo en las dos patas');
+    else check(dua.primaMal.length === 0, 'la prima de cada dual es la menor de sus dos patas medida en precio',
+               `${dua.conPrima} con prima · ` + dua.primaMal.slice(0, 3).join(' · '));
+  }
+  {
+    const i = dua.interp, p = dua.primaDe, h = dua.hist;
+    check(i.medio && Math.abs(i.medio.y - 6) < 1e-12 && i.medio.refs.join() === 'A,B' && !i.medio.exacto
+          && i.igual && i.igual.y === 7 && i.igual.exacto && i.afuera === null,
+          'el puro del plazo se interpola entre el que vence antes y el que vence después, y afuera no se extrapola', JSON.stringify(i));
+    check(p.dos && p.dos.pb === 163 && p.dos.base === 'B' && Math.abs(p.dos.pctPrecio - 1.8582) < 1e-9
+          && p.una && p.una.techo === 388 && p.una.pata === 'A' && p.nada === null,
+          'la prima es la pata más barata en precio; con una sola pata medida, un techo', JSON.stringify(p));
+    // ZZC2 tiene cupón (la duración no es la de un cero) y no entra: el CER
+    // puro es el ZZC1, 11%. El TAMAR puro, 11% interpolado: 150 pb.
+    check(h && h.length === 1 && Math.abs(h[0].a - 500) < 1e-9 && Math.abs(h[0].b - 150) < 1e-9
+          && h[0].prima.pb === h[0].b && h[0].prima.base === 'B' && Math.abs(h[0].prima.pctPrecio - 1.65) < 1e-9,
+          'la historia de la prima sale de las fotos con las mismas cuentas, sin los CER con cupón', JSON.stringify(h));
+    check(dua.tituloPrima.startsWith('Prima: historia') && dua.plazoOff === true,
+          'el gráfico de duales muestra la historia de la prima, sin plazo máximo', JSON.stringify({ t: dua.tituloPrima, off: dua.plazoOff }));
   }
 
   // El color de la tabla del Resumen: sólo la TIR, por percentil, con la escala
