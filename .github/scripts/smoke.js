@@ -5520,7 +5520,8 @@ const omitir = (label, motivo) =>
   // Liquidez: liquidez.json con el REPO y la caución del MAE, la parte del BCRA
   // estimada con las dos tasas —contra lo que tomó el BCRA el 19/10 y el
   // 27/10/2026—, las series del BCRA de alrededor, las licitaciones y la página
-  // con sus seis gráficos, en pesos y en dólares.
+  // con sus nueve gráficos, en pesos y en dólares: los seis del REPO y, del
+  // monitor monetario, los encajes, el interés abierto y el volumen de los DLK.
   console.log('\nLiquidez');
   const liq = await page.evaluate(async () => {
     const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -5545,7 +5546,7 @@ const omitir = (label, motivo) =>
     out.imprecisa = liqEstimar(['x', 1e6, 20.05, 20.15]).imprecisa === true && !liqEstimar(['x', 1e6, 20.4, 20.85]).imprecisa;
     await espera(500);
     const ch = LIQ_CHARTS.ars;
-    out.graficos = ['liq-g-puntas', 'liq-g-bcra', 'liq-g-mix', 'liq-g-var', 'liq-g-tasa', 'liq-g-colchon'].filter(k => ch[k]).length;
+    out.graficos = ['liq-g-puntas', 'liq-g-bcra', 'liq-g-mix', 'liq-g-var', 'liq-g-tasa', 'liq-g-colchon', 'liq-g-encajes', 'liq-g-ia', 'liq-g-dlk'].filter(k => ch[k]).length;
     out.tarjetas = document.querySelectorAll('#liq-tiles > div').length;
     out.barras = ch['liq-g-bcra'] ? ch['liq-g-bcra'].data.labels.length : 0;
     liqSetVentana('ars', '66');
@@ -5561,7 +5562,7 @@ const omitir = (label, motivo) =>
     const vis = () => LIQ_GRAFICOS.filter(id => getComputedStyle(document.getElementById('liq-c-' + id)).display !== 'none');
     out.foco = vis().join() === 'g-tasa' && document.getElementById('liq-g-tasa').getBoundingClientRect().height > alto0 + 50;
     liqFoco('ars', null); await espera(300);
-    out.vuelve = vis().length === LIQ_GRAFICOS.length && LIQ_GRAFICOS.length === 6;
+    out.vuelve = vis().length === LIQ_GRAFICOS.length && LIQ_GRAFICOS.length === 9;
     // El dato del BCRA (id 198, "Otros" del informe monetario diario) contra la
     // estimación: el 27/10/2026 publicó 2,988 billones.
     for (let k = 0; k < 60 && !LIQ_OFICIAL && LIQ_OFICIAL_PEDIDO; k++) await espera(250);
@@ -5585,6 +5586,34 @@ const omitir = (label, motivo) =>
         colchon: (LIQ_CHARTS.ars['liq-g-colchon'] || { data: { datasets: [{ data: [] }] } }).data.datasets[0].data.some(v => v != null),
         tarjetas: ['Tesoro en el BCRA', 'Bancos en el BCRA', 'Liquidez de los bancos', 'Caución · BAIBAR'].every(t => [...document.querySelectorAll('#liq-tiles > div')].some(d => d.textContent.includes(t))) };
     }
+    // El monitor monetario. El promedio del mes cuenta todos los días: el
+    // domingo 01/11/2026 va con el saldo del viernes 30/10.
+    const mp = liqPromedioMes(new Map([['2026-10-30', 10], ['2026-11-02', 20], ['2026-11-03', 30]]), '2026-11', '2026-11-03');
+    const mc = liqPromedioMes(new Map([['2026-09-30', 12], ['2026-10-01', 14]]), '2026-10', '2026-11-03');
+    out.mon = { promedio: mp && mp.prom === 20 && mp.dias === 3 && !mp.completo, completo: mc && mc.completo && mc.dias === 31 && Math.abs(mc.prom - 14) < 1e-9 };
+    // El interés abierto del 18/11/2026: USD 4.331 millones, como el monitor de
+    // la mesa.
+    for (let k = 0; k < 40 && !FUT_DATA && FUT_PROMESA; k++) await espera(250);
+    const ia = liqMapaIA(), i18 = ia && ia.get('2026-11-18');
+    out.mon.ia = i18 ? +i18.ia.toFixed(1) : null;
+    out.mon.iaHist = ia ? [...ia.keys()].filter(f => f < '2026-01-01').length : 0;
+    // Los dollar linked, de las fotos de la app: el 18/11/2026 se operaron $854
+    // mil millones; la rueda de hoy no entra.
+    for (let k = 0; k < 60 && LIQ_DLK_PEDIDO; k++) await espera(250);
+    if (LIQ_DLK) out.mon.dlk = { d18: +(LIQ_DLK.get('2026-11-18') || 0).toFixed(0), hoy: LIQ_DLK.has(liqHoraAR().f), prom: liqDLKProm('2026-11-18') != null };
+    if (LIQ_BCRA.efectivo && LIQ_BCRA.depositos && LIQ_BCRA.bancos) {
+      const S = [...LIQ_BCRA.bancos.keys()].sort().map(f => liqSistema(f)).filter(s => s && s.pct != null);
+      const u = S[S.length - 1];
+      out.mon.sistema = u ? { pct: +u.pct.toFixed(2), total: +u.total.toFixed(2), suma: Math.abs(u.total - (u.cc + u.ef + (u.repo || 0))) < 1e-9 } : null;
+      const M = liqEncajesMeses(13);
+      out.mon.encajes = { n: M.length, rango: M.every(o => o.prom > 5 && o.prom < 60), soloUltimo: M.slice(0, -1).every(o => o.completo) };
+    }
+    liqRender('ars'); await espera(200);
+    const dsMon = id => (LIQ_CHARTS.ars[id] || { data: { labels: [], datasets: [] } }).data;
+    out.mon.graf = { encajes: dsMon('liq-g-encajes').labels.length, ia: (dsMon('liq-g-ia').datasets[0] || { data: [] }).data.some(v => v != null),
+      dlk: (dsMon('liq-g-dlk').datasets[0] || { data: [] }).data.some(v => v != null),
+      sistema: dsMon('liq-g-colchon').datasets.map(d => d.label).join(' + ') };
+    out.mon.tarjetas = ['Liquidez del sistema', 'Encajes', 'Interés abierto', 'Volumen DLK'].filter(t => [...document.querySelectorAll('#liq-tiles > div')].some(d => d.textContent.includes(t)));
     // Las licitaciones: la del 14/10 renovó 136,14% de 6,61 billones y absorbió
     // 1,75 billones al liquidar el 16/10.
     for (let k = 0; k < 40 && !LIC_DATA && LIC_PROMESA; k++) await espera(250);
@@ -5646,7 +5675,7 @@ const omitir = (label, motivo) =>
     out.sem.caja = !!caja && getComputedStyle(caja).display !== 'none' && caja.querySelectorAll('div[title]').length >= 3
       && /Sin señales de estrés|Atención|Riesgo alto de estrés/.test(caja.textContent);
     switchSection('usd'); switchUsdTab('usd-liquidez'); await espera(800);
-    out.usd = ['uliq-g-puntas', 'uliq-g-bcra', 'uliq-g-mix', 'uliq-g-var', 'uliq-g-tasa', 'uliq-g-colchon'].filter(k => LIQ_CHARTS.usd[k]).length;
+    out.usd = ['uliq-g-puntas', 'uliq-g-bcra', 'uliq-g-mix', 'uliq-g-var', 'uliq-g-tasa', 'uliq-g-colchon', 'uliq-g-encajes', 'uliq-g-ia', 'uliq-g-dlk'].filter(k => LIQ_CHARTS.usd[k]).length;
     switchSection('pesos'); switchTab('breakeven');
     return out;
   });
@@ -5658,11 +5687,11 @@ const omitir = (label, motivo) =>
           'la parte del BCRA, despejada de las dos tasas con el BCRA a 20%, da lo que tomó el 19/10 y el 27/10', JSON.stringify(liq.bcra));
     check(liq.cero && liq.indet && liq.imprecisa,
           'sin diferencia de tasas el BCRA no operó; con la tasa sin BCRA casi en 20% no se estima, y cerca va marcada', JSON.stringify({ cero: liq.cero, indet: liq.indet, imprecisa: liq.imprecisa }));
-    check(liq.graficos === 6 && liq.tarjetas >= 4 && liq.barras === 22 && liq.barras66 === Math.min(66, liq.n - 1) && liq.usd === 6,
-          'la solapa Liquidez muestra las tarjetas y los seis gráficos, cambia de ventana, y está también en dólares',
+    check(liq.graficos === 9 && liq.tarjetas >= 4 && liq.barras === 22 && liq.barras66 === Math.min(66, liq.n - 1) && liq.usd === 9,
+          'la solapa Liquidez muestra las tarjetas y los nueve gráficos, cambia de ventana, y está también en dólares',
           JSON.stringify({ g: liq.graficos, t: liq.tarjetas, b: liq.barras, b66: liq.barras66, usd: liq.usd }));
     check(liq.paleta && liq.foco && liq.vuelve,
-          'los gráficos usan los colores de la app, y ampliar deja uno solo, más alto, y vuelve a los seis',
+          'los gráficos usan los colores de la app, y ampliar deja uno solo, más alto, y vuelve a los nueve',
           JSON.stringify({ paleta: liq.paleta, foco: liq.foco, vuelve: liq.vuelve }));
     if (!liq.oficial) omitir('liquidez: el dato del BCRA', 'el BCRA no respondió ahora');
     else check(Math.abs(liq.oficial.dato - 2.988) < 0.005 && Math.abs(liq.oficial.est - liq.oficial.dato) < 0.05
@@ -5681,6 +5710,21 @@ const omitir = (label, motivo) =>
                && al.baibar > 5 && al.baibar < 90 && al.puntas && al.tasas && al.colchon && al.tarjetas,
           'Tesoro, bancos y BCRA en un gráfico, caución y BAIBAR con el REPO, la liquidez de los bancos y sus tarjetas, con datos del BCRA',
           JSON.stringify(al));
+    const mon = liq.mon || {};
+    check(mon.promedio && mon.completo,
+          'los encajes se promedian sobre todos los días del mes, el fin de semana con el saldo del último día hábil', JSON.stringify({ promedio: mon.promedio, completo: mon.completo }));
+    check(mon.ia != null && Math.abs(mon.ia - 4330.7) < 1 && mon.iaHist > 1000 && mon.graf && mon.graf.ia,
+          'el interés abierto de los futuros de dólar sale de futuros.json desde 2020: USD 4.331 millones el 18/11, como el monitor', JSON.stringify({ ia: mon.ia, hist: mon.iaHist }));
+    if (!mon.dlk) omitir('liquidez: el volumen de los DLK', 'Supabase no respondió ahora');
+    else check(Math.abs(mon.dlk.d18 - 854) <= 5 && !mon.dlk.hoy && mon.dlk.prom && mon.graf.dlk,
+          'el volumen de los dollar linked suma el monto de las fotos por rueda cerrada, con su promedio de 20 ruedas', JSON.stringify(mon.dlk));
+    if (!mon.sistema) omitir('liquidez: la liquidez del sistema y los encajes', 'el BCRA no respondió ahora');
+    // Las unidades, no el valor: el BCRA revisa lo publicado.
+    else check(mon.sistema.pct > 5 && mon.sistema.pct < 40 && mon.sistema.total > 5 && mon.sistema.total < 100 && mon.sistema.suma
+               && mon.encajes.n === 13 && mon.encajes.rango && mon.encajes.soloUltimo && mon.graf.encajes === 13
+               && /Cuenta corriente.*Efectivo.*REPO con el BCRA.*% de los depósitos.*BCRA, con títulos/.test(mon.graf.sistema) && mon.tarjetas.length === 4,
+          'la liquidez del sistema suma cuenta corriente, efectivo y REPO con el BCRA sobre los depósitos, y los encajes muestran trece meses',
+          JSON.stringify({ sistema: mon.sistema, encajes: mon.encajes, graf: mon.graf, tarjetas: mon.tarjetas }));
     if (!liq.lic) omitir('liquidez: las licitaciones', 'no se pudo leer licitaciones.json');
     else check(liq.lic.neto != null && Math.abs(liq.lic.neto - 1.755) < 0.01 && liq.lic.plugin,
           'cada liquidación de licitación marca lo que el Tesoro absorbió o devolvió: 1,75 billones el 16/10', JSON.stringify(liq.lic));

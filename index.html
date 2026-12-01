@@ -29873,18 +29873,38 @@ var LIQ_VENT=[['22','1 mes'],['66','3 meses'],['132','6 meses'],['todo','Desde e
 var LIQ_ID_OFICIAL=198;
 var LIQ_OFICIAL=null,LIQ_OFICIAL_PEDIDO=false;   // Map fecha → billones
 var LIQ_FOCO={ars:null,usd:null};   // el gráfico ampliado de cada sección
-var LIQ_GRAFICOS=['g-puntas','g-bcra','g-mix','g-var','g-tasa','g-colchon'];
+var LIQ_GRAFICOS=['g-puntas','g-bcra','g-mix','g-var','g-tasa','g-colchon','g-encajes','g-ia','g-dlk'];
 // Las otras series del BCRA de la solapa, todas diarias y con uno o dos días de
 // atraso: los depósitos del Tesoro en el BCRA en pesos (1265), la cuenta
 // corriente de los bancos en el BCRA (19), la liquidez en pesos de los bancos
-// como % de sus depósitos (1221) y la BAIBAR (146). Los saldos, en billones.
+// como % de sus depósitos (1221), la BAIBAR (146), el efectivo en los bancos
+// (18) y los depósitos en pesos de los sectores público y privado no
+// financieros (91). Los saldos, en billones.
 var LIQ_BCRA_SERIES={
-  otros:   {id:LIQ_ID_OFICIAL,escala:1e6},
-  tesoro:  {id:1265,escala:1e6},
-  bancos:  {id:19,escala:1e6},
-  liquidez:{id:1221,escala:1},
-  baibar:  {id:146,escala:1},
+  otros:    {id:LIQ_ID_OFICIAL,escala:1e6},
+  tesoro:   {id:1265,escala:1e6},
+  bancos:   {id:19,escala:1e6},
+  liquidez: {id:1221,escala:1},
+  baibar:   {id:146,escala:1},
+  efectivo: {id:18,escala:1e6},
+  depositos:{id:91,escala:1e6},
 };
+// Desde cuándo se piden: los encajes muestran trece meses, y el primero
+// necesita el saldo del último día hábil del mes anterior para sus fines de
+// semana.
+var LIQ_BCRA_DESDE='2025-10-15';
+var LIQ_ENC_MESES=13;
+// El volumen de los bonos dollar linked, de las fotos que archiva la app
+// (bond_price_snapshots): la suma del monto de todos los DLK por rueda, en miles
+// de millones. Hay monto desde el 20/04/2026. La rueda de hoy no entra: durante
+// la rueda la foto lleva lo operado hasta ese momento, y antes de que abra el
+// mercado, el volumen de la rueda anterior.
+var LIQ_DLK=null,LIQ_DLK_PEDIDO=false;
+var LIQ_DLK_DESDE='2025-12-01';
+var LIQ_DLK_PROM=20;
+// El interés abierto y el volumen de los futuros de dólar de A3, de
+// futuros.json, en millones de USD (cada contrato es de USD 1.000).
+var LIQ_IA=null,LIQ_IA_DE=null;
 var LIQ_BCRA={},LIQ_REPINTAR=null;
 // Los colores de la app, con un sentido fijo en todos los gráficos: el celeste
 // de los futuros es el BCRA, el gris de las comparaciones es el resto del
@@ -29895,7 +29915,8 @@ function liqPaleta(){
   const cs=getComputedStyle(document.body),v=(k,d)=>cs.getPropertyValue(k).trim()||d;
   return{bcra:[56,189,248,.7],resto:[150,150,150,.45],bcraLinea:'rgba(56,189,248,0.75)',
     total:v('--accent','#a8d5a2'),pct:v('--warn','#d4a96a'),sin:'rgba(150,150,150,0.95)',est:v('--text','#e0e0e0'),
-    tesoro:'#fbbf24',bancos:'#a855f7',caucion:'#f472b6',baibar:'#fb923c'};
+    tesoro:'#fbbf24',bancos:'#a855f7',caucion:'#f472b6',baibar:'#fb923c',
+    bancosRgb:[168,85,247,.7],efectivo:[45,212,191,.75],dlk:[52,211,153,.7]};
 }
 // Repinta las dos secciones una sola vez aunque lleguen juntas varias series.
 function liqRepintar(){
@@ -29913,7 +29934,7 @@ function liqCargarOficial(){
   let pend=faltan.length;
   faltan.forEach(k=>{
     const o=LIQ_BCRA_SERIES[k];
-    bcraSerieDiaria(o.id,'2025-12-01').then(m=>{
+    bcraSerieDiaria(o.id,LIQ_BCRA_DESDE).then(m=>{
       if(m&&m.size){
         LIQ_BCRA[k]=new Map([...m].map(([f,v])=>[f,v/o.escala]));
         if(k==='otros')LIQ_OFICIAL=LIQ_BCRA.otros;
@@ -29928,6 +29949,112 @@ function liqUltimoBCRA(k,hasta){
   if(!m||!m.size)return null;
   const fs=[...m.keys()].filter(f=>!hasta||f<=hasta).sort();
   return fs.length?{f:fs[fs.length-1],v:m.get(fs[fs.length-1])}:null;
+}
+
+// ── Liquidez del sistema ──────────────────────────────────────────────────────
+// Los pesos que los bancos tienen disponibles sin vender títulos: la cuenta
+// corriente en el BCRA (19), el efectivo en sus cajas (18) y lo que tienen
+// colocado en el BCRA a tasa de mercado, que es su REPO ("Otros" del informe
+// monetario diario, 198, el mismo dato del primer gráfico; negativo cuando el
+// BCRA presta). Sobre los depósitos en pesos de los sectores público y privado
+// no financieros (91). Es la definición del gráfico de referencia que usa la
+// mesa: al 27/11/2026 da 13,4%. Hasta julio de 2025 sumaban también las LEFI, y
+// antes los pases pasivos y las Leliq: hoy están en cero y la ventana más larga
+// de la solapa arranca en enero de 2026.
+//
+// Los depósitos salen un día después que la cuenta corriente: se usa el último
+// publicado, de hasta una semana antes.
+function liqSistema(f){
+  const cc=liqDeBCRA('bancos',f),ef=liqDeBCRA('efectivo',f);
+  if(cc==null||ef==null)return null;
+  const repo=liqDeBCRA('otros',f),total=cc+ef+(repo||0);
+  const dep=liqUltimoBCRA('depositos',f);
+  const vale=dep&&dep.v>0&&(parseDate(f)-parseDate(dep.f))/864e5<=7;
+  return{f,cc,ef,repo,total,dep:vale?dep.v:null,depF:vale?dep.f:null,pct:vale?total/dep.v*100:null};
+}
+
+// ── Encajes: el promedio del mes ──────────────────────────────────────────────
+// La cuenta corriente de los bancos en el BCRA es donde integran el efectivo
+// mínimo, y el BCRA lo mide sobre el promedio mensual de los saldos diarios (con
+// un piso diario del 95% desde noviembre de 2025). Por eso el número que mira un
+// banco es el promedio del mes, no el saldo del día. Se promedian todos los días
+// del mes: el fin de semana y los feriados, con el saldo del último día hábil.
+// El mes en curso llega hasta el último dato publicado.
+function liqPromedioMes(m,mes,hasta){
+  if(!m||!m.size)return null;
+  const fs=[...m.keys()].sort(),ini=mes+'-01';
+  const d=parseDate(ini),finMes=new Date(d.getFullYear(),d.getMonth()+1,0);
+  const fin=fmtDate(finMes),tope=hasta&&hasta<fin?hasta:fin;
+  if(tope<ini)return null;
+  let ult=null;
+  for(const f of fs){if(f<ini)ult=m.get(f);else break;}
+  let s=0,n=0,primero=null;
+  for(const c=new Date(d);fmtDate(c)<=tope;c.setDate(c.getDate()+1)){
+    const k=fmtDate(c);
+    if(m.has(k))ult=m.get(k);
+    if(ult!=null){s+=ult;n++;if(!primero)primero=k;}
+  }
+  return n?{mes,prom:s/n,dias:n,desde:primero,hasta:tope,completo:tope===fin}:null;
+}
+function liqEncajesMeses(cuantos){
+  const m=LIQ_BCRA.bancos;
+  if(!m||!m.size)return[];
+  const ult=[...m.keys()].sort().pop(),d=parseDate(ult.slice(0,7)+'-01'),out=[];
+  for(let k=cuantos-1;k>=0;k--){
+    const c=new Date(d.getFullYear(),d.getMonth()-k,1),mes=fmtDate(c).slice(0,7);
+    const r=liqPromedioMes(m,mes,ult);
+    if(r)out.push(r);
+  }
+  return out;
+}
+function liqMesCorto(mes){return FUT_MESES[+mes.slice(5,7)-1]+'-'+mes.slice(2,4);}
+function liqMesLargo(mes){return['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][+mes.slice(5,7)-1];}
+
+// ── Interés abierto de los futuros de dólar ───────────────────────────────────
+// Por rueda, en millones de USD: la historia de futuros.json desde 2020 y, si
+// alguna rueda reciente todavía no la tiene, la suma de los contratos de su
+// curva.
+function liqMapaIA(){
+  if(typeof FUT_DATA==='undefined'||!FUT_DATA)return null;
+  if(LIQ_IA_DE===FUT_DATA)return LIQ_IA;
+  const m=new Map();
+  (FUT_DATA.historia||[]).forEach(h=>{if(Array.isArray(h)&&h.length>=5&&h[3]>0)m.set(h[0],{ia:h[3]/1000,vol:h[4]/1000});});
+  const cm=(FUT_DATA.campos&&FUT_DATA.campos.dlr)||[],iIa=cm.indexOf('ia'),iVol=cm.indexOf('volumen');
+  if(iIa>=0)Object.entries(FUT_DATA.curvas||{}).forEach(([f,c])=>{
+    if(m.has(f)||!c||!Array.isArray(c.dlr))return;
+    const ia=c.dlr.reduce((s,r)=>s+(+r[iIa]||0),0),vol=iVol>=0?c.dlr.reduce((s,r)=>s+(+r[iVol]||0),0):null;
+    if(ia>0)m.set(f,{ia:ia/1000,vol:vol!=null?vol/1000:null});
+  });
+  LIQ_IA_DE=FUT_DATA;
+  return LIQ_IA=m;
+}
+
+// ── Volumen de los dollar linked ──────────────────────────────────────────────
+// Se pide una vez por sesión; si falla, se vuelve a probar la próxima vez que se
+// abre la solapa.
+async function liqCargarDLK(){
+  if(LIQ_DLK||LIQ_DLK_PEDIDO)return;
+  LIQ_DLK_PEDIDO=true;
+  try{
+    const hoy=liqHoraAR().f,m=new Map();
+    for(let off=0;off<30000;off+=1000){
+      const r=await supa.from('bond_price_snapshots').select('snapshot_date,ticker,monto')
+        .eq('sector','DLK').gte('snapshot_date',LIQ_DLK_DESDE).lt('snapshot_date',hoy).not('monto','is',null)
+        .order('snapshot_date',{ascending:true}).order('ticker',{ascending:true}).range(off,off+999);
+      if(r.error)throw new Error(r.error.message);
+      (r.data||[]).forEach(x=>{const v=+x.monto;if(v>0)m.set(x.snapshot_date,(m.get(x.snapshot_date)||0)+v/1e9);});
+      if(!r.data||r.data.length<1000)break;
+    }
+    if(m.size)LIQ_DLK=m;
+  }catch(e){console.warn('[liquidez dlk]',e&&e.message);}
+  finally{LIQ_DLK_PEDIDO=false;liqRepintar();}
+}
+// El promedio de las últimas 20 ruedas con monto, la del día incluida. Con
+// menos de 20 todavía no hay referencia.
+function liqDLKProm(f){
+  if(!LIQ_DLK)return null;
+  const fs=[...LIQ_DLK.keys()].filter(x=>x<=f).sort().slice(-LIQ_DLK_PROM);
+  return fs.length<LIQ_DLK_PROM?null:fs.reduce((s,x)=>s+LIQ_DLK.get(x),0)/fs.length;
 }
 
 // Lo que el Tesoro absorbió (+) o devolvió (−) al liquidar cada licitación, en
@@ -30031,7 +30158,9 @@ async function liqInit(sec){
   const est=document.getElementById(S.p+'-estado');
   if(!LIQ_DATA&&est)est.textContent='Cargando el REPO…';
   liqCargarOficial();
+  liqCargarDLK();
   if(typeof licCargar==='function'&&(typeof LIC_DATA==='undefined'||!LIC_DATA))licCargar().then(()=>liqRepintar()).catch(()=>{});
+  if(typeof futCargar==='function'&&(typeof FUT_DATA==='undefined'||!FUT_DATA))futCargar().then(()=>liqRepintar()).catch(()=>{});
   await liqCargar();
   if(!LIQ_DATA){if(est)est.textContent='No se pudo leer el REPO: '+(LIQ_ERROR||'sin datos');return;}
   // Cada vez que se abre se vuelve a probar el REPO de hoy, aunque antes el
@@ -30052,6 +30181,10 @@ function liqPaginaHTML(sec){
     +`El primer gráfico muestra ese dato, con la estimación encima para compararla; la rueda que el BCRA todavía no publicó va con la estimación, más tenue. La mezcla y la variación usan la estimación, que reparte el volumen del MAE. `
     +`Las tasas vienen con dos decimales: cuando el mercado opera cerca del ${LIQ_TASA_BCRA}% la cuenta pierde precisión, y esas ruedas van atenuadas. Si una rueda el BCRA además inyecta, a otra tasa, la estimación mezcla las dos puntas. `
     +`Alrededor del REPO, del BCRA (con uno o dos días de atraso): los depósitos del Tesoro en el BCRA en pesos, la cuenta corriente de los bancos en el BCRA, la liquidez en pesos de los bancos como porcentaje de sus depósitos y la BAIBAR, la tasa de los préstamos entre bancos. `
+    +`La liquidez del sistema son los pesos que los bancos tienen sin vender títulos: la cuenta corriente en el BCRA, el efectivo en sus cajas y lo que tienen colocado en REPO con el BCRA, sobre los depósitos en pesos de los sectores público y privado no financieros (series 19, 18, 198 y 91 del BCRA; los depósitos salen un día después y se usa el último). La punteada es la liquidez en pesos que publica el BCRA (1221), que suma los títulos. `
+    +`Los encajes son el promedio de la cuenta corriente de los bancos en el BCRA en cada mes, sobre todos los días (el fin de semana y los feriados con el saldo del último día hábil): el BCRA mide el efectivo mínimo con el promedio mensual de los saldos diarios. El mes en curso va hasta el último dato publicado, más tenue. `
+    +`El interés abierto y el volumen son los de todos los futuros de dólar de A3 al cierre de cada rueda, en millones de USD (cada contrato es de USD 1.000). `
+    +`El volumen de los dollar linked es la suma del monto operado en BYMA de todos los DLK en cada rueda cerrada, de las fotos que archiva la app (hay monto desde el 20/04/2026), con el promedio de las últimas ${LIQ_DLK_PROM} ruedas. `
     +`La caución es la del MAE en pesos, al plazo de un día hábil (tres días los viernes, más antes de un feriado). `
     +`Las rayas punteadas son las liquidaciones de licitaciones del Tesoro, con lo que absorbió (+) o devolvió (−): lo adjudicado menos lo que vencía, con el rollover de Licitaciones. `
     +`Durante la rueda, arriba de todo va el REPO de hoy, lo acumulado que publica el MAE, sin separar al BCRA, que sale al cierre.`;
@@ -30074,7 +30207,10 @@ function liqPaginaHTML(sec){
       ${card('g-mix','Pesos tomados en REPO','billones de $ · BCRA y resto, y el % del BCRA')}
       ${card('g-var','Variación diaria: BCRA y resto','billones de $ contra la rueda anterior')}
       ${card('g-tasa','Tasas a un día','TNA % · REPO, caución y BAIBAR, y el 20% al que toma el BCRA')}
-      ${card('g-colchon','Liquidez de los bancos','% de sus depósitos en pesos · dato del BCRA')}
+      ${card('g-colchon','Liquidez del sistema','billones de $ y % de los depósitos en pesos')}
+      ${card('g-encajes','Encajes: promedio mensual','billones de $ · cuenta corriente en el BCRA')}
+      ${card('g-ia','Futuros de dólar: interés abierto','millones de USD · A3, al cierre')}
+      ${card('g-dlk','Volumen de los dollar linked','miles de millones de $ · BYMA, ruedas cerradas')}
     </div>
   </div>`;
 }
@@ -30129,6 +30265,7 @@ function liqRender(sec){
     +liqTileSerie('tesoro','Tesoro en el BCRA',X,v=>'$ '+liqB(v)+' bill.',d=>liqB(d),'Depósitos del Tesoro en el BCRA, en pesos')
     +liqTileSerie('bancos','Bancos en el BCRA',X,v=>'$ '+liqB(v)+' bill.',d=>liqB(d),'Cuenta corriente de los bancos en el BCRA: su efectivo para operar y encajar')
     +liqTileSerie('liquidez','Liquidez de los bancos',X,v=>licN(v)+'%',d=>licN(d)+' pp','Liquidez en pesos de los bancos como % de sus depósitos')
+    +liqTilesMonitor(X)
     +(ult.c!=null||liqUltimoBCRA('baibar',ult.f)?(()=>{
       const b=liqUltimoBCRA('baibar',ult.f);
       return licTile('Caución · BAIBAR',`${ult.c!=null?licN(ult.c)+'%':'—'} · ${b?licN(b.v)+'%':'—'}`,null,
@@ -30251,15 +30388,69 @@ function liqRender(sec){
       scales:{x:ejeX,y:{beginAtZero:true,ticks:{...tick,callback:v=>licN(v,0)},grid:grilla,title:{display:true,text:'billones de $',color:col.texto,font:{size:10}}}}},
     plugins:[liqPluginMarcas(marcas,{linea:col.tenue,texto:col.tenue})]});
 
-  // 6. La liquidez de los bancos, como % de sus depósitos.
-  const liqB_=X.map(x=>liqDeBCRA('liquidez',x.f));
-  liqChart(sec,`${p}-g-colchon`,{type:'line',data:{labels:etq,datasets:[
-      lin('Liquidez en pesos',liqB_,pal.bancos,{fill:'origin',backgroundColor:'rgba(168,85,247,0.12)'})]},
+  // 6. La liquidez del sistema: lo que la compone, apilado en billones, y el %
+  // de los depósitos en pesos; punteada, la del BCRA, que suma los títulos.
+  const SIS=X.map(x=>liqSistema(x.f));
+  const pila=(label,k,c)=>({label,data:SIS.map(s=>s?s[k]:null),backgroundColor:c,stack:'s',order:2,borderRadius:2,datalabels:{display:false}});
+  liqChart(sec,`${p}-g-colchon`,{type:'bar',data:{labels:etq,datasets:[
+      pila('Cuenta corriente en el BCRA','cc',rgba(pal.bancosRgb,0.7)),
+      pila('Efectivo en los bancos','ef',rgba(pal.efectivo,0.75)),
+      pila('REPO con el BCRA','repo',rgba(pal.bcra,pal.bcra[3])),
+      {label:'% de los depósitos (eje derecho)',type:'line',data:SIS.map(s=>s?s.pct:null),yAxisID:'y2',borderColor:pal.pct,backgroundColor:pal.pct,
+        borderWidth:2,pointRadius:pocos?2:0,tension:.2,order:1,spanGaps:true,datalabels:etiquetas(v=>v==null?'':licN(v,1),{color:pal.pct,align:'top',offset:3})},
+      {label:'BCRA, con títulos (eje derecho)',type:'line',data:X.map(x=>liqDeBCRA('liquidez',x.f)),yAxisID:'y2',borderColor:pal.sin,backgroundColor:pal.sin,
+        borderDash:[5,4],borderWidth:1.5,pointRadius:0,tension:.2,order:1,spanGaps:true,datalabels:{display:false}}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:150},layout:{padding:{top:16}},interaction:{mode:'index',intersect:false},
+      plugins:{legend:{position:'bottom',labels:{color:col.texto,font:{size:10},boxWidth:12}},tooltip:{...tip(),callbacks:{...tip().callbacks,
+        label:c=>{
+          if(c.parsed.y==null)return null;
+          if(c.dataset.yAxisID==='y2')return`${c.dataset.label.replace(' (eje derecho)','')}: ${licN(c.parsed.y)}%`;
+          return`${c.dataset.label}: $ ${liqB(c.parsed.y)} bill.`;},
+        footer:c=>{const s=SIS[c[0].dataIndex];
+          return s?`Total: $ ${liqB(s.total)} bill.`+(s.dep!=null?` sobre $ ${liqB(s.dep,1)} bill. de depósitos en pesos (${liqDia(s.depF)})`:''):'';}}}},
+      scales:{x:{...ejeX,stacked:true},y:{stacked:true,beginAtZero:true,ticks:{...tick,callback:v=>licN(v,0)},grid:grilla,title:{display:true,text:'billones de $',color:col.texto,font:{size:10}}},
+        y2:{position:'right',beginAtZero:true,ticks:{...tick,color:pal.pct,callback:v=>licN(v,0)+'%'},grid:{display:false}}}}});
+
+  // 7. Encajes: el promedio de cada mes, en línea para que se vea el
+  // movimiento (en barras desde cero, de 16 a 18 billones no se ve nada). El
+  // mes en curso, hueco.
+  const MES=liqEncajesMeses(LIQ_ENC_MESES);
+  liqChart(sec,`${p}-g-encajes`,{type:'line',data:{labels:MES.map(o=>liqMesCorto(o.mes)),datasets:[
+      {label:'Promedio del mes',data:MES.map(o=>o.prom),borderColor:pal.bancos,backgroundColor:MES.map(o=>o.completo?pal.bancos:'rgba(0,0,0,0)'),
+        pointBorderColor:pal.bancos,pointRadius:4,pointHoverRadius:6,pointBorderWidth:1.5,borderWidth:2,tension:.2,
+        segment:{borderDash:c=>MES[c.p1DataIndex]&&!MES[c.p1DataIndex].completo?[4,3]:undefined},
+        datalabels:{display:true,anchor:'end',align:'top',offset:3,color:col.texto,font:{size:9,family:'DM Mono, monospace'},formatter:v=>v==null?'':licN(v,1)}}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:150},layout:{padding:{top:18}},interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false},tooltip:{callbacks:{
+        title:c=>{const o=MES[c[0].dataIndex];return`${liqMesLargo(o.mes)} de ${o.mes.slice(0,4)}`+(o.completo?'':` · al ${liqDia(o.hasta)}`);},
+        label:c=>{const i=c.dataIndex,o=MES[i],a=MES[i-1];
+          return[`Promedio: $ ${liqB(o.prom)} bill. (${o.dias} días)`].concat(a?[`Contra ${liqMesLargo(a.mes)}: ${o.prom-a.prom>=0?'+':'−'}${liqB(Math.abs(o.prom-a.prom))} bill.`]:[]);}}}},
+      scales:{x:{ticks:{...tick,maxRotation:0,autoSkip:false},grid:{display:false}},
+        y:{ticks:{...tick,callback:v=>licN(v,1)},grid:grilla,title:{display:true,text:'billones de $',color:col.texto,font:{size:10}}}}}});
+
+  // 8. El interés abierto de los futuros de dólar, y el volumen de la rueda.
+  const IA=liqMapaIA(),iaDe=(f,k)=>{const o=IA&&IA.get(f);return o&&o[k]!=null?o[k]:null;};
+  liqChart(sec,`${p}-g-ia`,{type:'bar',data:{labels:etq,datasets:[
+      {label:'Interés abierto',type:'line',data:X.map(x=>iaDe(x.f,'ia')),borderColor:pal.total,backgroundColor:pal.total,borderWidth:2,
+        pointRadius:pocos?2:0,tension:.2,spanGaps:true,yAxisID:'y',order:1,datalabels:{display:false}},
+      {label:'Volumen (eje derecho)',data:X.map(x=>iaDe(x.f,'vol')),backgroundColor:rgba(pal.resto,pal.resto[3]),borderRadius:2,yAxisID:'y2',order:2,datalabels:{display:false}}]},
     options:{responsive:true,maintainAspectRatio:false,animation:{duration:150},interaction:{mode:'index',intersect:false},
-      plugins:{legend:{display:false},tooltip:{...tip(),callbacks:{...tip().callbacks,
-        label:c=>{if(c.parsed.y==null)return null;const a=antDe('liquidez',c.dataIndex);
-          return`Liquidez en pesos: ${licN(c.parsed.y)}% de los depósitos${a!=null?` · ${c.parsed.y-a>=0?'+':''}${licN(c.parsed.y-a)} pp`:''}`;}}}},
-      scales:{x:ejeX,y:{ticks:{...tick,callback:v=>licN(v,1)+'%'},grid:grilla,title:{display:true,text:'% de los depósitos',color:col.texto,font:{size:10}}}}}});
+      plugins:{legend:{labels:{color:col.texto,font:{size:10},boxWidth:12}},tooltip:{...tip(),callbacks:{...tip().callbacks,
+        label:c=>c.parsed.y==null?null:`${c.dataset.label.replace(' (eje derecho)','')}: USD ${licN(c.parsed.y,0)} M`}}},
+      scales:{x:ejeX,y:{ticks:{...tick,callback:v=>licN(v,0)},grid:grilla,title:{display:true,text:'millones de USD',color:col.texto,font:{size:10}}},
+        y2:{position:'right',beginAtZero:true,ticks:{...tick,callback:v=>licN(v,0)},grid:{display:false},title:{display:true,text:'volumen',color:col.texto,font:{size:10}}}}}});
+
+  // 9. El volumen de los dollar linked, rueda por rueda, contra su promedio.
+  liqChart(sec,`${p}-g-dlk`,{type:'bar',data:{labels:etq,datasets:[
+      {label:'Monto operado',data:X.map(x=>LIQ_DLK&&LIQ_DLK.has(x.f)?LIQ_DLK.get(x.f):null),backgroundColor:rgba(pal.dlk,0.7),borderRadius:2,order:2,
+        datalabels:etiquetas(v=>v==null?'':licN(v,0))},
+      {label:`Promedio de ${LIQ_DLK_PROM} ruedas`,type:'line',data:X.map(x=>liqDLKProm(x.f)),borderColor:pal.sin,backgroundColor:pal.sin,borderWidth:1.5,
+        borderDash:[5,4],pointRadius:0,tension:.2,order:1,spanGaps:true,datalabels:{display:false}}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:150},layout:{padding:{top:16}},interaction:{mode:'index',intersect:false},
+      plugins:{legend:{labels:{color:col.texto,font:{size:10},boxWidth:12}},tooltip:{...tip(),callbacks:{...tip().callbacks,
+        label:c=>c.parsed.y==null?null:`${c.dataset.label}: $ ${licN(c.parsed.y,0)} mil M`,
+        footer:c=>{const x=X[c[0].dataIndex],v=LIQ_DLK&&LIQ_DLK.get(x.f),m=liqDLKProm(x.f);return v&&m?`${licN(v/m,1)} veces el promedio`:'';}}}},
+      scales:{x:ejeX,y:{beginAtZero:true,ticks:{...tick,callback:v=>licN(v,0)},grid:grilla,title:{display:true,text:'miles de millones de $',color:col.texto,font:{size:10}}}}}});
 
   liqVivoPintar(sec);
   liqSemPintar(sec);
@@ -30274,6 +30465,51 @@ function liqTileSerie(k,nombre,X,fmt,fmtD,tip){
   const d=ini!=null?u.v-ini:null;
   const delta=d!=null?` <span style="font-size:var(--fs10);color:${d>=0?'var(--var-pos)':'var(--var-neg)'}">${d>=0?'+':'−'}${fmtD(Math.abs(d))}</span>`:'';
   return licTile(`${nombre} · ${liqDia(u.f)}`,fmt(u.v)+delta,null,`${tip}. Dato del BCRA del ${liqDia(u.f)}${d!=null?`; en la ventana, ${d>=0?'+':'−'}${fmtD(Math.abs(d))}`:''}.`);
+}
+
+// Las tarjetas de la liquidez del sistema, los encajes, el interés abierto y
+// los dollar linked: el último dato hasta la última rueda de la ventana.
+function liqTilesMonitor(X){
+  const fin=X[X.length-1].f,ini=X[0].f,sg=(d,fmt)=>`${d>=0?'+':'−'}${fmt(Math.abs(d))}`;
+  const delta=(d,fmt)=>d==null?'':` <span style="font-size:var(--fs10);color:${d>=0?'var(--var-pos)':'var(--var-neg)'}">${sg(d,fmt)}</span>`;
+  let h='';
+  // Liquidez del sistema: la última rueda con todo publicado.
+  const S=X.map(x=>liqSistema(x.f)).filter(s=>s&&s.pct!=null);
+  if(S.length){
+    const u=S[S.length-1],a=S[0],d=S.length>1?u.pct-a.pct:null;
+    h+=licTile(`Liquidez del sistema · ${liqDia(u.f)}`,`$ ${liqB(u.total)} bill. · ${licN(u.pct,1)}%`+delta(d,v=>licN(v,1)+' pp'),null,
+      `Cuenta corriente en el BCRA $ ${liqB(u.cc)}, efectivo $ ${liqB(u.ef)} y REPO con el BCRA $ ${liqB(u.repo||0)} bill., sobre $ ${liqB(u.dep,1)} bill. de depósitos en pesos (${liqDia(u.depF)}). Sin títulos.`
+      +(d!=null?` En la ventana, ${sg(d,v=>licN(v,1))} pp.`:''));
+  }
+  // Encajes: el mes en curso contra el anterior.
+  const M=liqEncajesMeses(2);
+  if(M.length){
+    const u=M[M.length-1],a=M.length>1?M[0]:null,d=a?u.prom-a.prom:null;
+    h+=licTile(`Encajes · ${liqMesLargo(u.mes)}${u.completo?'':' al '+liqDia(u.hasta)}`,`$ ${liqB(u.prom)} bill.`+delta(d,v=>liqB(v)),null,
+      `Promedio de la cuenta corriente de los bancos en el BCRA en ${liqMesLargo(u.mes)}, ${u.dias} días`+(u.completo?'':` hasta el ${liqDia(u.hasta)}`)
+      +(a?`; en ${liqMesLargo(a.mes)}, $ ${liqB(a.prom)} bill.`:'')+'. El BCRA mide el efectivo mínimo con el promedio mensual de los saldos diarios.');
+  }
+  // Interés abierto: la última rueda de la ventana con dato.
+  const IA=liqMapaIA();
+  if(IA){
+    const fs=X.map(x=>x.f).filter(f=>IA.has(f));
+    if(fs.length){
+      const u=IA.get(fs[fs.length-1]),a=IA.get(fs[0]),d=fs.length>1?u.ia-a.ia:null;
+      h+=licTile(`Interés abierto · ${liqDia(fs[fs.length-1])}`,`USD ${licN(u.ia,0)} M`+delta(d,v=>licN(v,0)),null,
+        `Todos los futuros de dólar de A3 al cierre, en millones de USD. Volumen de la rueda: USD ${licN(u.vol,0)} M.`
+        +(d!=null?` Desde el ${liqDia(fs[0])}, ${sg(d,v=>licN(v,0))} M.`:''));
+    }
+  }
+  // Dollar linked: la última rueda cerrada, contra su promedio.
+  if(LIQ_DLK){
+    const fs=[...LIQ_DLK.keys()].filter(f=>f<=fin).sort();
+    if(fs.length){
+      const f=fs[fs.length-1],v=LIQ_DLK.get(f),m=liqDLKProm(f);
+      h+=licTile(`Volumen DLK · ${liqDia(f)}`,`$ ${licN(v,0)} mil M`+(m?` · ${licN(v/m,1)}×`:''),null,
+        `Monto operado en BYMA de todos los dollar linked el ${liqDia(f)}`+(m?`; ${licN(v/m,1)} veces el promedio de las últimas ${LIQ_DLK_PROM} ruedas ($ ${licN(m,0)} mil M)`:'')+'.');
+    }
+  }
+  return h;
 }
 
 // ── El REPO de hoy, en vivo ──────────────────────────────────────────────────

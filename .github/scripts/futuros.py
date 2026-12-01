@@ -20,8 +20,11 @@ propia tasa, y son los de A3 sin necesidad de un calendario de feriados.
 Qué guarda:
   · curvas: las últimas RUEDAS ruedas, contrato por contrato, de dólar y de
     caución. Alcanza para la rueda anterior y para la de hace un mes.
-  · historia: desde 2020, por rueda, el spot y la tasa a 90 días, interpolada
-    entre los contratos de 30 días o más.
+  · historia: desde 2020, por rueda, el spot, la tasa a 90 días, interpolada
+    entre los contratos de 30 días o más, y el interés abierto y el volumen de
+    todos los contratos de dólar juntos, en contratos (cada uno es de USD 1.000).
+    El contrato que vence ese día ya no entra: lo que queda abierto es lo que
+    sigue vivo después del cierre.
 
 Uso:
   python .github/scripts/futuros.py                      # al día
@@ -171,6 +174,12 @@ def tasa90(contratos):
     return None
 
 
+def fila_historia(rueda, spot, contratos):
+    """[fecha, spot, tna90, interés abierto, volumen]: los dos últimos, la suma
+    de todos los contratos de dólar de la rueda."""
+    return [rueda, spot, tasa90(contratos), sum(c[10] for c in contratos), sum(c[9] for c in contratos)]
+
+
 def por_rueda(filas):
     r = {}
     for f in filas:
@@ -221,7 +230,7 @@ def main():
             for rueda, fs in sorted(por_rueda(bajar(ini, fin, 'DLR')).items()):
                 spot, c = curva_dolar(rueda, fs)
                 if spot:
-                    hist[rueda] = [rueda, spot, tasa90(c)]
+                    hist[rueda] = fila_historia(rueda, spot, c)
             log('historia', anio, ':', len(hist), 'ruedas')
             time.sleep(1)
 
@@ -231,7 +240,7 @@ def main():
         if not spot:
             continue
         curvas[rueda] = {'spot': spot, 'dlr': c, 'cau': curva_caucion(fs)}
-        hist[rueda] = [rueda, spot, tasa90(c)]
+        hist[rueda] = fila_historia(rueda, spot, c)
     if not curvas:
         log('A3 no devolvió ninguna rueda')
         sys.exit(1)
@@ -245,7 +254,7 @@ def main():
             'dlr': ['contrato', 'vence', 'dias', 'ajuste', 'apertura', 'minimo', 'maximo', 'ultimo', 'anterior',
                     'volumen', 'ia', 'varIa', 'tna'],
             'cau': ['contrato', 'ajuste', 'apertura', 'minimo', 'maximo', 'ultimo', 'anterior', 'volumen', 'ia', 'varIa'],
-            'historia': ['fecha', 'spot', 'tna90'],
+            'historia': ['fecha', 'spot', 'tna90', 'ia', 'volumen'],
         },
         'curvas': curvas,
         'historia': [hist[f] for f in sorted(hist)],
