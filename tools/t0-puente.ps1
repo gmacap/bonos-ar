@@ -11,9 +11,11 @@
 # Manda cuando cambia algo de esas tres filas (puntas, cantidades, volumen), a
 # lo sumo cada 5 segundos. Si la hoja se congela (Trader cerrado o sin
 # conexión), deja de mandar y la app vuelve sola a BYMA a los 90 segundos.
-# Arranca solo al iniciar sesión (acceso directo en la carpeta Inicio de
-# Windows) y puede hacerlo antes que Excel y Trader: espera a que la hoja se
-# mueva. Corre uno solo por sesión.
+# Arranca solo al iniciar sesión y cada vez que se desbloquea la PC (la tarea
+# programada que instala tools	0-puente-instalar.ps1), y puede hacerlo antes
+# que Excel y Trader: espera a que la hoja se mueva. Corre uno solo por sesión:
+# si ya hay otro, el nuevo se cierra. Lo que pasa queda en puente.log, al lado
+# de la hoja.
 #
 # La clave para el Worker va en la variable de entorno de usuario
 # BONOS_T0_TOKEN, nunca en este archivo: el repo es público.
@@ -68,7 +70,14 @@ public static class T0Rot {
 '@
 }
 
-function Log([string]$m) { Write-Host ('{0:HH:mm:ss}  {1}' -f (Get-Date), $m) }
+# Lo mismo que muestra la ventana, en un archivo: si un día el puente no está,
+# ahí se ve hasta cuándo anduvo y qué fue lo último que dijo.
+$REGISTRO = Join-Path (Split-Path $Archivo) 'puente.log'
+function Log([string]$m) {
+  $l = '{0:dd/MM HH:mm:ss}  {1}' -f (Get-Date), $m
+  Write-Host $l
+  try { Add-Content -LiteralPath $REGISTRO -Value $l -Encoding UTF8 } catch {}
+}
 
 function Num($x) {
   if ($x -is [double] -and $x -gt 0 -and -not [double]::IsInfinity($x)) { return $x }
@@ -153,7 +162,17 @@ if (-not $token) {
 $unico = New-Object Threading.Mutex($false, 'Local\bonos-ar-t0-puente')
 $tengo = $false
 try { $tengo = $unico.WaitOne(0) } catch [Threading.AbandonedMutexException] { $tengo = $true }
-if (-not $tengo) { Log 'Ya hay otro puente corriendo en esta sesión: cierro este.'; exit 0 }
+if (-not $tengo) {
+  # Pasa en cada desbloqueo con el puente andando: no va al registro.
+  Write-Host 'Ya hay otro puente corriendo en esta sesión: cierro este.'
+  Start-Sleep -Seconds 3; exit 0
+}
+try {
+  if ((Get-Item -LiteralPath $REGISTRO -ErrorAction Stop).Length -gt 1MB) {
+    $cola = Get-Content -LiteralPath $REGISTRO -Tail 5000 -Encoding UTF8
+    Set-Content -LiteralPath $REGISTRO -Value $cola -Encoding UTF8
+  }
+} catch {}
 
 # El orden no importa: puede arrancar antes que Excel y que Trader. Sin la hoja
 # abierta, espera; con la hoja abierta pero quieta (Trader sin conectar, o el
@@ -162,6 +181,9 @@ if (-not $tengo) { Log 'Ya hay otro puente corriendo en esta sesión: cierro est
 # hace pasar por vivo.
 Log "T+0 en vivo: leo $Archivo cada $CadaSeg s y mando a $Worker cuando se mueve. Ctrl+C para cortar."
 $previa = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0; $ultimoMov = Get-Date
+# Con Ctrl+C queda anotado el corte; si se cierra la ventana con la X, Windows
+# lo termina sin aviso y el registro simplemente se interrumpe.
+try {
 while ($true) {
   Start-Sleep -Seconds ([Math]::Max($CadaSeg, $pausa)); $pausa = 0
   try { $d = Leer } catch { $d = "Excel no respondió ($($_.Exception.Message.Trim())); reintento." }
@@ -203,3 +225,4 @@ while ($true) {
     $mandados = 0; $resumen = Get-Date
   }
 }
+} finally { Log 'Puente cortado.' }
