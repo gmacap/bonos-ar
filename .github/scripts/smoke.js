@@ -5674,6 +5674,11 @@ const omitir = (label, motivo) =>
       LIQ_DATA.ruedas = R0.filter(r => r[0] <= '2026-10-20'); const v = liqSemaforo();
       out.sem.antes = { '05/11': a.nivel + ' ' + a.T, '21/10': v.nivel + ' ' + v.T };
       out.sem.texto = /REPO sin el BCRA cerró en 22,06%/.test(liqSemTexto(a)) && !/\.\./.test(liqSemTexto(a)) && /ninguna cerró con estrés/.test(liqSemTexto(v));
+      // En rojo, la liquidez del sistema contra el cuartil bajo de sus tres meses.
+      if (LIQ_BCRA.efectivo && LIQ_BCRA.depositos && LIQ_BCRA.bancos)
+        out.sem.sis = { bajo: a.sis ? a.sis.bajo : null, q1: a.sis && a.sis.q1 != null ? +a.sis.q1.toFixed(2) : null,
+          frase: /La liquidez del sistema está en [\d,]+% de los depósitos \(\d{2}\/\d{2}\), (debajo|arriba) del cuartil bajo de los últimos 3 meses \([\d,]+%\)/.test(liqSemTexto(a)),
+          verde: !/liquidez del sistema/.test(liqSemTexto(v)) };
     } finally { LIQ_DATA.ruedas = R0; }
     liqRender('ars'); await espera(200);
     const caja = document.getElementById('liq-sem');
@@ -5747,6 +5752,14 @@ const omitir = (label, motivo) =>
     check(se.antes && se.antes['05/11'] === 'rojo 2026-11-05' && se.antes['21/10'] === 'verde 2026-10-21' && se.texto && se.caja,
           'el semáforo daba rojo antes del 05/11 y verde antes del 21/10, y el comentario dice los números sin inventar',
           JSON.stringify({ antes: se.antes, texto: se.texto, caja: se.caja }));
+    if (!se.sis) omitir('semáforo: la liquidez del sistema', 'el BCRA no respondió ahora');
+    else {
+      const par = s => String(s || '0/0').split('/').map(Number);
+      const [ks, ns] = par(hv.rojoSis), [kn, nn] = par(hv.rojoNoSis), [, nr] = par(hv.rojo);
+      check(ns + nn <= nr && ns >= 10 && nn >= 3 && ks / ns > kn / nn && se.sis.frase && se.sis.verde,
+            'en rojo, la liquidez del sistema bajo el cuartil de sus 3 meses separa las rojas que más se estresaron, y sólo en rojo el texto lo dice',
+            JSON.stringify({ rojoSis: hv.rojoSis, rojoNoSis: hv.rojoNoSis, rojo: hv.rojo, sis: se.sis }));
+    }
   }
 
   // Futuros de A3: futuros.json, las tasas con el spot de A3 y la página entera.

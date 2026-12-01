@@ -30655,7 +30655,15 @@ function liqVivoHTML(sec,v,e){
 //     licitación o un plazo largo antes de un feriado, 9 de 40.
 // La cuenta corriente de los bancos y su liquidez en % de los depósitos no
 // anticiparon nada en ese período (1 de 44 y 6 de 44 en su cuartil bajo), así
-// que no entran.
+// que no entran. Tampoco los encajes del mes contra el anterior, el interés
+// abierto de los futuros de dólar ni el volumen de los dollar linked (medidos
+// el 01/12/2026).
+// La liquidez del sistema (liqSistema) sí anticipa, pero en buena parte porque
+// suma el REPO con el BCRA, que ya es una señal: no es una cuarta señal, matiza
+// el rojo. Con la liquidez en el cuartil bajo de sus últimos tres meses, las
+// rojas tuvieron estrés bastante más seguido que las demás, y el texto lo dice
+// con las frecuencias de cada rueda. En la historia se usa el dato que el BCRA
+// había publicado dos días hábiles antes, que es lo que tarda.
 // Verde: ninguna señal (0 de 87 con estrés). Amarillo: alguna. Rojo: la tasa
 // ya 1,5 puntos arriba y además el BCRA bajo 1,5 billones o un día de
 // calendario (20 de 40). Los umbrales se eligieron mirando esos mismos datos:
@@ -30666,6 +30674,9 @@ var LIQ_SEM_DESDE='2026-03-01';
 var LIQ_SEM_ESTRES=2.5;          // puntos sobre el piso desde los que hay estrés
 var LIQ_SEM_TASA=[1,1.5];        // tasa sin el BCRA sobre el piso: atención · fuerte
 var LIQ_SEM_BCRA=[1,1.5];        // lo que absorbió el BCRA, en billones: poco · algo
+var LIQ_SEM_SIS_MESES=3;        // la ventana del cuartil bajo de la liquidez del sistema
+var LIQ_SEM_SIS_MIN=30;         // días con dato que hacen falta para el cuartil
+var LIQ_SEM_SIS_ATRASO=2;       // días hábiles que tarda el BCRA en publicarla
 var LIQ_SEM_COL={verde:'#4ade80',amarillo:'#fbbf24',rojo:'#f87171'};
 var LIQ_SEM_NOMBRE={verde:'Sin señales de estrés',amarillo:'Atención',rojo:'Riesgo alto de estrés'};
 var LIQ_SEM_DIAS=['dom','lun','mar','mié','jue','vie','sáb'];
@@ -30706,13 +30717,42 @@ function liqSemNivel(tasa,bcra,cal){
 // piso: sobra, y no hay señal.
 function liqSemAbsorbio(x){const of=liqDeBCRA('otros',x.f);return{v:of!=null?of:x.bcra,oficial:of!=null};}
 
+// La liquidez del sistema día por día, una vez por cada juego de series del
+// BCRA: el semáforo la recorre en cada rueda de su historia.
+var LIQ_SIS_CACHE={de:null,serie:[]};
+function liqSistemaSerie(){
+  const de=[LIQ_BCRA.bancos,LIQ_BCRA.efectivo,LIQ_BCRA.depositos,LIQ_BCRA.otros];
+  if(LIQ_SIS_CACHE.de&&LIQ_SIS_CACHE.de.every((m,i)=>m===de[i]))return LIQ_SIS_CACHE.serie;
+  const serie=LIQ_BCRA.bancos&&LIQ_BCRA.efectivo&&LIQ_BCRA.depositos
+    ?[...LIQ_BCRA.bancos.keys()].sort().map(f=>liqSistema(f)).filter(s=>s&&s.pct!=null):[];
+  LIQ_SIS_CACHE={de,serie};
+  return serie;
+}
+// La última liquidez del sistema hasta una fecha, y si está debajo del cuartil
+// bajo (el 25%) de los tres meses que terminan en ella. Con menos de 30 días
+// con dato no hay cuartil.
+function liqSemSistema(hasta){
+  const S=liqSistemaSerie();
+  let i=S.length-1;
+  while(i>=0&&S[i].f>hasta)i--;
+  if(i<0)return null;
+  const u=S[i],d=parseDate(u.f);
+  d.setMonth(d.getMonth()-LIQ_SEM_SIS_MESES);
+  const desde=fmtDate(d);
+  const vs=S.slice(0,i+1).filter(s=>s.f>desde).map(s=>s.pct).sort((a,b)=>a-b);
+  if(vs.length<LIQ_SEM_SIS_MIN)return{...u,q1:null,bajo:null,n:vs.length};
+  const q=(vs.length-1)*0.25,lo=Math.floor(q),hi=Math.min(lo+1,vs.length-1);
+  const q1=vs[lo]+(vs[hi]-vs[lo])*(q-lo);
+  return{...u,q1,bajo:u.pct<q1,n:vs.length};
+}
+
 // Cada rueda desde LIQ_SEM_DESDE, con el nivel que le daban las señales de la
 // anterior y si terminó con estrés. Para las ruedas que ya pasaron, la
 // siguiente es la que operó el mercado (los días sin liquidación no cuentan).
 function liqSemHistoria(hasta){
   const R=((LIQ_DATA&&LIQ_DATA.ruedas)||[]).map(liqEstimar).filter(x=>!hasta||x.f<=hasta);
   const liqs=liqSemLiquidaciones(),piso=LIQ_TASA_BCRA;
-  const h={};['total','verde','amarillo','rojo','tasa','bcra','cal'].forEach(k=>{h[k]={n:0,k:0};});
+  const h={};['total','verde','amarillo','rojo','tasa','bcra','cal','rojoSis','rojoNoSis'].forEach(k=>{h[k]={n:0,k:0};});
   for(let i=1;i<R.length;i++){
     const x=R[i],u=R[i-1];
     if(x.f<LIQ_SEM_DESDE||x.n==null||u.n==null)continue;
@@ -30720,7 +30760,12 @@ function liqSemHistoria(hasta){
     const cal=liqSemCal(x.f,u.f,R[i+1]&&R[i+1].f,R[i+2]&&R[i+2].f,liqs);
     const est=x.n-piso>=LIQ_SEM_ESTRES;
     const sumar=k=>{h[k].n++;if(est)h[k].k++;};
-    sumar('total');sumar(liqSemNivel(tasa,b,cal));
+    const nivel=liqSemNivel(tasa,b,cal);
+    sumar('total');sumar(nivel);
+    if(nivel==='rojo'){
+      const s=liqSemSistema(fmtDate(restarHabiles(parseDate(u.f),LIQ_SEM_SIS_ATRASO)));
+      if(s&&s.bajo!=null)sumar(s.bajo?'rojoSis':'rojoNoSis');
+    }
     if(tasa>=LIQ_SEM_TASA[1])sumar('tasa');
     if(b!=null&&b<LIQ_SEM_BCRA[0])sumar('bcra');
     if(cal.length)sumar('cal');
@@ -30760,7 +30805,7 @@ function liqSemaforo(){
       a=f;f=s1;
     }
   }
-  return{nivel,u,T,hoy,atrasado:T<hoy,tasa,bcra:ab.v,bcraOficial:ab.oficial,cal,vivo,prox,hist:liqSemHistoria()};
+  return{nivel,u,T,hoy,atrasado:T<hoy,tasa,bcra:ab.v,bcraOficial:ab.oficial,cal,vivo,prox,sis:liqSemSistema(u.f),hist:liqSemHistoria()};
 }
 
 function liqSemDia(f,hoy){
@@ -30792,6 +30837,12 @@ function liqSemTexto(S){
   if(o&&o.n)frases.push(S.nivel==='verde'
     ?`En 2026, de ${o.n} ruedas sin señales, ${cerraron(o.k)} con estrés.`
     :`En 2026, de ${o.n} ruedas que arrancaron en ${S.nivel}, ${cerraron(o.k)} con el REPO sin el BCRA en ${licN(piso+LIQ_SEM_ESTRES,1)}% o más.`);
+  // En rojo, la liquidez del sistema separa las rojas que más se estresaron.
+  if(S.nivel==='rojo'&&S.sis&&S.sis.bajo!=null){
+    const r=S.sis.bajo?h.rojoSis:h.rojoNoSis;
+    frases.push(`La liquidez del sistema está en ${licN(S.sis.pct,1)}% de los depósitos (${liqDia(S.sis.f)}), ${S.sis.bajo?'debajo':'arriba'} del cuartil bajo de los últimos ${LIQ_SEM_SIS_MESES} meses (${licN(S.sis.q1,1)}%)`
+      +(r.n?`: en rojo y con la liquidez ${S.sis.bajo?'así de baja':'por arriba de ese cuartil'}, la rueda siguiente tuvo estrés ${veces(r)} veces`:'')+'.');
+  }
   if(S.vivo){
     const sv=S.vivo.tasa-piso;
     frases.push(`Hoy${S.vivo.hora?', hasta las '+S.vivo.hora:''}, el REPO promedia ${licN(S.vivo.tasa)}% con el BCRA adentro${sv>=LIQ_SEM_ESTRES?': la rueda ya opera en niveles de estrés':''}.`);
@@ -30815,7 +30866,8 @@ function liqSemPintar(sec){
     +`Tres señales, de la última rueda publicada: la tasa sin el BCRA (atención con 1 punto sobre el piso, fuerte con 1,5); lo que absorbió el BCRA, que es lo que le sobra al mercado (su dato o, si no salió, la estimación; poco, menos de 1 billón); y el calendario de la rueda que viene: fin o principio de mes, liquidación de una licitación, o el REPO a más de un día hábil antes de un feriado. `
     +`Verde: ninguna señal. Amarillo: alguna. Rojo: la tasa 1,5 puntos arriba y además el BCRA bajo 1,5 billones o un día de calendario. Con el REPO de hoy en vivo, si lo que va del día ya está en estrés pasa a rojo. `
     +`Lo que pasó desde el ${betrF(LIQ_SEM_DESDE)} en la rueda siguiente — ${fila('verde',h.verde)}; ${fila('amarillo',h.amarillo)}; ${fila('rojo',h.rojo)}; ${fila('todas',h.total)}. `
-    +`La cuenta corriente de los bancos y su liquidez en % de los depósitos no anticiparon nada en 2026, así que no entran. Los umbrales se eligieron mirando estos mismos datos: es una lectura de condiciones, no un pronóstico.`;
+    +`En rojo, el texto suma la liquidez del sistema (cuenta corriente, efectivo y REPO con el BCRA sobre los depósitos en pesos): si está debajo del cuartil bajo de sus últimos ${LIQ_SEM_SIS_MESES} meses, y qué pasó en las rojas así (${fila('con la liquidez baja',h.rojoSis)}; ${fila('sin',h.rojoNoSis)}), con el dato que el BCRA había publicado ${LIQ_SEM_SIS_ATRASO} días hábiles antes. No es una señal más: buena parte de lo que dice ya está en lo que absorbió el BCRA. `
+    +`La cuenta corriente sola, la liquidez en % que publica el BCRA, los encajes, el interés abierto de los futuros y el volumen de los dollar linked no anticiparon nada en 2026, así que no entran. Los umbrales se eligieron mirando estos mismos datos: es una lectura de condiciones, no un pronóstico.`;
   const estado=(v,a,b,inv)=>v==null?'var(--text3)':(inv?(v<a?LIQ_SEM_COL.rojo:v<b?LIQ_SEM_COL.amarillo:LIQ_SEM_COL.verde):(v>=b?LIQ_SEM_COL.rojo:v>=a?LIQ_SEM_COL.amarillo:LIQ_SEM_COL.verde));
   const chips=licTile(`Tasa sin el BCRA · ${liqDia(S.u.f)}`,`${licN(S.u.n)}% · ${S.tasa>=0?'+':'−'}${licN(Math.abs(S.tasa))}`,estado(S.tasa,LIQ_SEM_TASA[0],LIQ_SEM_TASA[1]),
       `Puntos sobre el ${piso}% al que toma el BCRA: atención desde ${licN(LIQ_SEM_TASA[0],1)}, fuerte desde ${licN(LIQ_SEM_TASA[1],1)}`)
