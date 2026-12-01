@@ -1487,8 +1487,9 @@ const omitir = (label, motivo) =>
     try {
       const spot = await conReintento(() => maeFetchSpot());
       const curva = await conReintento(() => maeFetchFuturos());
+      const ar = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
       return {
-        cerrada: false,
+        cerrada: false, horaAr: ar.getHours() + ar.getMinutes() / 60,
         spot: spot && spot.valor, hora: spot && spot.hora,
         n: curva.length,
         ordenada: curva.every((c, i) => i === 0 ||
@@ -1503,7 +1504,11 @@ const omitir = (label, motivo) =>
     // Sin el Worker redeployado con la ruta /mae esto falla, y tiene que verse.
     check(false, 'el MAE responde por el Worker', red.error);
   } else {
-    check(red.spot > 0, 'llega el mayorista (contado, o de 24 hs si ese día no hubo contado)', `${red.spot} a las ${red.hora}`);
+    // En la primera hora puede no haber operado nadie todavía: el 01/12/2026 a
+    // las 10:32 el MAE no tenía ninguna operación de UST$T. Desde las 11, sin
+    // mayorista es una falla.
+    if (!(red.spot > 0) && red.horaAr < 11) omitir('el mayorista del MAE', 'en la primera hora de la rueda todavía no operó');
+    else check(red.spot > 0, 'llega el mayorista (contado, o de 24 hs si ese día no hubo contado)', `${red.spot} a las ${red.hora}`);
     // El MAE devuelve sólo los contratos que ya operaron ese día, así que la
     // curva se va llenando durante la rueda: a las 10:20 había 3 contratos y al
     // cierre 12. Exigir un número fijo haría fallar el build por la hora.
