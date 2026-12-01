@@ -1999,7 +1999,13 @@ tbody tr.selected .c-ticker{color:var(--accent);}
       <div data-pleg="be-deval">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.4rem;">
           <button type="button" class="res-pleg-btn" onclick="resPlegar('be-deval')" aria-expanded="true" title="Achicar"><span class="res-ev-chev">▾</span><span style="font-family:var(--serif);font-size:var(--fs13);font-weight:300;font-style:italic;color:var(--accent)">BE · Devaluación</span></button>
-          <button class="btn primary" style="margin:0;padding:2px 6px;font-size:var(--fs10)" onclick="beDevalRecalc()">↻</button>
+          <div style="display:flex;gap:3px;align-items:center;">
+            <label title="Contra qué dólar se calcula la columna FX BE: el oficial (A3500, con el dollar linked), el MEP o el CCL (con lo que cotizan hoy)" style="display:inline-flex;align-items:center;gap:3px;margin-right:3px;font-size:var(--fs9);font-family:var(--mono);color:var(--text3);text-transform:uppercase;letter-spacing:.04em">FX
+              <select id="be-fx-sel" onchange="beSetFx(this.value)" style="background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:0 3px;font-size:var(--fs10);font-family:var(--mono);color:var(--text);outline:none;cursor:pointer;text-transform:none;letter-spacing:0">
+                <option value="oficial">Oficial</option><option value="mep">MEP</option><option value="ccl">CCL</option>
+              </select></label>
+            <button class="btn primary" style="margin:0;padding:2px 6px;font-size:var(--fs10)" onclick="beDevalRecalc()">↻</button>
+          </div>
         </div>
         <table class="be-table">
           <thead>
@@ -2007,6 +2013,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
               <th title="Dollar linked · abajo, la fecha de pago y el precio contra el A3500 de hoy" style="padding:1px 4px;font-size:var(--fs9);font-family:var(--mono);color:var(--text3);font-weight:400;text-transform:uppercase;text-align:left">DLK</th>
               <th title="Devaluación mensual que descuenta el precio contra la tasa fija de su plazo, desde el A3500 de hoy hasta el pago" style="padding:1px 4px;font-size:var(--fs9);font-family:var(--mono);color:var(--text3);font-weight:400;text-transform:uppercase;text-align:right">BE</th>
               <th title="Breakeven menos la devaluación mensual que espera el REM para el mismo período, en puntos porcentuales. Abajo, el REM con el que se comparó." style="padding:1px 4px;font-size:var(--fs9);font-family:var(--mono);color:var(--text3);font-weight:400;text-transform:uppercase;text-align:right">vs REM<span style="text-transform:none"> pp</span></th>
+              <th title="El dólar elegido arriba que tiene que haber el día del pago para que quedarse en pesos a la tasa fija de ese plazo empate con dolarizarse hoy. Oficial: el A3500 que iguala el dollar linked con la tasa fija. MEP y CCL: el de hoy llevado al pago con la tasa fija. Abajo, cuánto tiene que subir desde hoy." style="padding:1px 4px;font-size:var(--fs9);font-family:var(--mono);color:var(--text3);font-weight:400;text-transform:uppercase;text-align:right">FX BE <span id="be-fx-th" style="text-transform:none">Oficial</span></th>
             </tr>
           </thead>
           <tbody id="be-deval-tbody"></tbody>
@@ -3433,7 +3440,7 @@ async function authAction(){
 // Resumen, el Resumen de dólares, la fuente de cada proyección, los dos
 // sintéticos y la configuración de Series. El tema claro u oscuro no: es de la
 // pantalla, no de la persona.
-const SUPA_USER_KEYS=['bonosAR_fwd_v1','bonosAR_fwd_anchos_v1','bonosAR_run_v1','bonosAR_pxcierre_v1','bonosAR_cierres_v1','bonosAR_cp_v1','bonosAR_breakeven_v1','bonosAR_be_ref_v1','bonosAR_chart_sel_v1','bonosAR_usd_fwd_v1','bonosAR_proy_tamar_v1','bonosAR_proy_tcn_v1','bonosAR_proy_infla_manual_v1','bonosAR_be_tamar_cer_v1','bonosAR_be_tamar_tf_v1','bonosAR_curva_modelo_v1','bonosAR_dual_v1','bonosAR_retornos_v1','bonosAR_retornos_ars_v1','bonosAR_sleg_hist_v1','bonosAR_desvio_v1','bonosAR_series_ab_v1','bonosAR_carteras_v1','bonosAR_tablero_v1',
+const SUPA_USER_KEYS=['bonosAR_fwd_v1','bonosAR_fwd_anchos_v1','bonosAR_run_v1','bonosAR_pxcierre_v1','bonosAR_cierres_v1','bonosAR_cp_v1','bonosAR_breakeven_v1','bonosAR_be_ref_v1','bonosAR_be_fx_v1','bonosAR_chart_sel_v1','bonosAR_usd_fwd_v1','bonosAR_proy_tamar_v1','bonosAR_proy_tcn_v1','bonosAR_proy_infla_manual_v1','bonosAR_be_tamar_cer_v1','bonosAR_be_tamar_tf_v1','bonosAR_curva_modelo_v1','bonosAR_dual_v1','bonosAR_retornos_v1','bonosAR_retornos_ars_v1','bonosAR_sleg_hist_v1','bonosAR_desvio_v1','bonosAR_series_ab_v1','bonosAR_carteras_v1','bonosAR_tablero_v1',
   'bonosAR_be_tamar_excl_v1','bonosAR_be_colwidths','bonosAR_usd_res_v1','bonosAR_proy_fuente_v1','bonosAR_sint_bonds_v1','bonosAR_sint_tasa_desc_v1','bonosAR_sintusd_v1','bonosAR_series_fwd_v1','bonosAR_futuros_v1','bonosAR_riesgo_v1','bonosAR_lic_ordenes_v1','bonosAR_lic_ordenes_hist_v1','bonosAR_calc_excluidos_v1','bonosAR_res_eventos_v1','bonosAR_res_plegados_v1','bonosAR_escenarios_v1','bonosAR_calc_vista_v1'];
 // Keys que van a Supabase compartidas
 const SUPA_SHARED_KEYS=['bonosAR_lecaps_v1','bonosAR_cer_bonds_v1','bonosAR_tamar_bonds_v1','bonosAR_dlk_bonds_v1','bonosAR_feriados_extra_v1','bonosAR_proyecciones_v1','bonosAR_proy_gma_v1','bonosAR_calendario_v1','bonosAR_glo_v1','bonosAR_bon_v1','bonosAR_bop_v1','bonosAR_equiv_v1','bonosAR_altas_descartadas_v1'];
@@ -11451,6 +11458,10 @@ const BE_LS_KEY='bonosAR_breakeven_v1';
 var BE_REF_LS='bonosAR_be_ref_v1';
 var BE_REF_OPC={rem:'REM',gma:'GMA',manual:'Manual'};
 var BE_REF='rem';
+// Contra qué dólar se calcula el FX breakeven de BE · Devaluación.
+var BE_FX_LS='bonosAR_be_fx_v1';
+var BE_FX_OPC={oficial:'Oficial',mep:'MEP',ccl:'CCL'};
+var BE_FX='oficial';
 let BE_BONOS=[];
 const BE_TAMAR_LS_KEY='bonosAR_be_tamar_excl_v1';
 let BE_TAMAR_EXCLUDED=new Set();
@@ -11458,6 +11469,7 @@ let BE_TAMAR_EXCLUDED=new Set();
 function beLoadLs(){
   try{const r=localStorage.getItem(BE_LS_KEY);if(r)BE_BONOS=JSON.parse(r)||[];}catch(e){}
   try{const r=localStorage.getItem(BE_REF_LS);const v=r?JSON.parse(r):null;if(BE_REF_OPC[v])BE_REF=v;}catch(e){}
+  try{const r=localStorage.getItem(BE_FX_LS);const v=r?JSON.parse(r):null;if(BE_FX_OPC[v])BE_FX=v;}catch(e){}
   beTamarExclLoadLs();
 }
 function beSaveLs(){
@@ -12338,6 +12350,49 @@ function beDevalCalcular(bond){
     tcRem,tcRemHoy,rem,difRem:rem!=null?n.devalBE-rem:null};
 }
 
+// ── FX breakeven (01/12/2026) ────────────────────────────────────────────────
+// El dólar que tiene que haber el día del pago para que quedarse en pesos a la
+// tasa fija de ese plazo empate con dolarizarse hoy. Cada referencia se toma
+// con el instrumento con el que uno se dolariza a ese dólar:
+//   Oficial  el A3500 que iguala el dollar linked con la tasa fija: el mismo
+//            breakeven de la columna BE, en nivel. Contra el A3500 de hoy.
+//   MEP/CCL  el de hoy llevado al pago con la TIR de la tasa fija de su plazo:
+//            comprar dólares hoy y guardarlos contra quedarse en pesos. No hay
+//            un dollar linked al MEP ni al cable, así que del bono sale sólo el
+//            plazo. El de hoy es el medio de las puntas de 24 hs (AL30 contra
+//            AL30D o AL30C), el de la solapa FX, que liquida el mismo día que la
+//            tasa fija.
+// Arriba del breakeven convenía dolarizarse; abajo, quedarse en pesos.
+function beFxNucleo(spot,tirTF,diasPago){
+  return spot>0&&diasPago>0&&tirTF>-1?spot*Math.pow(1+tirTF,diasPago/365):null;
+}
+function beFxSpot(ref){
+  if(ref==='oficial'){const v=dlkTCHoy();return v>0?{v,fuente:'A3500'}:null;}
+  let q=null;try{q=fxCalc(fxLibro(1),null)[ref];}catch(e){}
+  const v=q?fxRef(q):null;
+  return v>0?{v,fuente:ref==='mep'?'MEP de 24 hs, AL30 contra AL30D':'CCL de 24 hs, AL30 contra AL30C'}:null;
+}
+function beFxDe(r,ref){
+  ref=ref||BE_FX;
+  if(!r||r.error)return null;
+  if(ref==='oficial'){
+    if(!(r.tcBE>0)||!(r.spot>0))return null;
+    return{ref,nivel:r.tcBE,spot:r.spot,fuente:'A3500',total:(r.tcBE/r.spot-1)*100,mensual:r.devalBE};
+  }
+  const s=beFxSpot(ref);
+  if(!s)return{ref,error:`Sin ${BE_FX_OPC[ref]} de hoy: falta el libro de AL30 de 24 hs`};
+  const nivel=beFxNucleo(s.v,r.tirTF/100,r.diasPago);
+  if(!(nivel>0))return{ref,error:'Sin tasa fija para el plazo'};
+  return{ref,nivel,spot:s.v,fuente:s.fuente,total:(nivel/s.v-1)*100,
+    mensual:r.diasTC>0?(Math.pow(nivel/s.v,30.4/r.diasTC)-1)*100:null};
+}
+function beSetFx(v){
+  if(!BE_FX_OPC[v])return;
+  BE_FX=v;
+  try{localStorage.setItem(BE_FX_LS,JSON.stringify(v));}catch(e){}
+  beDevalRecalc();
+}
+
 // Los dollar linked que entran: con precio, sin vencer y que no sean duales.
 function beDevalBonos(){
   const liq=G_LIQ||addHabiles(TODAY,1);
@@ -12350,9 +12405,13 @@ function beDevalBonos(){
 function beDevalRecalc(){
   const tbody=document.getElementById('be-deval-tbody');
   if(!tbody)return;
+  const sel=document.getElementById('be-fx-sel');
+  if(sel&&sel.value!==BE_FX)sel.value=BE_FX;
+  const thFx=document.getElementById('be-fx-th');
+  if(thFx)thFx.textContent=BE_FX_OPC[BE_FX]||'Oficial';
   const bonos=beDevalBonos();
   if(!bonos.length){
-    tbody.innerHTML=`<tr><td colspan="3" style="padding:1rem;text-align:center;color:var(--text3);font-size:var(--fs11)">Sin dollar linked con precio.</td></tr>`;
+    tbody.innerHTML=`<tr><td colspan="4" style="padding:1rem;text-align:center;color:var(--text3);font-size:var(--fs11)">Sin dollar linked con precio.</td></tr>`;
     return;
   }
   const base='padding:1px 4px;font-family:var(--mono);white-space:nowrap;vertical-align:middle';
@@ -12361,7 +12420,7 @@ function beDevalRecalc(){
     const fecha=b.vcto.split('-').reverse().join('/').slice(0,5);
     const tk=`<td style="${base}"><div style="font-size:var(--fs10);color:var(--accent2);font-weight:600">${b.ticker}</div>`
       +`<div style="font-size:var(--fs9);color:var(--text3)">${r&&!r.error?r.fecha.split('-').reverse().join('/').slice(0,5)+' · '+(r.vsSpot>=0?'+':'')+r.vsSpot.toFixed(2)+'%':fecha}</div></td>`;
-    if(!r||r.error)return`<tr class="bb">${tk}<td colspan="2" style="${base};text-align:right;color:var(--text3);font-size:var(--fs10)" title="${betrEsc((r&&r.error)||'')}">—</td></tr>`;
+    if(!r||r.error)return`<tr class="bb">${tk}<td colspan="3" style="${base};text-align:right;color:var(--text3);font-size:var(--fs10)" title="${betrEsc((r&&r.error)||'')}">—</td></tr>`;
     const t=`A3500 de breakeven ${fmtN(r.tcBE,2)} el ${r.fecha.split('-').reverse().join('/')}, contra ${fmtN(r.spot,2)} hoy, en ${r.diasTC} días`
       +` · tasa fija a ${r.diasPago}d: ${r.tfTickers.length>1?r.tfTickers.join(' y ')+', interpolada':r.tfTickers[0]}, TIR ${fmtP2(r.tirTF)}`
       +(r.rem!=null?` · el REM espera ${fmtN(r.tcRem,2)} ese día y ${fmtN(r.tcRemHoy,2)} para hoy`:'');
@@ -12375,9 +12434,22 @@ function beDevalRecalc(){
       rem=`<td style="${base};text-align:right" title="${betrEsc(tr)}"><div style="font-size:var(--fs11);color:${col};font-weight:600">${r.difRem>0?'+':''}${r.difRem.toFixed(2)}</div>`
         +`<div style="font-size:var(--fs9);color:var(--text3)">${fmtP2(r.rem)}</div></td>`;
     }
+    const fx=beFxDe(r);
+    let fxTd=`<td style="${base};text-align:right;color:var(--text3);font-size:var(--fs10)" title="${betrEsc((fx&&fx.error)||'Sin breakeven')}">—</td>`;
+    if(fx&&!fx.error){
+      const nom=BE_FX_OPC[fx.ref],dd=r.fecha.split('-').reverse().join('/');
+      const tf=`la tasa fija a ${r.diasPago}d (${r.tfTickers.length>1?r.tfTickers.join(' y ')+', interpolada':r.tfTickers[0]}, TIR ${fmtP2(r.tirTF)})`;
+      const tt=(fx.ref==='oficial'
+        ?`A3500 de breakeven ${fmtN(fx.nivel,2)} el ${dd}: el que iguala el ${r.ticker} con ${tf}. Contra ${fmtN(fx.spot,2)} de hoy`
+        :`${nom} de breakeven ${fmtN(fx.nivel,2)} el ${dd}: el ${nom} de hoy, ${fmtN(fx.spot,2)} (${fx.fuente}, medio de las puntas), llevado al pago con ${tf}. El ${r.ticker} sólo da el plazo`)
+        +` · tiene que subir ${fx.total>=0?'':'−'}${fmtN(Math.abs(fx.total),2)}% en ${r.diasTC} días`+(fx.mensual!=null?`, ${fmtP2(fx.mensual)} por mes`:'')
+        +` · arriba de ese ${fx.ref==='oficial'?'A3500':nom} convenía dolarizarse hoy; abajo, quedarse en pesos`;
+      fxTd=`<td style="${base};text-align:right" title="${betrEsc(tt)}"><div style="font-size:var(--fs11);color:var(--text);font-weight:600">${fmtN(fx.nivel,2)}</div>`
+        +`<div style="font-size:var(--fs9);color:var(--text3)">${fx.total>=0?'+':''}${fx.total.toFixed(2)}%</div></td>`;
+    }
     return`<tr class="bb">${tk}<td style="${base};text-align:right" title="${betrEsc(t)}">`
       +`<div style="font-size:var(--fs11);color:var(--accent);font-weight:700">${fmtP2(r.devalBE)}</div>`
-      +`<div style="font-size:var(--fs9);color:var(--text3)">${r.tfTicker}</div></td>${rem}</tr>`;
+      +`<div style="font-size:var(--fs9);color:var(--text3)">${r.tfTicker}</div></td>${rem}${fxTd}</tr>`;
   }).join('');
 }
 
@@ -15259,8 +15331,10 @@ function brechaPintar(){
   const f=v=>(of>0&&v>0)?(v/of-1>=0?'+':'')+((v/of-1)*100).toFixed(2)+'%':'—';
   bid.textContent=f(_usdMep.bid);
   ask.textContent=f(_usdMep.ask);
-  // Lo llaman el MEP y el mayorista: la solapa FX se repinta con los dos.
+  // Lo llaman el MEP y el mayorista: la solapa FX se repinta con los dos, y el
+  // FX breakeven del Resumen también.
   try{fxPintar();}catch(e){}
+  try{if(currentSection!=='usd'&&currentTab==='breakeven')beDevalRecalc();}catch(e){}
 }
 async function usdFetch(fresco){
   try{

@@ -3692,6 +3692,31 @@ const omitir = (label, motivo) =>
     await new Promise(r => setTimeout(r, 1500));
     beRefreshIfVisible();
     out.tablaDeval = (document.getElementById('be-deval-tbody') || {}).children ? document.getElementById('be-deval-tbody').children.length : 0;
+
+    // FX breakeven: el oficial es el nivel del breakeven del dollar linked; MEP
+    // y CCL, el de hoy llevado al pago con la tasa fija del plazo.
+    out.fxNucleo = beFxNucleo(1000, 0.30, 365);
+    out.fxErr = []; out.fxN = 0;
+    for (const b of beDevalBonos()) {
+      const r = beDevalCalcular(b);
+      if (r.error) continue;
+      const o = beFxDe(r, 'oficial');
+      if (!o || Math.abs(o.nivel - r.tcBE) > 1e-9 || Math.abs(o.mensual - r.devalBE) > 1e-12) out.fxErr.push(`${b.ticker}: oficial ${o && o.nivel} vs ${r.tcBE}`);
+      for (const ref of ['mep', 'ccl']) {
+        const q = fxRef(fxCalc(fxLibro(1), null)[ref]), x = beFxDe(r, ref);
+        if (!(q > 0)) continue;
+        out.fxN++;
+        const esp = q * Math.pow(1 + r.tirTF / 100, r.diasPago / 365);
+        if (!x || x.error || Math.abs(x.nivel - esp) > 1e-9) out.fxErr.push(`${b.ticker} ${ref}: ${x && x.nivel} vs ${esp}`);
+      }
+    }
+    const prevFx = BE_FX;
+    beSetFx('mep');
+    out.fxTh = document.getElementById('be-fx-th').textContent;
+    out.fxSel = document.getElementById('be-fx-sel').value;
+    out.fxCeldas = [...document.getElementById('be-deval-tbody').children].every(tr => tr.children.length === 4 || tr.children.length === 2);
+    beSetFx(prevFx);
+    out.fxSync = SUPA_USER_KEYS.includes(BE_FX_LS);
     return out;
   });
   check(Math.abs(beDv.cero) < 1e-9 && beDv.sube, 'el breakeven de devaluación es cero si el precio es el A3500 de hoy a la tasa fija, y sube con la tasa',
@@ -3704,7 +3729,12 @@ const omitir = (label, motivo) =>
           'los dollar linked con LECAP de su plazo tienen breakeven, sin duales, y el REM va con su propio ritmo',
           `${beDv.conBE}/${beDv.filas} con breakeven · ` + beDv.errores.slice(0, 3).join(' · '));
     check(beDv.tablaDeval === beDv.filas, 'la tabla BE · Devaluación del Resumen tiene una fila por dollar linked', `${beDv.tablaDeval} filas`);
+    check(beDv.fxErr.length === 0, 'FX breakeven: el oficial es el A3500 del breakeven del dollar linked, y MEP y CCL son el de hoy a la tasa fija del plazo',
+          `${beDv.fxN} con MEP o CCL · ` + beDv.fxErr.slice(0, 3).join(' · '));
   }
+  check(Math.abs(beDv.fxNucleo - 1300) < 1e-9 && beDv.fxTh === 'MEP' && beDv.fxSel === 'mep' && beDv.fxCeldas && beDv.fxSync,
+        'el FX breakeven se elige entre oficial, MEP y CCL, la columna lo dice y la elección viaja por usuario',
+        JSON.stringify({ n: beDv.fxNucleo, th: beDv.fxTh, sel: beDv.fxSel, celdas: beDv.fxCeldas, sync: beDv.fxSync }));
 
   // El tablero del Resumen: caución, inflación, TAMAR real y devaluación, cada
   // una con su ventana. Lo realizado sale de las series y lo proyectado, del
