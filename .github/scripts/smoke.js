@@ -6840,12 +6840,13 @@ const omitir = (label, motivo) =>
     switchSection('pesos'); switchTab('breakeven');
     // Escenarios (el mapa de qué paga más) compara bonos en pesos: va sólo en Análisis de pesos.
     out.escPesos = !!document.querySelector('#nav-pesos .nav-menu #nav-escenarios') && !document.querySelector('#nav-usd [onclick*="escenarios"]');
+    out.valorPesos = !!document.querySelector('#nav-pesos .nav-menu #nav-valor') && !document.querySelector('#nav-usd [onclick*="valor"]');
     return out;
   });
   check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Proyecciones|Comentario|Calendario'
         && nav.usd === 'Resumen|Análisis|Calculadoras|Gráficos|Comentario',
         'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Proyecciones y Comentario', `${nav.pesos} · ${nav.usd}`);
-  check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
+  check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
         'nav-usd:Análisis=usd-forwards,usd-retornos,usd-cartera,usd-spreadleg,usd-licitaciones,usd-futuros,usd-liquidez,usd-riesgo', 'nav-usd:Calculadoras=usd-bonares,usd-globales,usd-bopreales,usd-equiv,usd-sintusd,usd-descuento,usd-fx',
         'nav-usd:Gráficos=usd-curvas,usd-series'].join(' '),
@@ -6854,6 +6855,39 @@ const omitir = (label, motivo) =>
         'la lista se abre sin que la barra la corte, elegir navega y la cierra, y Escape o un clic afuera también', JSON.stringify(nav));
   check(nav.cambia && nav.usdActivo, 'el grupo de la solapa abierta queda marcado y dice cuál es, en pesos y en dólares');
   check(nav.escPesos, 'Escenarios va en Análisis de pesos y no en dólares: compara bonos en pesos');
+  check(nav.valorPesos, 'Valor relativo va en Análisis de pesos y no en dólares: en dólares el backtest no encontró señal');
+
+  // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
+  // contra su historia, y la página con el gráfico y el ciclo de la licitación.
+  console.log('\nValor relativo');
+  const vr = await page.evaluate(async () => {
+    const out = {};
+    // Seis bonos sobre 25 + 3·ln(x) y uno 5 puntos arriba: el ajuste lo recorta.
+    const pts = [0.1, 0.2, 0.4, 0.6, 0.9, 1.3].map((x, i) => ({ x, y: 25 + 3 * Math.log(x) + (i === 3 ? 5 : 0), dias: Math.round(x * 365) }));
+    const reg = vrAjuste(pts);
+    out.ajuste = !!reg && Math.abs(reg.a - 25) < 1e-6 && Math.abs(reg.b - 3) < 1e-6;
+    const B = vrBanda(Array.from({ length: 60 }, (_, i) => (i % 2 ? 10 : 20)));
+    out.banda = !!B && B.med === 15 && Math.abs(B.mad - 5 * 1.4826) < 1e-9 && vrBanda([1, 2, 3]) === null;
+    out.camino = vrNuevaRef(0) === 54.6 && Math.abs(vrNuevaRef(15) - (-1.1 + (-18.7 + 1.1) / 2)) < 1e-9;
+    switchSection('pesos'); switchTab('valor');
+    for (let k = 0; k < 60 && VR.pidiendo; k++) await new Promise(r => setTimeout(r, 250));
+    await new Promise(r => setTimeout(r, 300));
+    vrRender(true);
+    out.pagina = getComputedStyle(document.getElementById('page-valor')).display !== 'none' && !!document.getElementById('vr-g-desvios');
+    out.hist = VR.hist ? VR.hist.size : 0;
+    const C = vrCalcular();
+    out.bonos = C.filas.length; out.conBanda = C.filas.filter(f => f.banda).length;
+    out.grafico = !!VR.chart && VR.chart.data.labels.length === C.filas.length;
+    out.ciclo = /Ciclo de la licitación/.test(document.getElementById('vr-ciclo').textContent);
+    out.aviso = /no recomendaciones/.test(document.getElementById('page-valor').textContent);
+    switchTab('breakeven');
+    return out;
+  });
+  check(vr.ajuste && vr.banda && vr.camino, 'la curva recorta los atípicos, la banda es mediana ± desvío absoluto mediano, y el camino de las nuevas se interpola', JSON.stringify({ ajuste: vr.ajuste, banda: vr.banda, camino: vr.camino }));
+  if (!vr.hist) omitir('valor relativo: la banda contra la historia', 'sin historia de la curva');
+  else if (!vr.bonos) omitir('valor relativo: el gráfico', 'sin precios de tasa fija');
+  else check(vr.pagina && vr.hist >= 10 && vr.conBanda >= 5 && vr.grafico && vr.ciclo && vr.aviso,
+             'la solapa muestra cada LECAP y BONCAP contra su banda, el ciclo de la licitación y que no son recomendaciones', JSON.stringify(vr));
 
   console.log('\nSolapas en desarrollo: sólo para admins');
   const dev = await page.evaluate(() => {

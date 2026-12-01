@@ -836,6 +836,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Análisis<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
     <div class="nav-menu" role="menu">
       <button class="nav-tab" role="menuitem" id="nav-forwards" onclick="switchTab('forwards')">Forwards</button>
+      <button class="nav-tab" role="menuitem" id="nav-valor" onclick="switchTab('valor')">Valor relativo</button>
       <button class="nav-tab" role="menuitem" id="nav-retornos" onclick="switchTab('retornos')">Retornos</button>
       <button class="nav-tab" role="menuitem" id="nav-cartera" onclick="switchTab('cartera')">Cartera</button>
       <button class="nav-tab" role="menuitem" id="nav-dual" onclick="switchTab('dual')">Dual</button>
@@ -1599,6 +1600,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 <div id="page-pxcierre" style="display:none;height:calc(100vh - var(--alto-barras));overflow-y:auto"></div>
 <div id="page-descuento" style="display:none;height:calc(100vh - var(--alto-barras));overflow-y:auto"></div>
 <div id="page-fx" style="display:none;height:calc(100vh - var(--alto-barras));overflow-y:auto"></div>
+<div id="page-valor" style="display:none;height:calc(100vh - var(--alto-barras));overflow-y:auto"></div>
 
 <!-- ═══════════════════════════════════════════════════════ DLK PAGE -->
 <div id="page-dlk" style="display:none;height:calc(100vh - var(--alto-barras));overflow:hidden;flex-direction:column;">
@@ -6372,7 +6374,7 @@ function hideAllPages(){
   const ids=['lecap-workspace','chart-area','page-cer','page-feriados',
     'page-proyecciones','page-breakeven','page-tamar','page-forwards',
     'page-dlk','page-sintetico','page-calendario','page-curvas-ars','page-series-ars',
-    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-licitaciones','page-futuros','page-liquidez','page-sintusd'];
+    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor'];
   ids.forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   USD_TABS.forEach(t=>{const p=document.getElementById('page-'+t);if(p)p.style.display='none';});
 }
@@ -6539,6 +6541,9 @@ function switchTab(tab){
   } else if(tab==='liquidez'){
     document.getElementById('page-liquidez').style.display='block';
     liqInit('ars');
+  } else if(tab==='valor'){
+    document.getElementById('page-valor').style.display='block';
+    vrInit();
   } else if(tab==='sintusd'){
     document.getElementById('page-sintusd').style.display='flex';
     susInit('ars');
@@ -30916,6 +30921,268 @@ function liqSemPintar(sec){
     </div>
     <div style="font-size:var(--fs12);color:var(--text);line-height:1.55;max-width:120ch">${liqSemTexto(S)}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px">${chips}</div>`;
+}
+
+// ═══════════════════════════════════════════════════════════ VALOR RELATIVO
+// Dónde mirar en la curva de tasa fija: qué LECAP o BONCAP está más cara o más
+// barata contra la curva de lo que suele estar, y en qué punto del ciclo de la
+// licitación está cada una. Son señales para que la mesa evalúe, no
+// recomendaciones: la página lo dice y muestra lo que midió el backtest.
+//
+// El desvío de cada bono es su residuo contra la curva del día (a + b ln x, x en
+// años, sin los de menos de 30 días y recortando atípicos a 4 desvíos), en bps
+// de TNA. Barato es más tasa que la curva. Se compara contra su propia historia:
+// la mediana y el desvío absoluto mediano (×1,4826) de sus últimas 60 ruedas
+// archivadas, sin la de hoy. Con menos de 40 no hay banda. Hoy se mide al medio
+// de las puntas si las hay; si no, con el último operado o el cierre anterior.
+//
+// Sólo tasa fija y sólo en pesos: en el backtest del 01/12/2026 (fotos diarias
+// desde enero de 2025, entrando una rueda después de la señal) CER, TAMAR, DLK,
+// los bonos en dólares y Bonar contra Global no anticiparon nada después de
+// costos. Ver VR_BT.
+var VR={hist:null,pidiendo:false,error:null,firma:null,timer:null};
+var VR_VENT=60,VR_MIN=40,VR_MIN_DIAS=30,VR_Z=2,VR_DESDE_DIAS=130;
+// Lo que midió el backtest (01/12/2026), para tenerlo a la vista con cada señal.
+var VR_BT={fecha:'2026-12-01',
+  desvio:{z:2,h:20,n:81,acierto:57,neto:12,t:1.5,desde:'feb-2026'},
+  nueva:{n:15,lics:12,acierto:73,neto:13.5,h:20},
+  reapertura:{n:24,lics:15,acierto:67,neto:13,h:3}};
+// El camino mediano de una LECAP o BONCAP nueva contra la curva, en bps de TNA,
+// por rueda desde la primera con precio.
+var VR_NUEVA=[[0,54.6],[1,55.2],[2,39.7],[5,31.4],[10,-1.1],[20,-18.7]];
+
+function vrVisible(){try{return currentSection==='pesos'&&currentTab==='valor';}catch(e){return false;}}
+function vrRes(reg,x){return reg.a+reg.b*Math.log(Math.max(x,0.01));}
+// La curva del día con recorte de atípicos: dos o tres pasadas, como en el
+// backtest. pts: [{x (años), y (TNA), dias}].
+function vrAjuste(pts){
+  let p=(pts||[]).filter(q=>q.dias>=VR_MIN_DIAS&&isFinite(q.y)&&q.x>0);
+  if(p.length<4)return null;
+  let reg=null;
+  for(let i=0;i<3;i++){
+    reg=curvasLogReg(p.map(q=>({x:q.x,y:q.y})));
+    if(!reg)return null;
+    const r=p.map(q=>q.y-vrRes(reg,q.x));
+    const med=fichaMediana(r),mad=fichaMediana(r.map(v=>Math.abs(v-med)))*1.4826;
+    const bien=p.filter((q,j)=>Math.abs(r[j])<=4*Math.max(mad,1e-6));
+    if(bien.length===p.length||bien.length<4)break;
+    p=bien;
+  }
+  return reg;
+}
+// La banda de un bono: mediana y desvío absoluto mediano de su historia.
+function vrBanda(h){
+  if(!h||h.length<VR_MIN)return null;
+  const med=fichaMediana(h),mad=fichaMediana(h.map(v=>Math.abs(v-med)))*1.4826;
+  return mad>1e-6?{med,mad,lo:med-VR_Z*mad,hi:med+VR_Z*mad,n:h.length}:null;
+}
+
+// La historia: los residuos de cada rueda archivada de tasa fija.
+async function vrCargarHist(){
+  if(VR.hist||VR.pidiendo)return;
+  VR.pidiendo=true;VR.error=null;
+  try{
+    const d=parseDate(hoyAR());d.setDate(d.getDate()-VR_DESDE_DIAS);
+    const hoy=hoyAR();
+    const filas=await seriesFetchPag(()=>supa.from('bond_price_snapshots').select('snapshot_date,ticker,tir,dias')
+      .eq('sector','TF').gte('snapshot_date',fmtDate(d)).lt('snapshot_date',hoy)
+      .order('snapshot_date',{ascending:true}).order('ticker',{ascending:true}));
+    const porDia=new Map();
+    filas.forEach(r=>{
+      if(r.tir==null||!(r.dias>0))return;
+      if(!porDia.has(r.snapshot_date))porDia.set(r.snapshot_date,[]);
+      porDia.get(r.snapshot_date).push({k:r.ticker,x:r.dias/365,y:+r.tir,dias:r.dias});
+    });
+    const hist=new Map();
+    [...porDia.keys()].sort().forEach(f=>{
+      const pts=porDia.get(f),reg=vrAjuste(pts);
+      if(!reg)return;
+      pts.forEach(q=>{
+        if(q.dias<VR_MIN_DIAS)return;
+        if(!hist.has(q.k))hist.set(q.k,[]);
+        hist.get(q.k).push({f,e:(q.y-vrRes(reg,q.x))*100});
+      });
+    });
+    VR.hist=hist;
+  }catch(e){VR.error=e&&e.message||String(e);}
+  finally{VR.pidiendo=false;if(vrVisible())vrRender(true);}
+}
+
+// Hoy: cada LECAP, BONCAP o indexado que ya fijó, con su TNA al medio de las
+// puntas si las hay.
+function vrVivo(){
+  const liq=G_LIQ||addHabiles(TODAY,1),out=[],vistos=new Set();
+  const sumar=(b,tasa)=>{
+    if(!b||vistos.has(b.ticker)||!(b.precio>0)||curvasMuyCerca(b.vcto,liq))return;
+    let e;try{e=tasa(b);}catch(x){return;}
+    if(!e||!isFinite(e.tna)||!(e.dias>0))return;
+    const pu=curvasPuntas(b.bid,b.ask,m=>{const x=tasa({...b,precio:m});return x&&x.tna;});
+    vistos.add(b.ticker);
+    out.push({ticker:b.ticker,dias:e.dias,x:e.dias/365,ultimo:e.tna,medio:pu.tir_medio!=null?pu.tir_medio:null,
+      y:pu.tir_medio!=null?pu.tir_medio:e.tna,cierre:!!b.precioCierre,monto:b.monto,spread:libroSpread(b.bid,b.ask)});
+  };
+  (LECAPS||[]).forEach(b=>sumar(b,x=>{const e=enrich(x);return e&&{tna:e.tna,dias:e.dias};}));
+  try{fijBonos().forEach(b=>sumar(b,x=>fijTasas(x)));}catch(e){}
+  return out;
+}
+
+function vrCalcular(){
+  const V=vrVivo(),reg=vrAjuste(V);
+  if(!reg)return{V,reg:null,filas:[]};
+  const filas=V.filter(o=>o.dias>=VR_MIN_DIAS).map(o=>{
+    const e=(o.y-vrRes(reg,o.x))*100;
+    const h=((VR.hist&&VR.hist.get(o.ticker))||[]).slice(-VR_VENT).map(p=>p.e);
+    const B=vrBanda(h);
+    return{...o,e,banda:B,z:B?(e-B.med)/B.mad:null,nHist:h.length};
+  }).sort((a,b)=>a.dias-b.dias);
+  return{V,reg,filas};
+}
+
+// El ciclo de la licitación: las nuevas de las últimas semanas, con su camino
+// contra la curva, y los reabiertos del próximo llamado.
+function vrNuevas(filas){
+  if(typeof LIC_DATA==='undefined'||!LIC_DATA||!VR.hist)return[];
+  const hoy=hoyAR(),lim=parseDate(hoy);lim.setDate(lim.getDate()-35);
+  const out=[];
+  (LIC_DATA.licitaciones||[]).forEach(l=>{
+    if(!l.liquidacion||l.liquidacion<fmtDate(lim)||l.liquidacion>hoy)return;
+    (l.instrumentos||[]).forEach(ins=>{
+      if(ins.clase!=='fija'||ins.estado!=='nuevo'||!ins.ticker)return;
+      const h=(VR.hist.get(ins.ticker)||[]).filter(p=>p.f>=l.liquidacion);
+      const hoyF=filas.find(f=>f.ticker===ins.ticker);
+      if(!h.length&&!hoyF)return;
+      const dia=h.length;   // la de hoy es la rueda número h.length (la primera es la 0)
+      if(dia>20)return;     // pasado el camino medido, ya es una más de la curva
+      out.push({ticker:ins.ticker,licitacion:l.fecha,dia,e0:h.length?h[0].e:(hoyF?hoyF.e:null),eHoy:hoyF?hoyF.e:null,ref:vrNuevaRef(dia)});
+    });
+  });
+  return out;
+}
+function vrNuevaRef(d){
+  const P=VR_NUEVA;
+  if(d<=P[0][0])return P[0][1];
+  for(let i=1;i<P.length;i++)if(d<=P[i][0])return P[i-1][1]+(P[i][1]-P[i-1][1])*(d-P[i-1][0])/(P[i][0]-P[i-1][0]);
+  return P[P.length-1][1];
+}
+function vrReaperturas(filas){
+  let P=null;try{P=typeof licProxima==='function'&&typeof LIC_DATA!=='undefined'&&LIC_DATA?licProxima():null;}catch(e){}
+  if(!P)return{P:null,lista:[]};
+  const ins=(P.inst&&P.inst.instrumentos)||[];
+  const lista=ins.filter(i=>i.clase==='fija'&&i.estado==='reapertura'&&i.ticker).map(i=>({ticker:i.ticker,fila:filas.find(f=>f.ticker===i.ticker)||null}));
+  return{P,lista};
+}
+
+function vrInit(){
+  const pg=document.getElementById('page-valor');
+  if(!pg)return;
+  if(!pg.innerHTML.trim())pg.innerHTML=vrPaginaHTML();
+  vrCargarHist();
+  if(typeof licCargar==='function'&&(typeof LIC_DATA==='undefined'||!LIC_DATA))licCargar().then(()=>{if(vrVisible())vrRender(true);}).catch(()=>{});
+  vrRender(true);
+  // Con la solapa a la vista, cada minuto: los precios en vivo cambian solos.
+  if(!VR.timer)VR.timer=setInterval(()=>{if(vrVisible())vrRender(false);},60000);
+}
+
+function vrPaginaHTML(){
+  const tit='font-family:var(--serif);font-size:15px;font-weight:300;font-style:italic;color:var(--accent)';
+  const caja='border:1px solid var(--border);border-radius:4px;background:var(--surface);padding:12px 14px;min-width:0';
+  const B=VR_BT;
+  const nota=`Dónde mirar en la curva de tasa fija. El desvío de cada LECAP o BONCAP es su distancia a la curva del día (a + b·ln de los años al vencimiento, sin las de menos de ${VR_MIN_DIAS} días), en bps de TNA: barata es más tasa que la curva. `
+    +`No importa el desvío en sí —un bono puede estar siempre arriba de la curva— sino cuánto se aleja del suyo de siempre: la banda es su mediana ± ${VR_Z} desvíos absolutos medianos de las últimas ${VR_VENT} ruedas archivadas. Hoy se mide al medio de las puntas si las hay. `
+    +`Backtest del ${betrF(B.fecha)} con las fotos diarias desde enero de 2025, entrando una rueda después de la señal, neutral en duration contra sus dos vecinos y con el bid-ask: `
+    +`desvíos de ${B.desvio.z} o más en tasa fija, a ${B.desvio.h} ruedas, ${B.desvio.acierto}% de aciertos netos y +${licN(B.desvio.neto,0)} bps de precio de mediana (${B.desvio.n} casos desde ${B.desvio.desde}, t ≈ ${licN(B.desvio.t,1)}: débil); `
+    +`la nueva desde su segunda rueda, a ${B.nueva.h} ruedas, ${B.nueva.acierto}% y +${licN(B.nueva.neto,1)} bps (${B.nueva.n} casos en ${B.nueva.lics} licitaciones); el reabierto, vendido del llamado al día siguiente de la licitación, ${B.reapertura.acierto}% y +${licN(B.reapertura.neto,0)} bps (${B.reapertura.n} casos en ${B.reapertura.lics} licitaciones). `
+    +`CER, TAMAR, DLK, los bonos en dólares y Bonar contra Global no anticiparon nada después de costos, por eso la solapa es sólo de tasa fija. Entrando el mismo día de la señal todo parecía ganar: era el precio de cierre, que muchas veces es una operación suelta lejos del valor y al día siguiente vuelve. `
+    +`Son pocos casos y los umbrales se miraron con los mismos datos: son señales para que la mesa evalúe, no recomendaciones de inversión.`;
+  return`<div style="display:flex;flex-direction:column;gap:14px;padding:12px 18px 28px">
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">
+      <span style="${tit};font-size:17px">Valor relativo · tasa fija</span>${ayuda(nota,'Cómo se mide y qué dio el backtest')}
+      <span style="${LIC_SUB}">señales para la mesa, no recomendaciones</span>
+      <span id="vr-estado" style="${LIC_SUB};margin-left:auto"></span>
+    </div>
+    <section style="${caja}">
+      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px"><span style="${tit}">Desvíos contra la curva</span>
+        <span style="${LIC_SUB}">bps de TNA · barra: su banda de las últimas ${VR_VENT} ruedas · punto: hoy</span></div>
+      <div style="position:relative;height:300px;min-width:0"><canvas id="vr-g-desvios"></canvas></div>
+      <div id="vr-senales" style="margin-top:10px"></div>
+    </section>
+    <section id="vr-ciclo" style="${caja}"></section>
+  </div>`;
+}
+
+function vrRender(forzar){
+  const pg=document.getElementById('page-valor');
+  if(!pg||!document.getElementById('vr-g-desvios'))return;
+  const C=vrCalcular();
+  const firma=JSON.stringify([C.filas.map(f=>[f.ticker,+f.y.toFixed(3)]),!!VR.hist,typeof LIC_DATA!=='undefined'&&!!LIC_DATA]);
+  if(!forzar&&firma===VR.firma)return;
+  VR.firma=firma;
+  const est=document.getElementById('vr-estado');
+  if(est)est.textContent=VR.pidiendo?'leyendo la historia…':VR.error?'sin historia: '+VR.error
+    :VR.hist?`${C.filas.length} bonos · historia de ${[...VR.hist.values()].reduce((m,h)=>Math.max(m,h.length),0)} ruedas`:'';
+  const col=licColores(),barato='#34d399',caro='#f87171';
+  const tick={color:col.texto,font:{size:10}};
+  const F=C.filas;
+  const colPunto=f=>f.z==null?col.texto:f.z>=VR_Z?barato:f.z<=-VR_Z?caro:col.texto;
+  const ch=document.getElementById('vr-g-desvios');
+  if(VR.chart){VR.chart.destroy();VR.chart=null;}
+  if(ch&&F.length){
+    VR.chart=new Chart(ch,{type:'bar',data:{labels:F.map(f=>f.ticker),datasets:[
+        {label:'Banda de las últimas '+VR_VENT+' ruedas',data:F.map(f=>f.banda?[f.banda.lo,f.banda.hi]:null),backgroundColor:'rgba(150,150,150,0.28)',borderRadius:3,barPercentage:0.5,order:2,datalabels:{display:false}},
+        {label:'Hoy',type:'line',data:F.map(f=>f.e),showLine:false,pointRadius:F.map(f=>f.z!=null&&Math.abs(f.z)>=VR_Z?6:4),pointHoverRadius:7,
+          pointBackgroundColor:F.map(colPunto),pointBorderColor:F.map(colPunto),order:1,datalabels:{display:false}}]},
+      options:{responsive:true,maintainAspectRatio:false,animation:{duration:0},interaction:{mode:'index',intersect:false},
+        plugins:{legend:{labels:{color:col.texto,font:{size:10},boxWidth:12,usePointStyle:true}},tooltip:{callbacks:{
+          title:c=>{const f=F[c[0].dataIndex];return`${f.ticker} · ${f.dias} días`;},
+          label:c=>{const f=F[c.dataIndex];
+            if(c.datasetIndex===0)return f.banda?`Banda: ${licN(f.banda.lo,0)} a ${licN(f.banda.hi,0)} bps (mediana ${licN(f.banda.med,0)}, ${f.banda.n} ruedas)`:`Sin banda: ${f.nHist} ruedas de historia`;
+            return`Hoy: ${f.e>=0?'+':''}${licN(f.e,0)} bps contra la curva${f.z!=null?` · ${licN(f.z,1)} desvíos`:''}`;},
+          afterBody:c=>{const f=F[c[0].dataIndex];
+            return[`TNA ${licN(f.y)}% ${f.medio!=null?'al medio de las puntas':f.cierre?'del cierre anterior':'del último operado'}`]
+              .concat(f.spread!=null?[`Spread de las puntas: ${licN(f.spread,2)}%`]:[]);}}}},
+        scales:{x:{ticks:{...tick,maxRotation:60,minRotation:45,autoSkip:false},grid:{display:false}},
+          y:{ticks:{...tick,callback:v=>licN(v,0)},grid:{color:col.grilla},title:{display:true,text:'bps de TNA contra la curva',color:col.texto,font:{size:10}}}}}});
+  }
+  // Las señales: las que se salen de su banda, de la más lejos a la más cerca.
+  const S=F.filter(f=>f.z!=null&&Math.abs(f.z)>=VR_Z).sort((a,b)=>Math.abs(b.z)-Math.abs(a.z)).slice(0,6);
+  const B=VR_BT.desvio;
+  const sen=document.getElementById('vr-senales');
+  if(sen)sen.innerHTML=!VR.hist?`<div style="${LIC_SUB}">${VR.pidiendo?'Leyendo la historia de la curva…':'Sin la historia de la curva no hay banda contra la cual medir.'}</div>`
+    :!S.length?`<div style="font-size:var(--fs12);color:var(--text2)">Ninguna LECAP o BONCAP está fuera de su banda: no hay desvíos de ${VR_Z} o más.</div>`
+    :`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:8px">${S.map(f=>{
+        const b=f.z>0,c=b?barato:caro;
+        return`<div style="border:1px solid var(--border);border-left:3px solid ${c};border-radius:4px;padding:7px 10px;background:var(--surface2)">
+          <div style="display:flex;gap:8px;align-items:baseline;white-space:nowrap"><b style="font-family:var(--mono)">${f.ticker}</b><span style="${LIC_SUB}">${f.dias} días</span>
+            <span style="margin-left:auto;color:${colVar(c)};font-size:var(--fs11);font-weight:600">${b?'barata':'cara'} · ${licN(Math.abs(f.z),1)} desvíos</span></div>
+          <div style="font-size:var(--fs12);color:var(--text2);margin-top:3px">${f.e>=0?'+':''}${licN(f.e,0)} bps contra la curva; lo suyo es ${f.banda.med>=0?'+':''}${licN(f.banda.med,0)}. TNA ${licN(f.y)}% ${f.medio!=null?'al medio':f.cierre?'del cierre':'del último'}${f.spread!=null?` · spread ${licN(f.spread,2)}%`:''}</div></div>`;}).join('')}</div>
+      <div style="${LIC_SUB};margin-top:6px">En el backtest, desvíos así en tasa fija dieron ${B.acierto}% de aciertos y +${licN(B.neto,0)} bps de mediana a ${B.h} ruedas, entrando al día siguiente y contra los dos vecinos (${B.n} casos, señal débil).</div>`;
+  vrCicloPintar(F);
+}
+
+function vrCicloPintar(F){
+  const cont=document.getElementById('vr-ciclo');
+  if(!cont)return;
+  const tit='font-family:var(--serif);font-size:15px;font-weight:300;font-style:italic;color:var(--accent)';
+  const N=vrNuevas(F),R=vrReaperturas(F),Bn=VR_BT.nueva,Br=VR_BT.reapertura;
+  let h=`<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px"><span style="${tit}">Ciclo de la licitación</span>
+    <span style="${LIC_SUB}">las nuevas salen baratas contra la curva y convergen; los reabiertos se abaratan hasta el día siguiente de la licitación</span></div>`;
+  // Las nuevas.
+  if(N.length){
+    h+=`<table style="border-collapse:collapse;font-size:var(--fs12);margin-bottom:6px;width:auto"><thead><tr>${['Nueva','Licitada','Rueda','Día 0','Hoy','Camino típico'].map(x=>`<th style="${LIC_TH}">${x}</th>`).join('')}</tr></thead><tbody>`
+      +N.map(n=>`<tr><td style="${LIC_TD};text-align:left;font-family:var(--mono)">${n.ticker}</td><td style="${LIC_TD}">${liqDia(n.licitacion)}</td><td style="${LIC_TD}">${n.dia}</td>`
+        +`<td style="${LIC_TD}">${n.e0!=null?(n.e0>=0?'+':'')+licN(n.e0,0):'—'}</td><td style="${LIC_TD}">${n.eHoy!=null?(n.eHoy>=0?'+':'')+licN(n.eHoy,0):'—'}</td><td style="${LIC_TD}">${(n.ref>=0?'+':'')+licN(n.ref,0)}</td></tr>`).join('')
+      +`</tbody></table><div style="${LIC_SUB};margin-bottom:10px">bps de TNA contra la curva. El camino típico es la mediana de las nuevas de 2025 y 2026 en esa rueda: salen ~55 bps baratas y a las 10 ruedas ya están en la curva. En el backtest, la nueva comprada desde su segunda rueda contra sus vecinos dio ${Bn.acierto}% de aciertos y +${licN(Bn.neto,1)} bps a ${Bn.h} ruedas (${Bn.n} casos en ${Bn.lics} licitaciones).</div>`;
+  }else h+=`<div style="font-size:var(--fs12);color:var(--text2);margin-bottom:8px">No hay LECAP ni BONCAP nuevas en las últimas cinco semanas.</div>`;
+  // El próximo llamado.
+  if(R.P){
+    const P=R.P;
+    if(R.lista.length){
+      h+=`<div style="font-size:var(--fs12);color:var(--text2)">Licitación del ${liqDia(P.fecha)} (${licCuanto(P.fecha)}): se reabren ${R.lista.map(x=>{const f=x.fila;
+          return`<b style="font-family:var(--mono)">${x.ticker}</b>${f?` (${f.e>=0?'+':''}${licN(f.e,0)} bps contra la curva${f.z!=null?`, ${licN(f.z,1)} desvíos`:''})`:''}`;}).join(', ')}. `
+        +`Del llamado al día siguiente de la licitación, los reabiertos de tasa fija se abarataron contra sus vecinos: vendidos en ese tramo dieron ${Br.acierto}% de aciertos y +${licN(Br.neto,0)} bps de mediana (${Br.n} casos en ${Br.lics} licitaciones, con algunas pérdidas grandes).</div>`;
+    }else h+=`<div style="font-size:var(--fs12);color:var(--text2)">Próxima licitación: ${liqDia(P.fecha)} (${licCuanto(P.fecha)})${P.llamado?`, con el llamado el ${liqDia(P.llamado)}`:''}. ${P.inst?'El llamado no reabre LECAP ni BONCAP.':'Los reabiertos se conocen con el llamado y aparecen acá ese día.'}</div>`;
+  }
+  cont.innerHTML=h;
 }
 
 // ═══════════════════════════════════════════════════════════════════ FUTUROS
