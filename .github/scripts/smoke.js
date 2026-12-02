@@ -989,6 +989,62 @@ const omitir = (label, motivo) =>
   check(dinFwd.antes !== 'DINERO' && dinFwd.despues !== 'DINERO',
         'dinero no es elegible en forwards', JSON.stringify(dinFwd));
 
+  // Riesgo país en Series, en las dos secciones: una sola línea, en pb, con
+  // las ruedas del rango. No es un bono: ni forwards ni precios.
+  console.log('\nSeries: riesgo país');
+  const rpSer = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    for (const [sec, ir] of [['usd', () => { switchSection('usd'); switchUsdTab('usd-series'); }],
+                             ['ars', () => { switchSection('pesos'); switchTab('series-ars'); }]]) {
+      ir(); await espera(1500);
+      const st = seriesEstado[sec], antes = st.tipos.slice(), modo = st.modo, r = {};
+      out[sec] = r;
+      try {
+        r.menu = seriesTiposMenu(sec)[2].items.some(o => o.v === 'RP');
+        st.modo = 'precios'; r.sinPrecio = !seriesTipoSirve(sec, 'RP');
+        st.modo = 'fwd'; r.sinFwd = !seriesTipoSirve(sec, 'RP');
+        st.modo = modo;
+        if (modo !== 'tasas') { seriesSetModo(sec, 'tasas'); await espera(2500); }
+        const d1 = document.getElementById(`series-${sec}-d1`), d1Antes = d1.value;
+        d1.value = '2026-01-01';
+        seriesTipoToggle(sec, 'RP');
+        for (let k = 0; k < 80 && !(st.cache.porBono && st.cache.porBono.has('Riesgo país')) && !st.cache.aviso; k++) await espera(250);
+        await espera(400);
+        const m = st.cache.porBono.get('Riesgo país'), ch = st.chart, u = rpUltimos();
+        r.tipos = st.tipos.join(); r.n = m ? m.size : 0; r.aviso = st.cache.aviso || null;
+        if (m) {
+          const fs = [...m.keys()];
+          r.habiles = fs.every(rpHabil) && fs.every(f => f >= '2026-01-01') && fs.every(f => m.get(f) > 0);
+          r.ultimo = !!u && m.get(u.f) === u.v;
+          r.eje = ch ? ch.options.scales.y.title.text : null;
+          r.tick = ch ? ch.options.scales.y.ticks.callback(1234.4) : null;
+          r.globo = ch ? ch.options.plugins.tooltip.callbacks.label({ parsed: { y: 985.2 }, raw: null, dataset: { label: 'Riesgo país' }, dataIndex: 0 }) : null;
+          r.lista = (document.querySelector(`#series-${sec}-bonos .msel-btn`) || {}).textContent || '';
+          r.nota = /EMBI/.test(st.cache.nota || '') && /EMBI/.test(document.getElementById(`series-${sec}-msg`).textContent);
+        }
+        d1.value = d1Antes;
+        for (const x of antes) seriesTipoToggle(sec, x);
+        await espera(300);
+        r.vuelve = st.tipos.join() === antes.join();
+        if (modo !== 'tasas') { seriesSetModo(sec, modo); await espera(1500); }
+      } catch (e) { r.err = e.message; }
+    }
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  for (const sec of ['usd', 'ars']) {
+    const r = rpSer[sec] || {};
+    if (r.err) { check(false, `${sec}: riesgo país en Series`, r.err); continue; }
+    check(r.menu && r.sinPrecio && r.sinFwd, `${sec}: riesgo país está entre las otras series, sin precios ni forwards`, JSON.stringify(r));
+    if (!r.n) { omitir(`${sec}: la serie del riesgo país`, r.aviso || 'la fuente no devolvió datos'); continue; }
+    check(r.tipos === 'RP' && r.habiles && r.ultimo, `${sec}: una línea con las ruedas del rango, hasta el último dato`, JSON.stringify({ n: r.n, tipos: r.tipos }));
+    check(r.eje === 'Riesgo país (pb)' && r.tick === '1.234' && r.globo === 'Riesgo país — 985 pb',
+          `${sec}: el eje y el globo en pb, sin decimales ni %`, JSON.stringify({ eje: r.eje, tick: r.tick, globo: r.globo }));
+    check(/^Series/.test(r.lista) && r.nota, `${sec}: la lista dice Series y el pie dice de dónde sale`, r.lista);
+    check(r.vuelve, `${sec}: vuelve a los tipos que estaban`);
+  }
+
 
   console.log('\nForwards históricos');
   for (const [sec, tab, ir] of [
@@ -5983,6 +6039,41 @@ const omitir = (label, motivo) =>
     check(rps.usd, 'está en dólares y no en pesos');
   }
 
+  // El último dato, en la barra de arriba (en las dos secciones) y en la solapa
+  // FX de Calculadoras, en pesos y en dólares. Tocar la barra lleva a la solapa.
+  const rpBar = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    await rpBarraRefrescar();
+    const u = rpUltimos();
+    out.hay = !!u;
+    if (!u) return out;
+    const txt = id => (document.getElementById(id) || {}).textContent || '';
+    const F = [..._rpSerie.mapa.keys()].filter(rpHabil).sort();
+    out.ultimo = F[F.length - 1] === u.f && F[F.length - 2] === u.fAnt && u.d === u.v - u.vAnt;
+    out.barra = txt('usd-rp') === futN(u.v, 0) + ' pb' && txt('usd-rp-fecha') === futFecha(u.f) && (u.d == null || txt('usd-rp-var') === futSg(u.d));
+    const gr = document.getElementById('usd-rp-grupo');
+    out.globo = /EMBI/.test(gr.title) && gr.title.includes(futFecha(u.f, 1));
+    const caja = id => document.querySelector(`#${id} .fx-caja[data-fx="riesgo"]`);
+    const bien = id => !!caja(id) && caja(id).querySelector('b').textContent === futN(u.v, 0) + ' pb' && /EMBI/.test(caja(id).querySelector('.fx-caja-tit').title);
+    switchSection('pesos'); switchTab('fx'); await espera(300); fxPintar();
+    out.pesos = gr.getClientRects().length > 0 && bien('page-fx');
+    switchSection('usd'); switchUsdTab('usd-fx'); await espera(300); fxPintar();
+    out.usd = gr.getClientRects().length > 0 && bien('page-usd-fx');
+    switchSection('pesos'); switchTab('breakeven'); await espera(100);
+    rpBarraIr(); await espera(400);
+    out.ir = currentSection === 'usd' && document.getElementById('page-usd-riesgo').style.display !== 'none';
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  if (!rpBar.hay) omitir('Riesgo país en la barra y en FX', 'la fuente no respondió');
+  else {
+    check(rpBar.ultimo, 'el último dato hábil y la variación contra el anterior', JSON.stringify(rpBar));
+    check(rpBar.barra && rpBar.globo, 'la barra muestra el riesgo país con su variación y su fecha', JSON.stringify(rpBar));
+    check(rpBar.pesos && rpBar.usd, 'la barra se ve en las dos secciones y la solapa FX trae la caja, en pesos y en dólares', JSON.stringify(rpBar));
+    check(rpBar.ir, 'tocar el riesgo país de la barra lleva a la solapa');
+  }
+
   // Sintético ARS: el gráfico de los sintéticos contra la curva de LECAP. Con
   // sintéticos de prueba que no se guardan: la lista del usuario no se toca.
   console.log('\nSintético ARS contra la tasa fija');
@@ -8503,7 +8594,7 @@ const omitir = (label, motivo) =>
       const n2 = v => v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const pg = document.getElementById('page-fx');
       out.orden = [...pg.querySelectorAll('.fx-caja')].map(c => c.dataset.fx).join('|');
-      out.filas = out.orden === 'spot|mep|cable|canje|brecha|al30' && !!caja('spot').querySelector('.fx-spot')
+      out.filas = out.orden === 'spot|mep|cable|canje|brecha|riesgo|al30' && !!caja('spot').querySelector('.fx-spot') && !!caja('riesgo').querySelector('.fx-spot')
         && ['mep', 'cable', 'canje'].every(k => filasDe(k).length === 2 && /^T\+0/.test(filasDe(k)[0]) && /^T\+1/.test(filasDe(k)[1]))
         && filasDe('brecha').length === 1 && /^T\+0/.test(filasDe('brecha')[0]);
       // "De dónde sale" no se ve: va en el globo del título de cada caja.
@@ -8516,14 +8607,14 @@ const omitir = (label, motivo) =>
       out.sub = [...document.querySelectorAll('#page-fx .calc-nav button')].some(b => b.textContent === 'FX');
       switchSection('usd'); switchUsdTab('usd-fx'); await espera(300);
       out.usd = getComputedStyle(document.getElementById('page-usd-fx')).display !== 'none'
-        && document.querySelectorAll('#page-usd-fx .fx-caja').length === 6
+        && document.querySelectorAll('#page-usd-fx .fx-caja').length === 7
         && [...document.querySelectorAll('#page-usd-fx .calc-nav button')].some(b => b.textContent === 'FX');
     } catch (e) { out.err = e.message; }
     finally { fxTraer = traer; FX.libro = antes; FX.ci = antesCi.ci; FX.ciErr = antesCi.err; fxPintar(); switchSection('pesos'); switchTab('breakeven'); }
     return out;
   });
   check(fxs.cuentas, 'FX: MEP y cable cruzando las puntas del AL30, canje directo entre AL30D y AL30C, brecha sobre el spot', JSON.stringify(fxs));
-  check(fxs.filas && fxs.t1 && fxs.puntas && fxs.sub, 'FX: spot, MEP, cable, canje y brecha, cada uno en su caja con bid y offer, y las puntas del AL30 abajo', JSON.stringify(fxs));
+  check(fxs.filas && fxs.t1 && fxs.puntas && fxs.sub, 'FX: spot, MEP, cable, canje, brecha y riesgo país, cada uno en su caja, y las puntas del AL30 abajo', JSON.stringify(fxs));
   check(fxs.sinFuente, 'FX: sin la columna «De dónde sale»; cómo se calcula va en el globo del título de cada caja', JSON.stringify(fxs));
   check(fxs.t0, 'FX: sin el contado de BYMA, T+0 queda vacío y dice por qué', JSON.stringify(fxs));
   check(fxs.usd, 'FX: también en Calculadoras de dólares', JSON.stringify(fxs));

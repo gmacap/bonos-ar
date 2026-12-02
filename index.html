@@ -981,6 +981,17 @@ tbody tr.selected .c-ticker{color:var(--accent);}
   <button onclick="dlkResetA3500()" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs10);margin-left:3px;padding:0" title="Restaurar último cierre">↺</button>
   <span id="usd-a3500-label" style="color:var(--text3);font-size:var(--fs10);margin-left:4px"></span>
   <button onclick="a3500LiveFetch()" style="background:none;border:none;color:var(--accent2);cursor:pointer;font-size:var(--fs10);margin-left:4px;padding:0" title="Cotización mayorista intradiaria (argentinadatos.com)">↻ live</button>
+  <span style="width:1px;background:var(--border);height:16px;margin:0 12px;flex-shrink:0;"></span>
+  <!-- RIESGO PAÍS: el último cierre del EMBI con su fecha, que no es la de hoy:
+       la fuente lo publica con atraso. Va al final porque es lo único de la
+       barra que no es de la rueda: en una pantalla angosta, lo que queda fuera
+       de vista es esto y no el A3500, que se edita. Tocarlo lleva a la solapa. -->
+  <span id="usd-rp-grupo" onclick="rpBarraIr()" style="display:inline-flex;align-items:baseline;white-space:nowrap;cursor:pointer" title="Riesgo país: todavía sin dato">
+    <span style="color:var(--text3);margin-right:5px">RIESGO PAÍS</span>
+    <span id="usd-rp" style="color:var(--text)">—</span>
+    <span id="usd-rp-var" style="margin-left:5px;font-size:var(--fs10)"></span>
+    <span id="usd-rp-fecha" style="margin-left:5px;color:var(--text3);font-size:var(--fs10)"></span>
+  </span>
 </div>
 
 <div class="workspace" id="lecap-workspace">
@@ -15408,6 +15419,7 @@ async function refrescoCiclo(){
   try{await fetchAllPrices(true);}catch(e){}
   try{await usdFetch();}catch(e){}
   try{if(fxVisible())await fxTraer(false);}catch(e){}
+  try{await rpBarraRefrescar();}catch(e){}
 }
 
 function refrescoIniciar(){
@@ -16741,6 +16753,7 @@ async function fxTraer(fresco){
       fresco||!(A3500_LIVE&&A3500_LIVE.valor>0)?maeRefrescar(true).catch(()=>{}):null,
       fxTraerHist().catch(()=>{}),
       fxTraerVivo().catch(()=>{}),
+      rpTraer().catch(()=>{}),
     ]);
     if(rows){FX.libro=fxDe(rows);FX.ts=Date.now();FX.fuente=PRECIOS_FUENTE.fuente;}
     if(by){
@@ -16808,6 +16821,9 @@ function fxPintarSec(s){
   h+=caja('canje','CANJE',fCj,fila(0,c0.canje,pc,vc(c0.canje,k0.canje,true,pc,fu0))+fila(1,c1.canje,pc,vc(c1.canje,k1.canje,true,pc,fu1)));
   h+=caja('brecha','BRECHA','MEP T+0 / spot − 1, los dos de contado'+(viv?'. El MEP es en vivo, del Trader de la mesa; el spot, el último del MAE':L0?'. El MEP es de BYMA, con unos 20 minutos de demora; el spot, el último del MAE':'. Pendiente: necesita el MEP de contado')+' · Var. en puntos porcentuales',
     fila(0,c0.brecha,pc,vc(c0.brecha,k0.brecha,true,pc,fu0+' y mayorista del MAE')));
+  // El riesgo país, como el spot: un solo número, el último cierre del EMBI,
+  // con la variación contra el anterior. Sube en rojo: es riesgo.
+  h+=fxCajaRiesgo(dia,e);
   // Lo que entra en la cuenta: las puntas de cada bono.
   const p3=(v,d)=>v!=null&&isFinite(v)?v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
   const bono=(sym,k,d)=>{const x1=L1&&L1[k],x0=L0&&L0[k];
@@ -16829,6 +16845,15 @@ function fxPintarSec(s){
         :!viv&&fxEquipo()&&FX.vivoErr?`T+0 en vivo: ${FX.vivoErr}`:null,
       sp&&sp.hora?`mayorista de las ${sp.hora}`:null].filter(Boolean).join(' · ');
   }
+}
+
+function fxCajaRiesgo(dia,e){
+  try{
+    const u=rpUltimos(),dd=f=>e(dia(parseDate(f)));
+    const va=u&&u.d!=null?`<span class="fx-spot-var"><span style="color:${futCol(-u.d)}">${futSg(u.d)} pb</span><span class="fx-liq">contra el ${dd(u.fAnt)}, ${futN(u.vAnt,0)} pb</span></span>`:'';
+    return`<section class="fx-caja" data-fx="riesgo" aria-label="RIESGO PAÍS"><div class="fx-caja-tit" title="${e(rpGlobo(u))}">RIESGO PAÍS<span>EMBI · JP Morgan</span></div>`
+      +`<div class="fx-spot${u?'':' fx-vacio'}"><b>${u?futN(u.v,0)+' pb':'—'}</b><span class="fx-liq">${u?'cierre del '+dd(u.f):'Sin dato: argentinadatos todavía no respondió'}</span>${va}</div></section>`;
+  }catch(err){console.warn('[fx] riesgo país:',err.message);return'';}
 }
 
 // ══ TAB EN LAS TABLAS DE LAS CALCULADORAS ══
@@ -25812,6 +25837,10 @@ window.addEventListener('resize',mselCerrar);
 // Una sola implementación para pesos y dólares: lo único que cambia son los
 // sectores y la métrica del eje Y, y eso vive en SERIES_CFG.
 
+// El riesgo país va en las dos secciones: en dólares es la vara de Globales y
+// Bonares; en pesos, el humor con que se lee todo lo demás. Mismo objeto en las
+// dos, así seriesOpt devuelve uno solo.
+const SERIES_SECTOR_RP={v:'RP', l:'Riesgo país', c:'#fb7185', y:'Riesgo país (pb)', fwd:false, precio:false, pb:true};
 const SERIES_CFG={
   ars:{
     pagina:'page-series-ars', titulo:'Series · Pesos',
@@ -25825,6 +25854,7 @@ const SERIES_CFG={
       {v:'DINERO',l:'Dinero',        c:'#22d3ee', y:'TNA (%)', fwd:false, precio:false},
       {v:'BEINF',l:'BE inflación',   c:'#a8d5a2', y:'Inflación BE (% mensual)', fwd:false, precio:false},
       {v:'TAMARREAL',l:'TAMAR real', c:'#74c4a0', y:'TAMAR real (% TNA)', fwd:false, precio:false},
+      SERIES_SECTOR_RP,
     ],
   },
   usd:{
@@ -25837,6 +25867,7 @@ const SERIES_CFG={
       // precio no existe como tal —el spread ya es un cociente de precios.
       {v:'SLEG', l:'Spread Leg.', c:'#c9807a', y:'Spread de legislación (%)', fwd:false, precio:false},
       {v:'FX',   l:'Monedas',     c:'#e8b04b', y:'$ / USD', y2:'Canje y brecha (%)', fwd:false, precio:false},
+      SERIES_SECTOR_RP,
     ],
   },
 };
@@ -26322,6 +26353,7 @@ async function seriesCargar(sec,mantenerFiltro){
              : st.sector==='DINERO' ? await seriesTraerDinero(desde,hasta)
              : st.sector==='BEINF'  ? await seriesTraerBEInfla(desde,hasta)
              : st.sector==='TAMARREAL' ? await seriesTraerTamarReal(desde,hasta)
+             : st.sector==='RP'     ? await seriesTraerRiesgo(desde,hasta)
              : await seriesTraerTipos(sec,desde,hasta);
       if(!vigente())return;
       st.cache=c;
@@ -27129,6 +27161,26 @@ async function seriesTraerDinero(desde,hasta){
   };
 }
 
+// ── Riesgo país ─────────────────────────────────────────────────────────────
+// El EMBI de la solapa Riesgo país (rpTraer), en las ruedas del rango. Si la
+// fuente no responde, el pie lo dice en vez de quedar en blanco.
+const SERIES_RP='Riesgo país';
+async function seriesTraerRiesgo(desde,hasta){
+  const mapa=await rpTraer();
+  const serie=new Map();
+  for(const f of[...mapa.keys()].sort())
+    if(f>=desde&&f<=hasta&&rpHabil(f))serie.set(f,mapa.get(f));
+  const u=rpUltimos();
+  return{
+    fechas:[...serie.keys()],
+    porBono:serie.size?new Map([[SERIES_RP,serie]]):new Map(),
+    orden:[SERIES_RP],
+    colores:new Map([[SERIES_RP,SERIES_SECTOR_RP.c]]),
+    nota:'EMBI Argentina de JP Morgan, vía argentinadatos'+(u?` · último dato del ${futFecha(u.f,1)}`:''),
+    ...(mapa.size?{}:{aviso:'argentinadatos no respondió'}),
+  };
+}
+
 function seriesToggle(sec,ticker){
   const st=seriesEstado[sec];
   const todos=[...st.cache.porBono.keys()];
@@ -27249,7 +27301,7 @@ function seriesDibujar(sec,error){
       ?tiposEn.map(t=>({l:SERIES_TIPOS[t].l+(tiposEn.length>1&&!esPrecio?' · '+SERIES_TIPOS[t].u:''),
           items:tickers.filter(k=>tipoDe(k)===t).map(item)}))
       :[{l:unidades?'':opt.l,items:tickers.map(item)}];
-    mselPintar(idBonos,{titulo:unidades?'Series':'Bonos',resumen:`${vis.length}/${tickers.length}`,
+    mselPintar(idBonos,{titulo:unidades||orden?'Series':'Bonos',resumen:`${vis.length}/${tickers.length}`,
       acciones:[{l:'Todos',fn:`seriesTodos('${sec}',true)`},{l:'Ninguno',fn:`seriesTodos('${sec}',false)`}],
       grupos,vacio:'Sin bonos con datos en el rango'});
   }
@@ -27318,6 +27370,10 @@ function seriesDibujar(sec,error){
   const fmtEjeDinero=esPrecio?(v=>fmtPrecio(v,simbPrecio)):fmtPesos;
   const fmtTipDinero=esPrecio?(v=>fmtPrecio(v,simbPrecio)):(v=>'$'+v.toFixed(2));
   const fmtPct=v=>v.toFixed(1)+'%';
+  // El riesgo país va en puntos básicos, sin decimales.
+  const fmtPb=v=>Math.round(v).toLocaleString('es-AR');
+  const fmtEjeNum=opt.pb?fmtPb:fmtPct;
+  const fmtTipNum=opt.pb?(v=>fmtPb(v)+' pb'):(v=>v.toFixed(2)+'%');
   // Config completa de un panel. Va factorizada porque las monedas dibujan dos,
   // y dos objetos de opciones que hay que mantener iguales a mano se
   // desincronizan el día que alguien toca uno solo.
@@ -27339,7 +27395,7 @@ function seriesDibujar(sec,error){
             if(i.dataset.yAxisID==='yv')return `${i.dataset.label} — ${v!=null?'$'+libroMontoFmt(v):'—'}`;
             const quien=p&&p.ticker?`${p.ticker} · ${i.dataset.label}`:i.dataset.label;
             const txt=esPesos?`${quien} — ${v!=null?fmtTipDinero(v):'—'}`
-                             :`${quien} — ${v!=null?v.toFixed(2):'—'}%`;
+                             :`${quien} — ${v!=null?fmtTipNum(v):'—'}`;
             // Abajo, el dato de la otra unidad, siempre de la misma rueda: el
             // precio cuando se mira la tasa, la tasa cuando se mira el precio.
             const f=fechas[i.dataIndex];
@@ -27364,7 +27420,7 @@ function seriesDibujar(sec,error){
             ticks:{display:ejeX,color:textColor,font:{size:10},maxRotation:0,autoSkip:true,maxTicksLimit:12}},
         y:{title:{display:true,text:tituloY,color:textColor,font:{size:10}},
            grid:{color:gridColor},
-           ticks:{color:textColor,font:{size:10},callback:esPesos?fmtEjeDinero:fmtPct}},
+           ticks:{color:textColor,font:{size:10},callback:esPesos?fmtEjeDinero:fmtEjeNum}},
         // Las barras viven en el cuarto de abajo: el máximo del eje se estira a
         // cuatro veces el monto más grande, así el volumen se lee sin taparle
         // el dibujo a la tasa, que es lo que se vino a mirar.
@@ -32156,8 +32212,9 @@ function rpsPrefGuardar(){try{localStorage.setItem(RPS_LS,JSON.stringify(RPS_PRE
 async function rpsCargar(){
   const mapa=await rpTraer();
   if(!mapa||!mapa.size){RPS_ERROR='la fuente no devolvió datos';return null;}
-  const f=[...mapa.keys()].filter(x=>{const d=new Date(x+'T12:00:00').getDay();return d!==0&&d!==6;}).sort();
+  const f=[...mapa.keys()].filter(rpHabil).sort();
   RPS_DATA={f,v:f.map(x=>mapa.get(x))};RPS_ERROR=null;
+  rpBarraPintar();
   return RPS_DATA;
 }
 // Primer índice con fecha ≥ f (o la longitud, si no hay).
@@ -32932,6 +32989,54 @@ function rpEn(mapa,fecha){
   for(const f of mapa.keys())if(f<=fecha&&(!mejor||f>mejor))mejor=f;
   return mejor?{fecha:mejor,valor:mapa.get(mejor)}:null;
 }
+// La fuente trae fines de semana en algunos años: cuentan sólo los días hábiles,
+// que son las ruedas.
+function rpHabil(f){const d=new Date(f+'T12:00:00').getDay();return d!==0&&d!==6;}
+
+// ── El último dato: la barra de arriba, la solapa FX y la serie ─────────────
+// El último cierre hábil y el anterior, de la misma serie que la solapa Riesgo
+// país y la ficha del comentario. Se recalcula sólo cuando llega una serie
+// nueva: la solapa FX se repinta cada diez segundos con el vivo del Trader.
+// {f, v, fAnt, vAnt, d}: fechas, valores en pb y la variación en pb.
+var _rpUlt=null;
+function rpUltimos(){
+  try{
+    const m=_rpSerie&&_rpSerie.mapa;
+    if(!m||!m.size)return null;
+    if(_rpUlt&&_rpUlt.mapa===m)return _rpUlt.out;
+    const F=[...m.keys()].filter(rpHabil).sort(),n=F.length;
+    const out=n?{f:F[n-1],v:m.get(F[n-1]),fAnt:n>1?F[n-2]:null,vAnt:n>1?m.get(F[n-2]):null}:null;
+    if(out)out.d=out.vAnt!=null?out.v-out.vAnt:null;
+    _rpUlt={mapa:m,out};
+    return out;
+  }catch(e){return null;}
+}
+// Lo que dice el globo, en la barra y en la caja de FX.
+function rpGlobo(u){
+  if(!u)return'Riesgo país: argentinadatos todavía no respondió';
+  return`Riesgo país: el EMBI Argentina de JP Morgan, el spread de los bonos soberanos en dólares sobre los Treasuries.\n`
+    +`Cierre del ${futFecha(u.f,1)}: ${futN(u.v,0)} pb`+(u.d!=null?`, ${futSg(u.d)} contra el ${futFecha(u.fAnt)} (${futN(u.vAnt,0)} pb)`:'')+'.\n'
+    +'Es el último dato que publica argentinadatos, que puede venir con una o dos ruedas de atraso: la fecha lo dice.';
+}
+function rpBarraPintar(){
+  const $=id=>document.getElementById(id);
+  const val=$('usd-rp'),va=$('usd-rp-var'),fe=$('usd-rp-fecha'),gr=$('usd-rp-grupo');
+  if(!val||!va||!fe||!gr)return;
+  const u=rpUltimos();
+  val.textContent=u?futN(u.v,0)+' pb':'—';
+  va.textContent=u&&u.d!=null?futSg(u.d):'';
+  va.style.color=u&&u.d!=null?futCol(-u.d):'';
+  fe.textContent=u?futFecha(u.f):'';
+  gr.title=rpGlobo(u)+'\nTocá para ir a la solapa Riesgo país.';
+}
+// rpTraer guarda la serie tres horas: el ciclo de precios llama cada cinco
+// minutos, pero a la fuente se le pide como mucho una vez cada tres horas.
+async function rpBarraRefrescar(){
+  try{await rpTraer();}catch(e){}
+  rpBarraPintar();
+}
+function rpBarraIr(){switchSection('usd');switchUsdTab('usd-riesgo');}
+rpBarraRefrescar();
 
 // Cada curva en dólares contra el Treasury de su misma duration. La variación del
 // nivel se parte en dos: lo que se movió el Treasury y lo que se movió el spread.
