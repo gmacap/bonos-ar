@@ -8679,6 +8679,47 @@ const omitir = (label, motivo) =>
   check(fxs.t0, 'FX: sin el contado de BYMA, T+0 queda vacío y dice por qué', JSON.stringify(fxs));
   check(fxs.usd, 'FX: también en Calculadoras de dólares', JSON.stringify(fxs));
 
+  // Una emisión posterior al vencimiento es un error de carga: la marca lo dice
+  // y los formularios de alta no la dejan pasar. Y en el tema claro, el dato de
+  // las calculadoras va en negro, como el Px equiv.
+  console.log('\nCalculadoras: fechas de alta y tema claro');
+  const calF = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {}, hoy = hoyAR(), dia = n => fmtDate(new Date(parseDate(hoy).getTime() + n * 864e5));
+    out.mal = /emisión mal cargada/.test(altasMarca('2027-11-30', '2027-03-12')) && /fecha-mal/.test(altasMarca('2027-11-30', '2027-03-12'));
+    out.liquidar = /por liquidar/.test(altasMarca(dia(5), dia(400))) && altasMarca(dia(-3), dia(400)) === '' && altasMarca('', dia(400)) === '';
+    const al = window.alert; let avisos = 0; window.alert = () => { avisos++; };
+    try { out.valida = fechasAltaMal('2027-11-30', '2027-03-12') === true && fechasAltaMal('2026-11-30', '2027-03-12') === false && avisos === 1; }
+    finally { window.alert = al; }
+    out.formularios = [saveModal, cerSaveModal, tamarSaveModal, dlkSaveModal, bopSaveModal].every(f => String(f).includes('fechasAltaMal('));
+    // Tema claro
+    const previo = localStorage.getItem('bonosAR_theme') || 'dark';
+    const negro = el => !!el && getComputedStyle(el).color === 'rgb(7, 16, 7)';
+    try {
+      setTheme('light');
+      switchSection('pesos'); switchTab('lecap'); await espera(400);
+      const tr = document.querySelector('#table-body tr');
+      out.tf = !!tr && negro(tr.querySelector('.c-ticker')) && negro(tr.querySelector('.c-date')) && negro(tr.querySelector('.c-muted'))
+        && (!tr.querySelector('.c-green') || negro(tr.querySelector('.c-green')));
+      const v = tr && tr.querySelector('.c-chg-pos,.c-chg-neg');
+      out.variacion = !v || !negro(v);
+      switchTab('dlk'); await espera(300);
+      const trd = document.querySelector('#dlk-table-body tr');
+      out.dlk = !trd || negro(trd.querySelector('.c-dato'));
+      switchSection('usd'); switchUsdTab('usd-globales'); await espera(600);
+      const tru = document.querySelector('#glo-summary-table tbody tr');
+      out.usd = !tru || (negro(tru.querySelector('td.usd-tk')) && [...tru.querySelectorAll('td.usd-dato')].every(negro));
+      setTheme('dark'); await espera(100);
+      out.oscuro = !tru || !negro(tru.querySelector('td.usd-tk'));
+    } catch (e) { out.err = e.message; }
+    finally { setTheme(previo === 'mid' || previo === 'light' ? previo : 'dark'); switchSection('pesos'); switchTab('breakeven'); }
+    return out;
+  });
+  check(calF.mal && calF.liquidar, 'una emisión posterior al vencimiento se marca "emisión mal cargada", no "por liquidar"', JSON.stringify(calF));
+  check(calF.valida && calF.formularios, 'los cinco formularios de alta piden la emisión antes del vencimiento', JSON.stringify(calF));
+  check(calF.tf && calF.variacion && calF.dlk && calF.usd && calF.oscuro && !calF.err,
+        'tema claro: el dato de las calculadoras en negro, la variación con su color, y el tema oscuro sin cambios', JSON.stringify(calF));
+
   // T+0 del contado de BYMA, con su hora, y la variación de cada dólar y plazo
   // contra el cierre de la rueda anterior en ese plazo.
   const fxv = await page.evaluate(async () => {
