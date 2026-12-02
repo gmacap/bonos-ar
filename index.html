@@ -406,6 +406,8 @@ table.calc-ajusta>*>tr>*{overflow:hidden;text-overflow:ellipsis;}
 .pxc-tabla td.pxc-px-man{cursor:text;}
 .pxc-px-in{width:110px;background:var(--surface2);color:var(--text);border:1px solid var(--accent);border-radius:3px;padding:1px 6px;font:inherit;text-align:right;}
 .pxc-manual{color:var(--warn);}
+.pxc-tabla td.pxc-sens{color:var(--text2);white-space:nowrap;}
+.pxc-sens-pct{display:inline-block;min-width:58px;margin-left:8px;color:var(--text3);font-size:var(--fs10);}
 /* El precio que se escribe en los forwards de las calculadoras. */
 .calc-fwd-px{width:90px;background:var(--surface2);color:var(--text);border:1px solid var(--accent);border-radius:3px;padding:2px 4px;font-family:var(--mono);font-size:var(--fs11);text-align:right;}
 /* El orden de las columnas: el encabezado que se arrastra y dónde va a caer. */
@@ -15377,7 +15379,8 @@ async function usdFetch(fresco){
     try{FX.libro=fxDe(data);FX.ts=Date.now();FX.fuente=PRECIOS_FUENTE.fuente;}catch(e){}
     _usdMep={bid:mepBid,ask:mepAsk};
     brechaPintar();
-    const now=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
+    // En 24 horas, como el resto de la barra: "11:49 a. m." ocupaba 40 px que no hay.
+    const now=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false});
     document.getElementById('usd-ts').textContent=now;
   }catch(e){
     document.getElementById('usd-ts').textContent='error';
@@ -17829,6 +17832,86 @@ function pxcFilas(){
 }
 // Por cada 1 de valor nominal: los precios vienen por cada 100.
 function pxcPx(p){return p>0?(p/100).toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:5}):'';}
+
+// ── Cuánto se mueve el precio con 1% de tasa ──
+// La tasa es la que muestra primero la calculadora de cada familia: TNA en tasa
+// fija (y la del pago de la rama que gana en los duales TAMAR/tasa fija), TNA semestral en
+// el TY30P, TIR real en CER y en los duales CER/TAMAR, TIR en dólares en dollar
+// linked y en los duales TAMAR/DLK, y margen en TAMAR. Se reprecia entero, no
+// con la duration: es el precio que deja esa tasa un punto arriba, buscado con
+// la misma función con que la calculadora pasa de precio a tasa. Con un punto
+// entero la convexidad ya se nota: con la duration, el precio bajaría de más.
+// {n: la tasa, con su artículo, f: precio por 100 -> tasa en %}
+function pxcTasaFn(x){
+  if(!x||!x.b||x.b.manual)return null;
+  const t=x.b.ticker,g=x.g||'',liq=G_LIQ||addHabiles(TODAY,1);
+  const de=L=>(L||[]).find(b=>b.ticker===t);
+  if(g.startsWith('CER')){const b=de(CER_BONDS);return b?{n:'la TIR real',f:P=>cerEnrich({...b,precio:P}).tir}:null;}
+  if(g.startsWith('Fija')){
+    const b=de(typeof TF_CUPON!=='undefined'?TF_CUPON:[]);
+    if(!b)return null;
+    const fl=tfcFlujos(b,liq,false);
+    return fl.length?{n:'la TNA semestral',f:P=>{const r=tfcTir(fl,P,liq);return r?tfcTnaSem(r.tir,b.freq):NaN;}}:null;
+  }
+  if(g.startsWith('Dollar')){const b=de(DLK_BONDS);return b?{n:'la TIR en dólares',f:P=>dlkEnrich({...b,precio:P}).tir}:null;}
+  if(g==='Tasa fija'){
+    const b=de(LECAPS);
+    if(b){const r=enrich(b);return{n:'la TNA',f:P=>calcTNA(P,r.vf,r.dias)};}
+    // Un dual TAMAR/tasa fija: la TNA del pago de la rama que gana, como la de
+    // una LECAP. La de la rama fija sola no sirve cuando gana la TAMAR: el
+    // 02/12/2026 el TTD26 cotizaba arriba de lo que paga la fija y daba −307%.
+    const d=de(TAMAR_BONDS);
+    if(!d)return null;
+    const c=dualCalcular(d),pago=Math.max(c.ramaA>0?c.ramaA:0,c.ramaB>0?c.ramaB:0);
+    return pago>0&&c.dias>0?{n:'la TNA de la rama que gana',f:P=>calcTNA(P,pago,c.dias)}:null;
+  }
+  if(g==='TAMAR'){const b=de(TAMAR_BONDS);return b?{n:'el margen',f:P=>tamarVista(tamarEnrich({...b,precio:P})).margenTNA}:null;}
+  return null;
+}
+// El precio con el que la tasa llega a obj. La tasa baja cuando el precio sube,
+// y la curva es suave: la secante llega en cuatro o cinco pasos.
+function pxcPrecioConTasa(f,P0,obj){
+  let a=P0,fa=f(a)-obj,b=P0*0.98,fb=f(b)-obj;
+  for(let i=0;i<30&&isFinite(fa)&&isFinite(fb);i++){
+    if(Math.abs(fb)<1e-9)return b;
+    if(fb===fa)break;
+    let c=b-fb*(b-a)/(fb-fa);
+    if(!(c>0))c=b/2;
+    a=b;fa=fb;b=c;fb=f(b)-obj;
+  }
+  return isFinite(fb)&&Math.abs(fb)<1e-6?b:null;
+}
+// {n, r0, P0, P1, d (por cada 1 de VN), pct}. Se guarda por precio y tasa: la
+// tabla se repinta con cada precio y la de TAMAR proyecta el sendero entero.
+var PXC_SENS=new Map();
+function pxcSensib(x){
+  const P0=pxcPrecioFila(x);
+  if(!(P0>0))return null;
+  let T=null,r0=NaN;
+  try{T=pxcTasaFn(x);if(T)r0=T.f(P0);}catch(e){return null;}
+  if(!T||r0==null||!isFinite(r0))return null;
+  const k=[x.b.ticker,x.g,P0,r0,fmtDate(G_LIQ||addHabiles(TODAY,1))].join('|');
+  if(PXC_SENS.has(k))return PXC_SENS.get(k);
+  let P1=null;
+  try{P1=pxcPrecioConTasa(T.f,P0,r0+1);}catch(e){}
+  const out=P1>0?{n:T.n,r0,P0,P1,d:(P1-P0)/100,pct:(P1/P0-1)*100}:null;
+  if(PXC_SENS.size>400)PXC_SENS.clear();
+  PXC_SENS.set(k,out);
+  return out;
+}
+function pxcSensTd(x){
+  const e=betrEsc,S=pxcSensib(x);
+  if(!S){
+    const por=x.b.manual?'Agregado a mano: la app no tiene sus flujos para repreciarlo':'Sin precio o sin tasa para medirlo';
+    return`<td class="pxc-sens" title="${e(por)}"><span style="color:var(--text3)">—</span></td>`;
+  }
+  const sg=v=>v<0?'−':'+',num=(v,d)=>Math.abs(v).toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
+  const dd=Math.abs(S.d)>=1?2:4;
+  const d=sg(S.d)+num(S.d,dd),pct=sg(S.pct)+num(S.pct,2)+'%';
+  const tit=`Si ${S.n} sube 1 punto, de ${num(S.r0,2)}% a ${num(S.r0+1,2)}%, el precio pasa de ${pxcPx(S.P0)} a ${pxcPx(S.P1)}: `
+    +`${d} por cada 1 de VN (${pct}). Repreciado entero, no con la duration.`;
+  return`<td class="pxc-sens" title="${e(tit)}">${d}<span class="pxc-sens-pct">${pct}</span></td>`;
+}
 function pxcRender(){
   const pg=document.getElementById('page-pxcierre');
   if(!pg||pxcRender._arrastrando||(document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('pxc-px-in')))return;
@@ -17873,9 +17956,10 @@ function pxcRender(){
       +`<td><span class="pxc-asa" aria-hidden="true">⋮⋮</span><span class="pxc-tk">${e(t)}</span>`
       +`<span class="pxc-mov"><button type="button" data-d="-1" aria-label="Subir ${e(t)}" title="Subir">▲</button><button type="button" data-d="1" aria-label="Bajar ${e(t)}" title="Bajar">▼</button>`
       +`<button type="button" class="pxc-quitar" aria-label="Quitar ${e(t)}" title="Quitar de la lista">✕</button></span></td>`
-      +`<td class="${cls}${b.manual?' pxc-px-man':' pxc-px-ed'}"${tit?` title="${e(tit)}"`:''}>${pxcPx(pxcPrecioFila(x))||'<span style="color:var(--text3)">—</span>'}${b.manual||b.manualOverride||x.propio?'':fuenteMarca(b.fuentePx)}</td></tr>`;
+      +`<td class="${cls}${b.manual?' pxc-px-man':' pxc-px-ed'}"${tit?` title="${e(tit)}"`:''}>${pxcPx(pxcPrecioFila(x))||'<span style="color:var(--text3)">—</span>'}${b.manual||b.manualOverride||x.propio?'':fuenteMarca(b.fuentePx)}</td>`
+      +`${pxcSensTd(x)}</tr>`;
   });
-  cuerpo.innerHTML=`<table class="pxc-tabla"><thead><tr><th style="text-align:left">Tipo</th><th style="text-align:left">Ticker</th><th title="Por cada 1 de valor nominal">Precio</th></tr></thead><tbody>${html}</tbody></table>`;
+  cuerpo.innerHTML=`<table class="pxc-tabla"><thead><tr><th style="text-align:left">Tipo</th><th style="text-align:left">Ticker</th><th title="Por cada 1 de valor nominal">Precio</th><th title="Cuánto cambia el precio si la tasa sube 1 punto (100 pb), por cada 1 de valor nominal y, al lado, en %. La tasa es la de la calculadora de cada familia: TNA en tasa fija, TNA semestral en el TY30P, TIR real en CER, TIR en dólares en dollar linked y margen en TAMAR. Se reprecia entero, con la convexidad, no con la duration. No se copia con los precios.">Var. +1% tasa</th></tr></thead><tbody>${html}</tbody></table>`;
   const qn=pxcEstado().quitados.filter(t=>pxcGrupos().some(g=>g[1].some(b=>b.ticker===t))).length,rq=document.getElementById('pxc-restaurar');
   if(rq){rq.hidden=!qn;rq.textContent=`↺ Quitados (${qn})`;}
   const np=Object.keys(cierresDe(hoyAR())).length,cm=document.getElementById('pxc-cierres-mercado');
@@ -33023,7 +33107,8 @@ function rpBarraPintar(){
   const val=$('usd-rp'),va=$('usd-rp-var'),fe=$('usd-rp-fecha'),gr=$('usd-rp-grupo');
   if(!val||!va||!fe||!gr)return;
   const u=rpUltimos();
-  val.textContent=u?futN(u.v,0)+' pb':'—';
+  // Sin "pb": el riesgo país se cotiza en puntos y la barra no tiene lugar.
+  val.textContent=u?futN(u.v,0):'—';
   va.textContent=u&&u.d!=null?futSg(u.d):'';
   va.style.color=u&&u.d!=null?futCol(-u.d):'';
   fe.textContent=u?futFecha(u.f):'';

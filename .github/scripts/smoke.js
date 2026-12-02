@@ -5269,8 +5269,8 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(/^(CER y duales CER\/TAMAR)?\|?(Fija \(TY30P\))?\|?(Dollar linked y duales TAMAR\/DLK)?\|?(Tasa fija)?\|?(TAMAR)?$/.test(pxc.grupos) && pxc.grupos.length > 0
-        && pxc.duales && pxc.sinRepetir && pxc.cab === 'Tipo|Ticker|Precio' && pxc.filas && pxc.nav && pxc.tipos,
-        'Px Cierre: todos los bonos en pesos con el orden de la mesa, los duales con su otra pata, y Tipo, Ticker y Precio', JSON.stringify(pxc));
+        && pxc.duales && pxc.sinRepetir && pxc.cab === 'Tipo|Ticker|Precio|Var. +1% tasa' && pxc.filas && pxc.nav && pxc.tipos,
+        'Px Cierre: todos los bonos en pesos con el orden de la mesa, los duales con su otra pata, y Tipo, Ticker, Precio y la variación con 1% de tasa', JSON.stringify(pxc));
   check(pxc.copia, 'Px Cierre: copiar precios copia sólo los precios, uno por fila, en el orden de la tabla', JSON.stringify(pxc));
   check(pxc.flecha && pxc.grupo && pxc.vuelve, 'Px Cierre: el orden se cambia con las flechas o moviendo un grupo entero, se guarda y vuelve al original', JSON.stringify(pxc));
   check(pxc.vn === '1,29059|1,3096|496,45|1.557,40|', 'Px Cierre: los precios van por cada 1 de valor nominal', pxc.vn);
@@ -5281,6 +5281,57 @@ const omitir = (label, motivo) =>
   else check(pxc.vencido.precio, 'Px Cierre: un bono vencido agregado a mano toma el último precio que tenía la app', JSON.stringify(pxc.vencido));
   const pq = pxc.quitar || {};
   check(pq.fuera && pq.boton && pq.vuelve && pq.restaura, 'Px Cierre: cualquier bono se quita de la lista y vuelve con Agregar o con Quitados', JSON.stringify(pq));
+
+  // La variación del precio con 1% de tasa, en la tasa de cada calculadora,
+  // repreciada entera.
+  const pxs = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {};
+    switchSection('pesos'); switchTab('pxcierre'); await espera(400);
+    const F = pxcFilas(), cerca = (a, b, tol) => a != null && b != null && Math.abs(a - b) < tol;
+    // Una LECAP: con la TNA simple hay fórmula cerrada para el precio.
+    const xl = F.find(x => x.g === 'Tasa fija' && LECAPS.some(b => b.ticker === x.b.ticker) && pxcPrecioFila(x) > 0);
+    if (xl) {
+      const S = pxcSensib(xl), r = enrich(LECAPS.find(b => b.ticker === xl.b.ticker)), P0 = pxcPrecioFila(xl);
+      const P1 = tnaToPrice(calcTNA(P0, r.vf, r.dias) + 1, r.vf, r.dias);
+      out.lecap = { t: xl.b.ticker, ok: !!S && cerca(S.P1, P1, 1e-6) && cerca(S.d, (P1 - P0) / 100, 1e-9) && S.d < 0 && S.n === 'la TNA' };
+      // Con la duration bajaría de más: la convexidad.
+      // (con la duration en TNA, un punto mueve el precio D %, D en años)
+      out.lecap.convexo = !!S && Math.abs(S.pct) < r.dias / 365 / (1 + calcTNA(P0, r.vf, r.dias) / 100 * r.dias / 365);
+    }
+    // Un CER y un TAMAR: la tasa de la calculadora queda un punto arriba.
+    const otro = (g, fn) => {
+      const x = F.find(y => y.g === g && pxcPrecioFila(y) > 0 && pxcSensib(y));
+      if (!x) return null;
+      const S = pxcSensib(x);
+      return { t: x.b.ticker, ok: cerca(fn(x.b.ticker, S.P1), S.r0 + 1, 1e-5) && S.d < 0 };
+    };
+    out.cer = otro('CER y duales CER/TAMAR', (t, P) => cerEnrich({ ...CER_BONDS.find(b => b.ticker === t), precio: P }).tir);
+    out.tamar = otro('TAMAR', (t, P) => tamarVista(tamarEnrich({ ...TAMAR_BONDS.find(b => b.ticker === t), precio: P })).margenTNA);
+    out.dlk = otro('Dollar linked y duales TAMAR/DLK', (t, P) => dlkEnrich({ ...DLK_BONDS.find(b => b.ticker === t), precio: P }).tir);
+    // La celda: el número por cada 1 de VN y el %; la columna no se copia.
+    const filas = [...document.querySelectorAll('#page-pxcierre tbody tr[data-t]')];
+    const celdas = filas.map(r => r.children[3]);
+    out.celdas = celdas.length === F.length && celdas.every(td => td && td.classList.contains('pxc-sens'));
+    const conDato = celdas.filter(td => td.querySelector('.pxc-sens-pct'));
+    out.formato = conDato.length > 0 && conDato.every(td => /^−[\d.,]+−[\d,]+%$/.test(td.textContent.trim()) && /sube 1 punto/.test(td.title));
+    out.cuantos = conDato.length + '/' + celdas.length;
+    out.copia = !/%/.test(pxcTexto());
+    // Rápido: la tabla se repinta con cada precio.
+    PXC_SENS.clear();
+    const t0 = performance.now(); pxcRender(); out.ms = Math.round(performance.now() - t0);
+    const t1 = performance.now(); pxcRender(); out.ms2 = Math.round(performance.now() - t1);
+    switchTab('breakeven');
+    return out;
+  });
+  if (!pxs.lecap) omitir('Px Cierre: variación con 1% de tasa en una LECAP', 'ninguna LECAP con precio');
+  else check(pxs.lecap.ok && pxs.lecap.convexo, 'Px Cierre: en una LECAP, el precio con la TNA un punto arriba, menos de lo que diría la duration', JSON.stringify(pxs.lecap));
+  for (const k of ['cer', 'tamar', 'dlk']) {
+    if (!pxs[k]) omitir(`Px Cierre: variación con 1% de tasa en ${k}`, 'ningún bono con precio');
+    else check(pxs[k].ok, `Px Cierre: en ${k}, la tasa de su calculadora queda un punto arriba`, JSON.stringify(pxs[k]));
+  }
+  check(pxs.celdas && pxs.formato && pxs.copia, 'Px Cierre: la columna trae la variación por cada 1 de VN y en %, y no se copia con los precios', JSON.stringify({ celdas: pxs.celdas, formato: pxs.formato, cuantos: pxs.cuantos }));
+  check(pxs.ms < 1500 && pxs.ms2 < 300, 'Px Cierre: la tabla se pinta rápido, y más la segunda vez', JSON.stringify({ ms: pxs.ms, ms2: pxs.ms2 }));
 
   // Respaldo de precios: si data912 no responde, BYMA; si BYMA tampoco, lo
   // último archivado. Siempre a la vista: la franja, el estado y la marca.
@@ -6051,7 +6102,7 @@ const omitir = (label, motivo) =>
     const txt = id => (document.getElementById(id) || {}).textContent || '';
     const F = [..._rpSerie.mapa.keys()].filter(rpHabil).sort();
     out.ultimo = F[F.length - 1] === u.f && F[F.length - 2] === u.fAnt && u.d === u.v - u.vAnt;
-    out.barra = txt('usd-rp') === futN(u.v, 0) + ' pb' && txt('usd-rp-fecha') === futFecha(u.f) && (u.d == null || txt('usd-rp-var') === futSg(u.d));
+    out.barra = txt('usd-rp') === futN(u.v, 0) && txt('usd-rp-fecha') === futFecha(u.f) && (u.d == null || txt('usd-rp-var') === futSg(u.d));
     const gr = document.getElementById('usd-rp-grupo');
     out.globo = /EMBI/.test(gr.title) && gr.title.includes(futFecha(u.f, 1));
     const caja = id => document.querySelector(`#${id} .fx-caja[data-fx="riesgo"]`);
