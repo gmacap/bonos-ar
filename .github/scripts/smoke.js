@@ -5269,7 +5269,7 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(/^(CER y duales CER\/TAMAR)?\|?(Fija \(TY30P\))?\|?(Dollar linked y duales TAMAR\/DLK)?\|?(Tasa fija)?\|?(TAMAR)?$/.test(pxc.grupos) && pxc.grupos.length > 0
-        && pxc.duales && pxc.sinRepetir && pxc.cab === 'Tipo|Ticker|Precio|Var. +1% tasa' && pxc.filas && pxc.nav && pxc.tipos,
+        && pxc.duales && pxc.sinRepetir && pxc.cab === 'Tipo|Ticker|Precio|Var. +1% tasa (1 M VN)' && pxc.filas && pxc.nav && pxc.tipos,
         'Px Cierre: todos los bonos en pesos con el orden de la mesa, los duales con su otra pata, y Tipo, Ticker, Precio y la variación con 1% de tasa', JSON.stringify(pxc));
   check(pxc.copia, 'Px Cierre: copiar precios copia sólo los precios, uno por fila, en el orden de la tabla', JSON.stringify(pxc));
   check(pxc.flecha && pxc.grupo && pxc.vuelve, 'Px Cierre: el orden se cambia con las flechas o moviendo un grupo entero, se guarda y vuelve al original', JSON.stringify(pxc));
@@ -5309,14 +5309,22 @@ const omitir = (label, motivo) =>
     out.cer = otro('CER y duales CER/TAMAR', (t, P) => cerEnrich({ ...CER_BONDS.find(b => b.ticker === t), precio: P }).tir);
     out.tamar = otro('TAMAR', (t, P) => tamarVista(tamarEnrich({ ...TAMAR_BONDS.find(b => b.ticker === t), precio: P })).margenTNA);
     out.dlk = otro('Dollar linked y duales TAMAR/DLK', (t, P) => dlkEnrich({ ...DLK_BONDS.find(b => b.ticker === t), precio: P }).tir);
-    // La celda: el número por cada 1 de VN y el %; la columna no se copia.
+    // La celda: lo que baja el precio, en positivo, por cada millón de VN y sin
+    // decimales, y al lado el %. Se copia con su botón, sin el %.
     const filas = [...document.querySelectorAll('#page-pxcierre tbody tr[data-t]')];
     const celdas = filas.map(r => r.children[3]);
     out.celdas = celdas.length === F.length && celdas.every(td => td && td.classList.contains('pxc-sens'));
     const conDato = celdas.filter(td => td.querySelector('.pxc-sens-pct'));
-    out.formato = conDato.length > 0 && conDato.every(td => /^−[\d.,]+−[\d,]+%$/.test(td.textContent.trim()) && /sube 1 punto/.test(td.title));
+    out.formato = conDato.length > 0 && conDato.every(td => /^\d{1,3}(\.\d{3})*$/.test(td.firstChild.textContent.trim())
+      && /^\d+,\d{2}%$/.test(td.querySelector('.pxc-sens-pct').textContent) && /sube 1 punto/.test(td.title) && /1\.000\.000/.test(td.title));
     out.cuantos = conDato.length + '/' + celdas.length;
-    out.copia = !/%/.test(pxcTexto());
+    if (xl) {
+      const S = pxcSensib(xl);
+      out.millon = pxcSensValor(S) > 0 && Math.abs(pxcSensValor(S) + S.d * 1e6) < 1e-9 && pxcSensFmt(1234.6) === '1.235' && pxcSensFmt(-5) === '−5' && pxcSensFmt(null) === '';
+    }
+    const col = pxcSensCol();
+    out.copia = !/%/.test(pxcTexto()) && col.length === F.length && col.every((v, i) => v === (celdas[i].querySelector('.pxc-sens-pct') ? celdas[i].firstChild.textContent.trim() : ''))
+      && /<td>/.test(pxcColHtml(col)) && !!document.querySelector('#page-pxcierre button[onclick="pxcCopiarSens()"]');
     // Rápido: la tabla se repinta con cada precio.
     PXC_SENS.clear();
     const t0 = performance.now(); pxcRender(); out.ms = Math.round(performance.now() - t0);
@@ -5330,7 +5338,8 @@ const omitir = (label, motivo) =>
     if (!pxs[k]) omitir(`Px Cierre: variación con 1% de tasa en ${k}`, 'ningún bono con precio');
     else check(pxs[k].ok, `Px Cierre: en ${k}, la tasa de su calculadora queda un punto arriba`, JSON.stringify(pxs[k]));
   }
-  check(pxs.celdas && pxs.formato && pxs.copia, 'Px Cierre: la columna trae la variación por cada 1 de VN y en %, y no se copia con los precios', JSON.stringify({ celdas: pxs.celdas, formato: pxs.formato, cuantos: pxs.cuantos }));
+  check(pxs.celdas && pxs.formato && (pxs.millon !== false), 'Px Cierre: la columna trae lo que baja el precio, en positivo y por cada millón de VN, y al lado el %', JSON.stringify({ celdas: pxs.celdas, formato: pxs.formato, millon: pxs.millon, cuantos: pxs.cuantos }));
+  check(pxs.copia, 'Px Cierre: la columna se copia con su propio botón, en el orden de la tabla y vacía donde no hay valor; los precios se copian solos', JSON.stringify({ copia: pxs.copia }));
   check(pxs.ms < 1500 && pxs.ms2 < 300, 'Px Cierre: la tabla se pinta rápido, y más la segunda vez', JSON.stringify({ ms: pxs.ms, ms2: pxs.ms2 }));
 
   // Respaldo de precios: si data912 no responde, BYMA; si BYMA tampoco, lo
