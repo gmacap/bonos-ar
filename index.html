@@ -2481,7 +2481,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;">
       <div>
         <div style="font-family:var(--serif);font-size:20px;font-weight:300;font-style:italic;color:var(--accent)">Feriados AR</div>
-        <div style="font-size:var(--fs11);color:var(--text3);margin-top:3px">Usados en todos los cálculos de días hábiles</div>
+        <div style="font-size:var(--fs11);color:var(--text3);margin-top:3px">Usados en todos los cálculos de días hábiles. Los que se cargan en ONs aparecen solos; los que se agregan acá valen sólo en esta página.</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <select id="fer-filtro-año" class="sbar-input" style="width:90px" onchange="ferRender()">
@@ -4943,9 +4943,30 @@ let FERIADOS_FECHA=new Set();
 function feriadosRebuildSet(){
   FERIADOS_FECHA=new Set([
     ...FERIADOS_BASE.map(f=>f.fecha),
+    ...FERIADOS_ONS,
     ..._FERIADOS_EXTRA.map(f=>f.fecha)
   ]);
 }
+// Los que se cargan en ONs valen también acá: es la misma lista que usan los
+// reportes de operaciones, y así un feriado nuevo se carga una sola vez. Se guardan
+// para el próximo arranque. Los de antes de 2026 salen de FERIADOS_BASE.
+const ONS_BASE={url:'https://wctnzrceulkskucejwjo.supabase.co',
+  key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjdG56cmNldWxrc2t1Y2Vqd2pvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc4NTUwODMsImV4cCI6MjA5MzQzMTA4M30.nCGbSTkSD3EKVmU-JUFqPZIiFcaQ-IQI_FsJkm0tb6o'};   // la clave pública de su página
+const FERIADOS_ONS_LS='bonosAR_feriados_ons_v1';
+var FERIADOS_ONS=(()=>{try{return JSON.parse(localStorage.getItem(FERIADOS_ONS_LS))||[];}catch(e){return[];}})();
+async function feriadosTraerOns(){
+  try{
+    const r=await fetch(ONS_BASE.url+'/rest/v1/feriados?select=fecha&fecha=gte.2026-01-01&order=fecha',{headers:{apikey:ONS_BASE.key}});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const f=(await r.json()).map(x=>x.fecha);
+    if(!f.length||f.join()===FERIADOS_ONS.join())return;
+    FERIADOS_ONS=f;
+    try{localStorage.setItem(FERIADOS_ONS_LS,JSON.stringify(f));}catch(e){}
+    feriadosRebuildSet();
+    updateSettlement();
+  }catch(e){console.warn('[feriados] los de ONs:',e.message);}
+}
+window.addEventListener('load',feriadosTraerOns);
 feriadosRebuildSet();
 
 function esFeriado(d){
@@ -6439,6 +6460,7 @@ function onsCargar(){
   onsMarco.onload=()=>setTimeout(()=>{
     if(onsLista)return;
     onsMarco.remove();onsMarco=null;
+    if(ONS_PIDE){ONS_FALLO=Date.now();cartRepintarTodo();onsCurvaRepintar();}
     if(onsPedida){switchSection(currentSection);alert('No se pudo abrir ONs. Probá de nuevo en un rato.');}
   },500);
   document.body.appendChild(onsMarco);
@@ -6456,9 +6478,101 @@ function onsMostrar(ver){
 }
 window.addEventListener('message',e=>{
   if(!onsMarco||e.source!==onsMarco.contentWindow||!e.data)return;
-  if(e.data.ons==='lista'){onsLista=true;if(onsPedida)onsMostrar(true);}
+  if(e.data.ons==='lista'){onsLista=true;if(onsPedida)onsMostrar(true);onsCompartir();if(ONS_PIDE)onsMarco.contentWindow.postMessage({ons:'datos'},'*');}
   if(e.data.ons==='ir'&&(e.data.seccion==='pesos'||e.data.seccion==='usd'))switchSection(e.data.seccion);
+  if(e.data.ons==='datos')onsRecibir(e.data.bonos);
+  const q=ONS_PEDIDOS.get(e.data.id);
+  if(q){ONS_PEDIDOS.delete(e.data.id);e.data.error?q.mal(new Error(e.data.error)):q.bien(e.data.datos);}
 });
+
+// Las ONs en la Cartera, el Riesgo y las curvas. La lista, los precios, las tasas
+// y los flujos los calcula la página de ONs, que se carga de fondo cuando hacen
+// falta y los manda en cada actualización; acá no se repite ninguna de esas cuentas.
+//   ONS_BONOS   ticker → {emisor, dl (dollar linked), vto, precio, tir, flujos, …}
+//               el precio en dólar MEP, o en pesos si es dollar linked; la TIR en
+//               dólares; los flujos, [fecha, monto] cada 100 de nominal
+var ONS_BONOS=null,ONS_PIDE=false,ONS_FALLO=0,ONS_PEDIDOS=new Map(),ONS_HIST=new Map();
+var ONS_MD_MIN=0.25;   // más cortas, la distancia entre puntas son varios puntos de TIR
+function onsPedirDatos(){
+  if(ONS_BONOS||Date.now()-ONS_FALLO<60000)return;
+  ONS_PIDE=true;
+  if(onsLista)onsMarco.contentWindow.postMessage({ons:'datos'},'*');else onsCargar();
+}
+function onsRecibir(lista){
+  const primera=!ONS_BONOS;
+  ONS_BONOS=new Map((lista||[]).map(b=>[b.ticker,b]));
+  // Después, los precios nuevos entran con el refresco de los demás.
+  if(primera){cartRepintarTodo();MESA_SEC&&['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo();onsCurvaRepintar();}
+}
+// Lo que la página de ONs toma de acá: el A3500 y los bonos del Tesoro que no tiene
+// en su lista —las letras y los Bonares nuevos, que se cargan una sola vez—. Van los
+// de tasa fija sin amortizaciones y los dollar linked sin cupón.
+var ONS_PER={mensual:1,trimestral:3,semestral:6,anual:12};
+function onsCompartir(){
+  if(!onsLista)return;
+  const soberanos=[
+    ...DLK_BONDS.filter(b=>!(b.cupon>0)&&b.amortTipo==='bullet'&&b.emision&&!TAMAR_BONDS.some(t=>t.ticker===b.ticker))
+      .map(b=>({ticker:b.ticker,dl:true,emision:b.emision,vto:b.vcto})),
+    ...[[BON_BONDS,false],[GLO_BONDS,true]].flatMap(([xs,ny])=>xs.filter(b=>b.tipoCupon==='fijo'&&!b.amortiza&&ONS_PER[b.periodicidad])
+      .map(b=>({ticker:b.ticker,ny,emision:b.emision,vto:b.vencimiento,cupon:b.tasa,meses:ONS_PER[b.periodicidad],primero:b.inicioInteres||null})))];
+  const valor=dlkTCHoy();
+  onsMarco.contentWindow.postMessage({ons:'comun',a3500:valor?{valor,fuente:dlkTCFuente().etiqueta}:null,soberanos},'*');
+}
+// Un pedido a la página de ONs y su respuesta.
+function onsPreguntar(pedido){
+  return new Promise((bien,mal)=>{
+    if(!onsLista)return mal(new Error('la página de ONs no responde'));
+    const id=Date.now()+Math.random();
+    ONS_PEDIDOS.set(id,{bien,mal});
+    setTimeout(()=>{if(ONS_PEDIDOS.delete(id))mal(new Error('la página de ONs no contestó'));},45000);
+    onsMarco.contentWindow.postMessage({...pedido,id},'*');
+  });
+}
+// Los precios de cada rueda de unas ONs: Map ticker → [[fecha, precio]]. Salen de
+// lo operado en el libro de BYMA desde abril de 2026. Se piden una vez por hora.
+async function onsHistoria(tickers){
+  const falta=tickers.filter(t=>!(Date.now()-(ONS_HIST.get(t)||{ts:0}).ts<COB_TTL));
+  if(falta.length){
+    const prom=onsPreguntar({ons:'historia',tickers:falta});
+    falta.forEach(t=>ONS_HIST.set(t,{ts:Date.now(),prom:prom.then(r=>r[t]||[])}));
+    prom.catch(()=>falta.forEach(t=>ONS_HIST.delete(t)));
+  }
+  const xs=await Promise.all(tickers.map(t=>ONS_HIST.get(t).prom));
+  return new Map(tickers.map((t,i)=>[t,xs[i]]));
+}
+// Las filas de una rueda para las curvas, con la forma de bond_price_snapshots. Hoy,
+// los precios en vivo de las que tienen mercado; las ruedas pasadas, lo que operó
+// cada una ese día. Hasta que llega la lista no hay filas, y al llegar se repinta.
+var ONS_RUEDAS=new Map();
+async function onsRueda(fecha){
+  if(!ONS_BONOS){onsPedirDatos();return[];}
+  const fila=q=>({ticker:q.ticker,tir:q.tir,md:q.md,dias:null,sector:'ON',price:q.precio});
+  if(fecha===hoyAR())return[...ONS_BONOS.values()].filter(o=>!o.dl&&o.tir!=null&&o.md>=ONS_MD_MIN&&!o.fecha&&o.mercado).map(fila);
+  if(!ONS_RUEDAS.has(fecha))ONS_RUEDAS.set(fecha,onsPreguntar({ons:'rueda',fecha}));
+  try{
+    const r=await ONS_RUEDAS.get(fecha);
+    if(!r.length)ONS_RUEDAS.delete(fecha);   // la rueda puede estar sin cargar todavía
+    return r.filter(q=>q.md>=ONS_MD_MIN).map(fila);
+  }
+  catch(e){ONS_RUEDAS.delete(fecha);console.warn('[ons]',e.message);return[];}
+}
+function onsCurvaRepintar(){if(curvasUsdTipos.includes('ON')&&document.getElementById('curvas-usd-chart'))curvasUsdRender(true);}
+// La serie de una ON sobre un calendario de ruedas. Muchas no operan todos los
+// días: los que no, repiten el último precio. px es el precio y p el precio más
+// todo lo que pagó hasta ahí, así el corte de un cupón no parece una pérdida. Un
+// precio a 24 horas ya no incluye lo que se paga el día en que liquida.
+function onsSerie(o,hist,cal){
+  const out=new Map();
+  if(!hist.length)return out;
+  const pagos=o.flujos.filter(q=>q[0]>=hist[0][0]);
+  const cobrado=f=>{const l=fmtDate(addHabiles(parseDate(f),1));return pagos.reduce((s,q)=>q[0]<=l?s+q[1]:s,0);};
+  let i=0,v=null;
+  for(const f of cal){
+    while(i<hist.length&&hist[i][0]<=f){v=hist[i][1]+cobrado(hist[i][0]);i++;}
+    if(v!=null)out.set(f,{p:v,px:v-cobrado(f)});
+  }
+  return out;
+}
 // La sección queda en la dirección (#usd, #ons): recargar o compartir el enlace
 // vuelve a la misma.
 function seccionEnDireccion(s){
@@ -8487,6 +8601,11 @@ function cerToggleIndexTable(){
 // ══════════════════════════════════════════════════════════════ FERIADOS UI
 const DIAS_SEMANA=['dom','lun','mar','mié','jue','vie','sáb'];
 
+// Los que vienen de ONs y no están en las otras dos listas.
+function feriadosDeOns(){
+  const ya=new Set([...FERIADOS_BASE,..._FERIADOS_EXTRA].map(f=>f.fecha));
+  return FERIADOS_ONS.filter(f=>!ya.has(f)).map(fecha=>({fecha,desc:''}));
+}
 function ferGetTodos(filtroAño=null){
   // Determinar qué años mostrar
   const añoActual=TODAY.getFullYear();
@@ -8517,6 +8636,7 @@ function ferGetTodos(filtroAño=null){
   const todos=[
     ...FERIADOS_BASE.map(f=>({...f,tipo:'base'})),
     ..._FERIADOS_EXTRA.map(f=>({...f,tipo:'extra'})),
+    ...feriadosDeOns().map(f=>({...f,tipo:'ons'})),
     ...fijosNodup,
   ];
 
@@ -8566,7 +8686,9 @@ function ferRender(){
     const fechaDisp=f.fecha.split('-').reverse().join('/');
     const esExtra=f.tipo==='extra';
     const esFijo=f.tipo==='fijo';
-    const tipoBadge=esExtra
+    const tipoBadge=f.tipo==='ons'
+      ?'<span style="font-size:var(--fs10);color:#f472b6;background:rgba(244,114,182,.12);padding:2px 6px;border-radius:3px">ONs</span>'
+      :esExtra
       ?'<span style="font-size:var(--fs10);color:var(--warn);background:rgba(212,169,106,.12);padding:2px 6px;border-radius:3px">manual</span>'
       :esFijo
         ?'<span style="font-size:var(--fs10);color:var(--info);background:rgba(122,179,212,.10);padding:2px 6px;border-radius:3px">fijo</span>'
@@ -8599,7 +8721,7 @@ function ferSaveModal(){
   const desc=(document.getElementById('fer-m-desc').value||'').trim();
   if(!fecha){alert('Ingresá una fecha.');return;}
   // verificar si ya existe
-  const yaBase=FERIADOS_BASE.some(f=>f.fecha===fecha);
+  const yaBase=FERIADOS_BASE.some(f=>f.fecha===fecha)||FERIADOS_ONS.includes(fecha);
   const yaExtra=_FERIADOS_EXTRA.some(f=>f.fecha===fecha);
   const yaFijo=(()=>{
     const d=new Date(fecha+'T00:00:00');
@@ -14881,7 +15003,7 @@ function calAutoEventos(){
 }
 
 function calFeriadosRango(desde,hasta){
-  return [...FERIADOS_BASE,..._FERIADOS_EXTRA]
+  return [...FERIADOS_BASE,..._FERIADOS_EXTRA,...feriadosDeOns()]
     .filter(f=>f.fecha>=desde&&f.fecha<=hasta)
     .map(f=>({id:`feriado_${f.fecha}`,fecha:f.fecha,tipo:'feriado',titulo:f.desc||'Feriado Nacional',auto:true}));
 }
@@ -19570,8 +19692,10 @@ function dlkTIRtoPrice(tir, bond, liq, tc){
 // caso particular de un sendero plano en el spot.
 function dlkCalcTIRPesos(precioPesos, bond, liq){
   if(!precioPesos||precioPesos<=0) return null;
-  const{ff}=dlkBuildFF(bond,liq);
-  if(!ff.length) return null;
+  return dlkTIRPesosFF(precioPesos,dlkBuildFF(bond,liq).ff);
+}
+function dlkTIRPesosFF(precioPesos,ff){
+  if(!precioPesos||!ff.length) return null;
   const flujos=[];
   for(const ev of ff){
     const tc=dlkTCProy(ev.fecha);
@@ -21292,6 +21416,7 @@ function a3500Pintar(){
   const el=document.getElementById('sint-a3500-display');
   if(el)el.textContent=val!=null?'$'+val.toFixed(4):'—';
   if(typeof brechaPintar==='function')brechaPintar();
+  onsCompartir();
 }
 
 function a3500Repropagar(){
@@ -23603,6 +23728,7 @@ function abDibujar(sec,res){
 //               pesos que resulta; los duales, con la rama que gana
 //   DLK         los flujos en dólares, a la TIR en dólares (con el A3500 quieto)
 //   hard dollar los flujos del bono, a su TIR
+//   ONs         los flujos y la TIR que calcula la página de ONs (ver onsPedirDatos)
 // El shock de ±pb es sobre la tasa de cada bono en su propia unidad (ver
 // Escenarios de tasas, más abajo).
 //
@@ -23622,7 +23748,11 @@ var CART_FAMS={
   BON:{l:'Bonares',c:'#d4a843',moneda:'USD',factor:'Hard dollar',hist:'BON'},
   GLO:{l:'Globales',c:'#6baed6',moneda:'USD',factor:'Hard dollar',hist:'GLO'},
   BOP:{l:'Bopreales',c:'#74c4a0',moneda:'USD',factor:'Hard dollar',hist:'BOP'},
+  ON:{l:'ONs',c:'#f472b6',moneda:'USD',factor:'ONs',hist:'ON'},
+  ONDL:{l:'ONs dollar linked',c:'#c084fc',moneda:'ARS',factor:'Dólar oficial',hist:'ON'},
 };
+var CART_DLK=['DLK','ONDL'];   // en pesos, pero siguen al A3500
+function cartEsOn(x){return String(x.inst).startsWith('ON');}
 var CART_VAR_DIAS=365, CART_VAR_MIN=40;
 var CART=null;            // {activa, carteras:[{id, nombre, pos:[{inst, vn}]}], vista:{ars, usd}}
 var cartVarCache=new Map();
@@ -23717,6 +23847,8 @@ function cartCatalogo(){
   add('DUAL',TAMAR_BONDS,'vcto',b=>!!dualTipo(b));
   add('DLK',DLK_BONDS,'vcto',b=>!esTamar(b.ticker));
   add('BON',BON_BONDS,'vencimiento');add('GLO',GLO_BONDS,'vencimiento');add('BOP',BOP_BONDS,'vencimiento');
+  [...(ONS_BONOS?ONS_BONOS.values():[])].filter(b=>vivo(b.vto)).sort((a,z)=>a.ticker.localeCompare(z.ticker))
+    .forEach(b=>{const fam=b.dl?'ONDL':'ON';out.push({inst:`${fam}|${b.ticker}`,fam,ticker:b.ticker,l:`${b.ticker} · ${b.emisor} ${b.vto.slice(0,4)}`});});
   return out;
 }
 
@@ -23780,6 +23912,14 @@ function cartPedirUsd(c){
     .finally(()=>{CART_USD_PIDIENDO=false;cartRepintarTodo();try{mesaRepintarTodo();}catch(e){}});
 }
 
+// Sin la lista de ONs: se está cargando, o su página no responde.
+function onsEstado(){return Date.now()-ONS_FALLO<60000?'ONs no responde: se reintenta en un minuto':'Cargando ONs…';}
+// La marca de un precio que no es de hoy, la misma que en los demás bonos.
+function onsMarca(o){
+  if(!o.fecha)return'';
+  return` <span title="Sin puntas hoy: es el último operado, del ${betrF(o.fecha)}" style="display:inline-block;margin-left:5px;padding:0 4px;border:1px solid var(--info);border-radius:3px;color:var(--info);font-size:var(--fs9);line-height:13px;font-weight:400;white-space:nowrap">cierre ${o.fecha.slice(8,10)}/${o.fecha.slice(5,7)}</span>`;
+}
+
 // Una posición: precio, valor, tasas, flujos para repreciar y factor.
 function cartEvaluar(pos,liq){
   const[fam,ticker]=String(pos.inst).split('|');
@@ -23822,6 +23962,14 @@ function cartEvaluar(pos,liq){
       const ff=dlkBuildFF(b,G_LIQ||addHabiles(TODAY,1)).ff.map(ev=>({fecha:ev.fecha,flujo:ev.cf*(tc||1)}));
       Object.assign(out,{b,precio:b.precio,marca:pesosCierreMarca(b),propia:{v:e.tir,u:'USD'},
         tirMoneda:e.tirPesos!=null&&isFinite(e.tirPesos)?e.tirPesos:null,y:e.tir,flujos:ff});
+    }else if(fam==='ON'||fam==='ONDL'){
+      const o=ONS_BONOS&&ONS_BONOS.get(ticker);
+      if(!o)return{...out,error:ONS_BONOS?'No está en la lista de ONs':onsEstado()};
+      // Las dollar linked, como los DLK: flujos en dólares al A3500 de hoy.
+      const tc=o.dl?dlkTCHoy()||1:1,l=parseDate(liq);
+      const ff=o.flujos.filter(q=>q[0]>liq).map(q=>({fecha:q[0],cf:q[1],dias:diasACT(l,parseDate(q[0]))}));
+      Object.assign(out,{on:o,precio:o.precio,marca:onsMarca(o),propia:{v:o.tir,u:o.dl?'USD':'TIR'},
+        tirMoneda:o.dl?dlkTIRPesosFF(o.precio,ff):o.tir,y:o.tir,flujos:ff.map(q=>({fecha:q.fecha,flujo:q.cf*tc}))});
     }else{
       const b=USD_FAM[fam.toLowerCase()].bonds.find(x=>x.ticker===ticker);
       if(!b)return{...out,error:'No está en la lista de '+F.l};
@@ -23909,22 +24057,36 @@ async function cartVaR(res){
   if(c&&Date.now()-c.ts<10*60*1000)return c.v;
   const hoy=hoyAR(),desde=fmtDate(new Date(parseDate(hoy).getTime()-CART_VAR_DIAS*86400000));
   const necesitaMep=res.ok.some(p=>p.moneda!==res.vista);
+  const ons=res.ok.filter(p=>p.on);
   const[series,mep]=await Promise.all([
     Promise.all(res.ok.map(async p=>{
+      if(p.on){
+        const h=(await onsHistoria(ons.map(q=>q.ticker))).get(p.ticker),cal=[];
+        for(let d=addHabiles(parseDate(desde),0);fmtDate(d)<hoy;d=addHabiles(d,1))cal.push(fmtDate(d));
+        const m=onsSerie(p.on,h,cal),r=new Map();
+        for(let i=1;i<cal.length;i++){const a=m.get(cal[i-1]),b=m.get(cal[i]);if(a&&b)r.set(cal[i],(b.p-a.p)/a.px);}
+        return r;
+      }
       const h=await abTraer(p.F.hist,p.ticker,desde,hoy);
       const def=abDefinicion(p.F.hist==='TAMAR'?'TAMAR':p.F.hist,p.ticker);
       return cartRetornosDiarios(h.precio,abFlujos(p.F.hist,def));
     })),
     necesitaMep?seriesMepSerie().catch(()=>null):Promise.resolve(null)]);
   const mepDe=f=>mep?mep.mapa.get(f):null;
-  let fechas=[...series[0].keys()];
-  for(const m of series.slice(1))fechas=fechas.filter(f=>m.has(f));
+  // Una ON que casi no opera no tiene con qué: queda afuera y se avisa, en vez de
+  // dejar sin VaR a toda la cartera.
+  const va=series.map((m,i)=>!res.ok[i].on||m.size>=CART_VAR_MIN),fuera=res.ok.filter((p,i)=>!va[i]).map(p=>p.ticker);
+  const usadas=series.filter((m,i)=>va[i]);
+  if(!usadas.length)return{n:0,insuficiente:true};
+  let fechas=[...usadas[0].keys()];
+  for(const m of usadas.slice(1))fechas=fechas.filter(f=>m.has(f));
   fechas.sort();
   const R=[];
   for(let k=0;k<fechas.length;k++){
     const f=fechas[k];
     let r=0,ok=true;
     for(let i=0;i<res.ok.length;i++){
+      if(!va[i])continue;
       const p=res.ok[i];
       let ri=series[i].get(f);
       if(p.moneda!==res.vista){
@@ -23938,7 +24100,7 @@ async function cartVaR(res){
     if(ok)R.push(r);
   }
   const v=R.length<CART_VAR_MIN?{n:R.length,insuficiente:true}
-    :{n:R.length,v95:-cartPercentil(R,0.05)*res.total,v99:-cartPercentil(R,0.01)*res.total,desde:fechas[0]};
+    :{n:R.length,v95:-cartPercentil(R,0.05)*res.total,v99:-cartPercentil(R,0.01)*res.total,desde:fechas[0],fuera};
   cartVarCache.set(clave,{ts:Date.now(),v});
   return v;
 }
@@ -23961,6 +24123,7 @@ async function cartVaR(res){
 //                   que corresponda después del shock
 //   dollar linked   la TIR en dólares, con el A3500 quieto
 //   hard dollar     la TIR de cada bono: Bonares, Globales y Bopreales juntos
+//   ONs             la TIR de cada una; las dollar linked van con su grupo
 // La inflación y el dólar no se mueven: el cambio de precio es en la moneda de
 // cada bono, y el impacto se pasa a la vista con el MEP de hoy.
 //
@@ -23981,8 +24144,9 @@ var CART_TS_GRUPOS=[
   {g:'CER',l:'CER',fams:['CER'],c:'#4ade80'},
   {g:'TAMAR',l:'TAMAR',fams:['TAMAR'],c:'#38bdf8'},
   {g:'DUAL',l:'Duales',fams:['DUAL'],c:'#22d3ee'},
-  {g:'DLK',l:'Dollar linked',fams:['DLK'],c:'#a855f7'},
+  {g:'DLK',l:'Dollar linked',fams:CART_DLK,c:'#a855f7'},
   {g:'USD',l:'Hard dollar',fams:['BON','GLO','BOP'],c:'#d4a843'},
+  {g:'ON',l:'ONs',fams:['ON'],c:'#f472b6'},
 ];
 var CART_TS_ESC=[
   ['par','Parallel shift (todas las tasas igual)'],
@@ -24347,7 +24511,7 @@ function cartPaginaHTML(sec){
       <div id="${p}-ts-nota" style="font-size:var(--fs10);color:var(--text3);line-height:1.6;margin-top:8px;max-width:1100px"></div>
     </section>
     <div style="font-size:var(--fs10);color:var(--text3);line-height:1.6;max-width:1100px">
-      Valor: nominales × precio de pantalla / 100, en la moneda del bono, pasado a la de la vista con el MEP (AL30/AL30D). La TIR en pesos de CER, TAMAR, duales y dollar linked es con el escenario elegido (inflación, TAMAR y dólar); la de tasa fija, la de mercado. DV01: lo que cambia el valor con +1 pb en la tasa de cada bono. VaR: histórico a un día con los retornos totales diarios del último año (precio más lo pagado) y los pesos de hoy; sólo cuentan las ruedas en que todos los bonos tienen precio. Los bonos en dólares van con el precio MEP, mire lo que mire el selector de la sección Dólares. Las carteras y sus escenarios se guardan con tu usuario.</div>
+      Valor: nominales × precio de pantalla / 100, en la moneda del bono, pasado a la de la vista con el MEP (AL30/AL30D). La TIR en pesos de CER, TAMAR, duales y dollar linked es con el escenario elegido (inflación, TAMAR y dólar); la de tasa fija, la de mercado. DV01: lo que cambia el valor con +1 pb en la tasa de cada bono. VaR: histórico a un día con los retornos totales diarios del último año (precio más lo pagado) y los pesos de hoy; sólo cuentan las ruedas en que todos los bonos tienen precio. Los bonos en dólares van con el precio MEP, mire lo que mire el selector de la sección Dólares. Las ONs van con el precio y la TIR de la sección ONs; su historia arranca en abril de 2026, y el día que una no operó repite su último precio. Las carteras y sus escenarios se guardan con tu usuario.</div>
   </div>`;
 }
 
@@ -24356,6 +24520,7 @@ function cartInit(sec){
   const pg=document.getElementById(S.pagina);
   if(!pg)return;
   if(!pg.innerHTML.trim())pg.innerHTML=cartPaginaHTML(sec);
+  onsPedirDatos();   // para que estén en la lista de instrumentos
   // Se relee al entrar: al iniciar sesión las carteras llegan después.
   CART=null;
   cartRender(sec);
@@ -24370,8 +24535,8 @@ function cartListaInst(sec){
   const v=inst.value,cat=cartCatalogo();
   inst.innerHTML=Object.keys(CART_FAMS).filter(f=>!tipo||f===tipo).map(f=>{
     const xs=cat.filter(x=>x.fam===f);
-    return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}</option>`).join('')}</optgroup>`:'';
-  }).join('')||'<option value="">Sin instrumentos de ese tipo</option>';
+    return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${betrEsc(x.l||x.ticker)}</option>`).join('')}</optgroup>`:'';
+  }).join('')||`<option value="">${tipo.startsWith('ON')&&!ONS_BONOS?onsEstado():'Sin instrumentos de ese tipo'}</option>`;
   if(v&&[...inst.options].some(o=>o.value===v))inst.value=v;
 }
 function cartTipo(sec){cartListaInst(sec);}
@@ -24402,6 +24567,7 @@ async function cartRender(sec){
   const res=cartCalcular(c,vista,mep||1,liq);
   if(!(mep>0)&&res.ok.some(x=>x.moneda!==vista))res.sinMep=true;
   cartPedirUsd(c);
+  if(c.pos.some(cartEsOn))onsPedirDatos();
   // Si estás escribiendo nominales o un nodo, no se repinta debajo tuyo: el
   // cambio se aplica al salir del campo, y ahí se repinta.
   const act=document.activeElement;
@@ -24484,7 +24650,7 @@ function cartPintarVaR(sec,res,v){
   if(!v){el.textContent='—';return;}
   if(v.insuficiente){el.textContent='—';if(sb)sb.textContent=`historia insuficiente: ${v.n} ruedas en común`;return;}
   el.innerHTML=`${cartFmt(v.v95,res.vista)} <span style="font-size:var(--fs11);color:var(--text3)">95%</span>`;
-  if(sb)sb.innerHTML=`99%: ${cartFmt(v.v99,res.vista)} · ${v.n} ruedas desde ${betrF(v.desde)}`;
+  if(sb)sb.innerHTML=`99%: ${cartFmt(v.v99,res.vista)} · ${v.n} ruedas desde ${betrF(v.desde)}${v.fuera&&v.fuera.length?` · sin ${v.fuera.join(', ')}: poca historia`:''}`;
 }
 
 function cartCSV(){
@@ -24977,8 +25143,8 @@ function mesaListaInst(sec){
   const v=inst.value,cat=cartCatalogo();
   inst.innerHTML=Object.keys(CART_FAMS).filter(f=>!tipo||f===tipo).map(f=>{
     const xs=cat.filter(x=>x.fam===f);
-    return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}</option>`).join('')}</optgroup>`:'';
-  }).join('')||'<option value="">Sin instrumentos de ese tipo</option>';
+    return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${betrEsc(x.l||x.ticker)}</option>`).join('')}</optgroup>`:'';
+  }).join('')||`<option value="">${tipo.startsWith('ON')&&!ONS_BONOS?onsEstado():'Sin instrumentos de ese tipo'}</option>`;
   if(v&&[...inst.options].some(o=>o.value===v))inst.value=v;
 }
 
@@ -25039,20 +25205,25 @@ function mesaMedir(series,W){
 async function mesaRiesgo(pos,W){
   const ok=pos.filter(x=>!x.error&&CART_FAMS[x.fam]);
   if(!ok.length)return null;
-  const sectores=[...new Set(ok.map(x=>CART_FAMS[x.fam].hist))];
+  const ons=ok.filter(x=>x.on);
+  const sectores=[...new Set(ok.filter(x=>!x.on).map(x=>CART_FAMS[x.fam].hist))];
   const hayPesos=ok.some(x=>x.moneda==='ARS');
   const hoy=hoyAR();
-  const clave=JSON.stringify([hoy,W,ok.map(x=>[x.inst,x.vn]),sectores.map(s=>(COB_DATOS.get(s)||{}).ts)]);
+  const clave=JSON.stringify([hoy,W,ok.map(x=>[x.inst,x.vn]),sectores.map(s=>(COB_DATOS.get(s)||{}).ts),ons.length?Math.floor(Date.now()/COB_TTL):0]);
   if(MESA_RIESGO_CACHE&&MESA_RIESGO_CACHE.clave===clave)return MESA_RIESGO_CACHE.prom;
   const prom=(async()=>{
-    const[datos,mep]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null)]);
+    const[datos,mep,hOns]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null),
+      ons.length?onsHistoria(ons.map(x=>x.ticker)):null]);
     const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
-    const series=ok.map(x=>({x,m:porSector.get(CART_FAMS[x.fam].hist).get(x.ticker)||new Map()}));
+    const series=ok.map(x=>({x,m:(!x.on&&porSector.get(CART_FAMS[x.fam].hist).get(x.ticker))||new Map()}));
     const fechas=new Set();
     series.forEach(s=>s.m.forEach((v,f)=>{if(f<hoy)fechas.add(f);}));
+    // Las ONs van sobre el calendario de los demás; si sólo hay ONs, sobre el suyo.
+    if(!fechas.size)ons.forEach(x=>hOns.get(x.ticker).forEach(q=>{if(q[0]<hoy)fechas.add(q[0]);}));
+    series.forEach(s=>{if(s.x.on)s.m=onsSerie(s.x.on,hOns.get(s.x.ticker),[...fechas].sort());});
     const cal=[...fechas].sort(),mepDe=f=>mep?mep.mapa.get(f):null;
     const res=mesaMedir(series.map(({x,m})=>{
-      const dP=cobCambios(m,cal,x.fam!=='DLK'),r=new Map(),k=x.vn/100;
+      const dP=cobCambios(m,cal,!CART_DLK.includes(x.fam)),r=new Map(),k=x.vn/100;
       for(let j=1;j<cal.length;j++){
         const f=cal[j],d=dP.get(f);
         if(d==null)continue;
@@ -25066,7 +25237,9 @@ async function mesaRiesgo(pos,W){
     res.cierres=new Map();
     series.forEach(({x,m})=>{
       const fs=[...m.keys()].filter(f=>f<hoy).sort(),f=fs[fs.length-1];
-      if(f)res.cierres.set(x.inst,{f,p:m.get(f).p,mep:mepDe(f)});
+      // El de una ON es el cierre de BYMA; lo operado es un promedio del día.
+      if(x.on&&x.on.previo&&cal.length)res.cierres.set(x.inst,{f:cal[cal.length-1],p:x.on.previo,mep:mepDe(cal[cal.length-1])});
+      else if(f)res.cierres.set(x.inst,{f,p:m.get(f).px||m.get(f).p,mep:mepDe(f)});
     });
     return res;
   })();
@@ -25179,7 +25352,7 @@ async function mesaStress(pos,liq){
   if(MESA_STRESS_CACHE&&MESA_STRESS_CACHE.clave===clave)return MESA_STRESS_CACHE.prom;
   const prom=(async()=>{
     const[datos,mep]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null)]);
-    if(hayPesos&&ok.some(x=>x.fam==='DLK')&&!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
+    if(hayPesos&&ok.some(x=>CART_DLK.includes(x.fam))&&!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
     const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
     const a3=new Map(DLK_INDEX.map(r=>[r.fecha,r.valor]));
     const rep=ok.map(x=>({x,g:cartTsGrupoDe(x.fam),f:mesaReprecio(x,liq)}));
@@ -25195,7 +25368,7 @@ async function mesaStress(pos,liq){
         let fx=0;
         if(q.x.moneda==='ARS'){
           if(dM==null){sinDato.push(q.x.ticker);continue;}
-          if(q.x.fam==='DLK'){if(!(a0>0&&a1>0)){sinDato.push(q.x.ticker);continue;}fx=(a1/a0)/(1+dM)-1;}
+          if(CART_DLK.includes(q.x.fam)){if(!(a0>0&&a1>0)){sinDato.push(q.x.ticker);continue;}fx=(a1/a0)/(1+dM)-1;}
           else fx=1/(1+dM)-1;
         }
         filas.push({x:q.x,r,fx,d:q.x.valorUsd*((1+r)*(1+fx)-1)});
@@ -25310,6 +25483,7 @@ function mesaInit(sec){
   const S=MESA_SEC[sec],pg=document.getElementById(S.pagina);
   if(!pg)return;
   if(!pg.innerHTML.trim())pg.innerHTML=mesaPaginaHTML(sec);
+  if(isAdmin())onsPedirDatos();   // para que estén en la lista de instrumentos
   mesaListaInst(sec);
   mesaRender(sec,true).catch(e=>console.warn('[riesgo]',e.message));
 }
@@ -25326,6 +25500,7 @@ async function mesaRender(sec,forzar){
   await mesaTraer();
   const mep=await mesaMep(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
   const pos=mesaValuar(mep,liq);
+  if(MESA.pos.some(cartEsOn))onsPedirDatos();
   if(MESA.pos.length)cartPedirUsd({pos:MESA.pos.map(x=>({inst:x.inst,vn:Math.abs(x.vn)}))});
   const act=document.activeElement;
   if(!forzar&&act&&act.closest&&act.closest(`#${p}-tbody,#${p}-form,#${p}-capital`))return;
@@ -25353,8 +25528,8 @@ function mesaResumen(pos,mep,R){
   const ok=pos.filter(x=>x.valorUsd!=null);
   const bruto=ok.reduce((a,x)=>a+Math.abs(x.valorUsd),0),neto=ok.reduce((a,x)=>a+x.valorUsd,0);
   const pesos=ok.filter(x=>x.moneda==='ARS');
-  const pesosNoDlk=pesos.filter(x=>x.fam!=='DLK').reduce((a,x)=>a+x.valorUsd,0);
-  const dlk=pesos.filter(x=>x.fam==='DLK').reduce((a,x)=>a+x.valorUsd,0);
+  const pesosNoDlk=pesos.filter(x=>!CART_DLK.includes(x.fam)).reduce((a,x)=>a+x.valorUsd,0);
+  const dlk=pesos.filter(x=>CART_DLK.includes(x.fam)).reduce((a,x)=>a+x.valorUsd,0);
   const out={bruto,neto,pesosBruto:pesos.reduce((a,x)=>a+Math.abs(x.valorUsd),0),pesosNoDlk,dlk,
     dolar:-pesosNoDlk*(1-1/1.01),capital:MESA.capital,sinValor:pos.filter(x=>x.valorUsd==null)};
   if(R&&R.sigma>0){
@@ -25388,7 +25563,7 @@ function mesaMensaje(pos,mep,R,ST){
   if(Math.abs(S.pesosNoDlk)>=1)t.push(`Si el MEP sube 1%, los pesos ${S.dolar<0?'pierden':'ganan'} ${mesaUsd(Math.abs(S.dolar))}.`);
   if(R&&R.n>=MESA_MIN&&R.peor)t.push(`Peor día con esta cartera desde el ${betrF(R.desde)}: ${mesaUsd(R.peor.v)}, el ${betrF(R.peor.f)}.`);
   const pe=mesaPeorEpisodio(ST);
-  if(pe)t.push(`Si se repitiera ${pe.l.charAt(0).toLowerCase()+pe.l.slice(1)} (del ${betrF(pe.desde).slice(0,5)} al ${betrF(pe.hasta)}), perderíamos ${mesaUsd(-pe.tot)}.`);
+  if(pe)t.push(`Si se repitiera ${pe.l.charAt(0).toLowerCase()+pe.l.slice(1)} (del ${betrF(pe.desde).slice(0,5)} al ${betrF(pe.hasta)}), perderíamos ${mesaUsd(-pe.tot)}${pe.sinDato.length?`, sin contar ${pe.sinDato.join(', ')}`:''}.`);
   if(R&&R.sinHist&&R.sinHist.length)t.push(`Sin historia suficiente, fuera del cálculo: ${R.sinHist.map(x=>x.ticker).join(', ')}.`);
   return t.join(' ');
 }
@@ -25497,6 +25672,7 @@ function mesaPintar(sec,pos,mep,R,ST){
     +`VaR: el resultado del 5% de los peores días del último año. Peor día: el peor resultado desde que todas tienen historia. Sin la rueda de hoy ni las de corte de cupón o amortización. `
     +`Si se repitiera: cada curva se mueve plazo por plazo lo que se movió en el episodio, y cada bono de hoy se reprecia con sus flujos; es el movimiento de la curva, no el de cada bono, que pudo haberse movido más o menos. `
     +`Ayer y Hoy: con los nominales de hoy, así que si se operó en el día no es el resultado de la mesa.`
+    +(pos.some(cartEsOn)?` ONs: la historia es lo operado en el libro de BYMA desde abril de 2026, y el día que una no operó repite su último precio; no entran en los episodios de 2025, porque no hay historia de esa época.`:'')
     +(R&&R.sinMep?' Sin la serie del MEP: los bonos en pesos quedan fuera del cálculo.':'')
     +(R&&R.n>0&&R.n<MESA_MIN?` Sólo ${R.n} ruedas en común: hacen falta ${MESA_MIN}.`:'')
     +(R&&R.error?` No se pudo traer la historia (${betrEsc(R.error)}).`:'');
@@ -25511,7 +25687,7 @@ function mesaPintarStress(sec,pos,R,ST,th,td,colPnl){
   if(!Array.isArray(ST)){
     b.innerHTML=`<tr><td colspan="6" style="${td};text-align:left;color:var(--text3)">${ST===undefined?'calculando…':ST&&ST.error?`No se pudo calcular (${betrEsc(ST.error)}).`:'—'}</td></tr>`;
   }else{
-    const grupos=[...new Set(pos.map(x=>cartTsGrupoDe(x.fam)).filter(Boolean))].map(g=>g==='DUAL'?'TAMAR':g);
+    const grupos=[...new Set(pos.map(x=>cartTsGrupoDe(x.fam)).filter(Boolean))].map(g=>g==='DUAL'?'TAMAR':g).filter(g=>MESA_ST_VER[g]);
     const nombre={TF:'tasa fija',CER:'CER',TAMAR:'TAMAR',DLK:'dollar linked',USD:'hard dollar'};
     const peor=mesaPeorEpisodio(ST);
     b.innerHTML=ST.map(e=>{
@@ -26581,6 +26757,7 @@ async function snapEstadoRefrescar(){
 
 // ── Fetch snapshot desde Supabase ─────────────────────────────────────────
 async function curvasFetchSnapshot(dateStr,sector){
+  if(sector==='ON')return onsRueda(dateStr);
   const todayStr=hoyAR();
   // Si es hoy → intentar desde memoria primero (precios live)
   if(dateStr===todayStr){
@@ -26864,7 +27041,7 @@ function curvasArsInit(){
 // lista de Bonos muestra los de los tipos elegidos. El spread de legislación
 // no es una curva de bonos: va solo. El desvío es por familia, así que ahí el
 // Tipo vuelve a ser de a uno.
-var CURVAS_TIPOS={ars:['TF','CER','TAMAR','DLK'],usd:['GLO','BON','BOP']};
+var CURVAS_TIPOS={ars:['TF','CER','TAMAR','DLK'],usd:['GLO','BON','BOP','ON']};
 function curvasTiposDe(sec){return sec==='ars'?curvasArsTipos:curvasUsdTipos;}
 function curvasEnDesvio(sec){return !!(DESV_ESTADO[sec]&&DESV_ESTADO[sec].modo==='desvio');}
 function curvasTiposPintar(sec){
@@ -27682,6 +27859,7 @@ var SERIES_TIPOS={
   BON:  {l:'Bonares',       c:'#d4a843', u:'TIR USD'},
   GLO:  {l:'Globales',      c:'#6baed6', u:'TIR USD'},
   BOP:  {l:'Bopreales',     c:'#74c4a0', u:'TIR USD'},
+  ON:   {l:'ONs',           c:'#f472b6', u:'TIR USD'},   // sólo en Curvas
 };
 // Lo que se trae de un tipo se guarda dos minutos: sumar o sacar otro tipo no
 // vuelve a pedir los que ya estaban.
@@ -29570,6 +29748,7 @@ async function curvasUsdRender(mantener){
   const tipos=curvasUsdTipos.slice();
   const traer=d=>Promise.all(tipos.map(s=>curvasFetchSnapshot(d,s))).then(x=>x.flat());
   const [snap1,snap2]=await Promise.all([traer(d1),traer(d2)]);
+  if(tipos.join()!==curvasUsdTipos.join())return;   // se cambió el Tipo mientras llegaban
   const previas=new Set(curvasClaves(_curvasUsdCache,curvasUsdT));
   _curvasUsdCache={snap1,snap2,d1,d2,sector:tipos[0],tipos};
   curvasUsdFilter=curvasFiltroAjustar(curvasUsdFilter,previas,curvasClaves(_curvasUsdCache,curvasUsdT),mantener);
@@ -29577,6 +29756,16 @@ async function curvasUsdRender(mantener){
 }
 function curvasUsdT(rows,sec){return rows.filter(r=>r.sector===sec&&r.md>0&&r.tir!=null).map(r=>r.ticker);}
 
+// Las ONs de un emisor, todas juntas.
+function curvasUsdEmisor(emisor){
+  const all=curvasClaves(_curvasUsdCache,curvasUsdT);
+  const suyas=all.filter(k=>k.startsWith('ON:')&&onsEmisor(k.slice(3))===emisor);
+  const f=new Set(curvasUsdFilter||all),poner=!suyas.every(k=>f.has(k));
+  suyas.forEach(k=>poner?f.add(k):f.delete(k));
+  curvasUsdFilter=f.size===all.length?null:f;
+  _curvasUsdDraw();
+}
+function onsEmisor(t){return((ONS_BONOS&&ONS_BONOS.get(t))||{}).emisor||'Otros';}
 function curvasUsdToggleBond(ticker){
   const all=curvasClaves(_curvasUsdCache,curvasUsdT);
   if(!curvasUsdFilter) curvasUsdFilter=new Set(all);
@@ -29595,8 +29784,9 @@ function _curvasUsdDraw(){
   const msg=document.getElementById('curvas-usd-msg');
   const canvas=document.getElementById('curvas-usd-chart');
   const bondsDiv=document.getElementById('curvas-usd-bonds');
-  const secColors={GLO:'#6baed6',BON:'#d4a843',BOP:'#74c4a0'};
+  const secColors={GLO:'#6baed6',BON:'#d4a843',BOP:'#74c4a0',ON:SERIES_TIPOS.ON.c};
   const enc=k=>!curvasUsdFilter||curvasUsdFilter.has(k);
+  const espera=USD_SECS.includes('ON')&&!ONS_BONOS?onsEstado():'';
 
   const toAll=(rows,sec)=>rows.filter(r=>r.sector===sec&&r.md!=null&&r.md>0&&r.tir!=null&&!isNaN(r.tir)).map(r=>({x:r.md,y:r.tir,ticker:r.ticker,precio:r.price,k:sec+':'+r.ticker})).sort((a,b)=>a.x-b.x);
   const allPtsFlat=USD_SECS.flatMap(sec=>[...toAll(snap1,sec),...toAll(snap2,sec)]);
@@ -29607,8 +29797,16 @@ function _curvasUsdDraw(){
   if(bondsDiv){
     mselPintar('curvas-usd-bonds',{titulo:'Bonos',resumen:`${claves.filter(enc).length}/${claves.length}`,
       acciones:[{l:'Todos',fn:'curvasUsdTodos(true)'},{l:'Ninguno',fn:'curvasUsdTodos(false)'}],
-      grupos:USD_SECS.map(sec=>({l:USD_SECS.length>1?SERIES_TIPOS[sec].l:'',items:ordenarPorVencimiento([...new Set([...toAll(snap1,sec),...toAll(snap2,sec)].map(p=>p.ticker))],t=>mdMap.get(t))
-        .map(t=>({l:t,on:enc(sec+':'+t),c:secColors[sec],fn:`curvasUsdToggleBond('${sec}:${t}')`}))})),
+      grupos:USD_SECS.flatMap(sec=>{
+        const items=ordenarPorVencimiento([...new Set([...toAll(snap1,sec),...toAll(snap2,sec)].map(p=>p.ticker))],t=>mdMap.get(t))
+          .map(t=>({t,l:t,on:enc(sec+':'+t),c:secColors[sec],fn:`curvasUsdToggleBond('${sec}:${t}')`}));
+        if(sec!=='ON')return[{l:USD_SECS.length>1?SERIES_TIPOS[sec].l:'',items}];
+        // Las ONs son muchas: van por emisor, con una casilla para todas las suyas.
+        const por=new Map();
+        items.forEach(i=>{const e=onsEmisor(i.t);por.set(e,(por.get(e)||[]).concat(i));});
+        return[...por.keys()].sort((a,z)=>a.localeCompare(z)).map(e=>({l:e,plegable:true,
+          items:[{l:'Todas',on:por.get(e).every(i=>i.on),fn:`curvasUsdEmisor(${JSON.stringify(e)})`},...por.get(e)]}));
+      }),
       vacio:'Sin bonos en esas fechas'});
   }
 
@@ -29622,32 +29820,32 @@ function _curvasUsdDraw(){
     totalPts+=pts1.length+pts2.length;
     if(pts1.length){
       const t1=pts1.map(p=>p.ticker);
-      datasets.push({label:`${sec} ${curvasFmtDate(d1)}`,data:pts1.map(p=>({x:p.x,y:p.y,precio:p.precio})),pointBackgroundColor:col2,pointBorderColor:col2,pointRadius:4,showLine:false,datalabels:{display:true,formatter:(_,ctx)=>t1[ctx.dataIndex]||'',color:col2,font:{size:8,family:'DM Mono, monospace'},anchor:'end',align:'top',offset:2}});
+      datasets.push({label:`${sec} ${curvasFmtDate(d1)}`,data:pts1.map(p=>({x:p.x,y:p.y,precio:p.precio,ticker:p.ticker})),pointBackgroundColor:col2,pointBorderColor:col2,pointRadius:sec==='ON'?3:4,showLine:false,datalabels:{display:sec==='ON'?'auto':true,formatter:(_,ctx)=>t1[ctx.dataIndex]||'',color:col2,font:{size:8,family:'DM Mono, monospace'},anchor:'end',align:'top',offset:2}});
       const c1=curvaDatasets(curvaAjustar(pts1),pts1.map(p=>p.x),{color:col2,ancho:1.5,guion:[4,3],label:`_t_${sec}_1`,banda:false});
       if(c1.linea.data.length)datasets.push(c1.linea);
     }
     if(pts2.length){
       const t2=pts2.map(p=>p.ticker);
-      datasets.push({label:`${sec} ${curvasFmtDate(d2)}`,data:pts2.map(p=>({x:p.x,y:p.y,precio:p.precio})),pointBackgroundColor:col,pointBorderColor:col,pointRadius:5,showLine:false,datalabels:{display:true,formatter:(_,ctx)=>t2[ctx.dataIndex]||'',color:col,font:{size:9,family:'DM Mono, monospace',weight:'bold'},anchor:'end',align:'top',offset:3}});
+      datasets.push({label:`${sec} ${curvasFmtDate(d2)}`,data:pts2.map(p=>({x:p.x,y:p.y,precio:p.precio,ticker:p.ticker})),pointBackgroundColor:col,pointBorderColor:col,pointRadius:sec==='ON'?3:5,showLine:false,datalabels:{display:sec==='ON'?'auto':true,formatter:(_,ctx)=>t2[ctx.dataIndex]||'',color:col,font:{size:9,family:'DM Mono, monospace',weight:'bold'},anchor:'end',align:'top',offset:3}});
       const c2=curvaDatasets(curvaAjustar(pts2),pts2.map(p=>p.x),{color:col,relleno:col+'1a',ancho:2,label:`_t_${sec}_2`,sufijo:`_${sec}`});
       if(c2.linea.data.length)datasets.push(...c2.lista);
     }
   });
 
   if(!totalPts){
-    if(msg)msg.textContent=claves.length?'Todos los bonos desactivados':'Sin datos para esas fechas';
+    if(msg)msg.textContent=espera||(claves.length?'Todos los bonos desactivados':'Sin datos para esas fechas');
     if(curvasUsdChart){curvasUsdChart.destroy();curvasUsdChart=null;}
     return;
   }
   const cnt1=snap1.filter(r=>USD_SECS.includes(r.sector)&&enc(r.sector+':'+r.ticker)).length;
   const cnt2=snap2.filter(r=>USD_SECS.includes(r.sector)&&enc(r.sector+':'+r.ticker)).length;
-  if(msg)msg.textContent=`${curvasFmtDate(d1)}: ${cnt1} · ${curvasFmtDate(d2)}: ${cnt2}`;
+  if(msg)msg.textContent=`${curvasFmtDate(d1)}: ${cnt1} · ${curvasFmtDate(d2)}: ${cnt2}${espera?' · '+espera:''}`;
 
   if(curvasUsdChart){curvasUsdChart.destroy();curvasUsdChart=null;}
   if(window.ChartDataLabels)Chart.register(ChartDataLabels);
   const textColor=getComputedStyle(document.body).getPropertyValue('--text').trim()||'#e0e0e0';
   const gridColor=colGrilla(1);
-  curvasUsdChart=new Chart(canvas,{type:'scatter',data:{datasets},options:{responsive:true,maintainAspectRatio:false,animation:{duration:200},plugins:{legend:{display:true,labels:{color:textColor,font:{size:10},filter:i=>!i.text.startsWith('_'),boxWidth:12,padding:12}},datalabels:{display:false},tooltip:{filter:i=>!i.dataset.label.startsWith('_'),callbacks:{label:i=>`${i.dataset.label} — MD ${i.parsed.x.toFixed(2)}, TIR ${i.parsed.y.toFixed(2)}%`+curvasPxTip(i.raw,'US$')}}},scales:{x:{type:'linear',title:{display:true,text:'Duration modificada (años)',color:textColor,font:{size:10}},grid:{color:gridColor},ticks:{color:textColor,font:{size:10}}},y:{title:{display:true,text:'TIR (%)',color:textColor,font:{size:10}},grid:{color:gridColor},ticks:{color:textColor,font:{size:10},callback:v=>v.toFixed(1)+'%'}}}}});
+  curvasUsdChart=new Chart(canvas,{type:'scatter',data:{datasets},options:{responsive:true,maintainAspectRatio:false,animation:{duration:200},plugins:{legend:{display:true,labels:{color:textColor,font:{size:10},filter:i=>!i.text.startsWith('_'),boxWidth:12,padding:12}},datalabels:{display:false},tooltip:{filter:i=>!i.dataset.label.startsWith('_'),callbacks:{label:i=>`${i.raw.ticker?i.raw.ticker+' · ':''}${i.dataset.label} — MD ${i.parsed.x.toFixed(2)}, TIR ${i.parsed.y.toFixed(2)}%`+curvasPxTip(i.raw,'US$')}}},scales:{x:{type:'linear',title:{display:true,text:'Duration modificada (años)',color:textColor,font:{size:10}},grid:{color:gridColor},ticks:{color:textColor,font:{size:10}}},y:{title:{display:true,text:'TIR (%)',color:textColor,font:{size:10}},grid:{color:gridColor},ticks:{color:textColor,font:{size:10},callback:v=>v.toFixed(1)+'%'}}}}});
 }
 
 // ══════════════════════════════════════════════════════════════ AYUDA

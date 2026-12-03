@@ -1264,7 +1264,7 @@ const omitir = (label, motivo) =>
     const out = {};
     // El helper solo: fin de semana al lunes, y un hábil no se mueve.
     const f = s => fmtDate(siguienteHabil(parseDate(s)));
-    out.helper = { sabado: f('2026-11-07'), domingo: f('2026-11-08'), habil: f('2026-11-10') };
+    out.helper = { sabado: f('2026-09-12'), domingo: f('2026-09-13'), habil: f('2026-09-15') };
     // El de dólares quedó como alias del mismo: un solo calendario.
     out.mismoQueUsd = f('2026-11-07') === fmtDate(bopSiguienteHabil(parseDate('2026-11-07')));
     const liq = G_LIQ || addHabiles(TODAY, 1);
@@ -1298,8 +1298,8 @@ const omitir = (label, motivo) =>
     }
     return out;
   });
-  check(hab.helper.sabado === '2026-11-09' && hab.helper.domingo === '2026-11-09'
-        && hab.helper.habil === '2026-11-10',
+  check(hab.helper.sabado === '2026-09-14' && hab.helper.domingo === '2026-09-14'
+        && hab.helper.habil === '2026-09-15',
         'el fin de semana se cobra el lunes y un hábil no se mueve', JSON.stringify(hab.helper));
   check(hab.mismoQueUsd, 'los bonos en dólares usan el mismo calendario, no otro');
   if (!hab.finde.length) omitir('un vencimiento en fin de semana descuenta al hábil siguiente',
@@ -9202,6 +9202,40 @@ const omitir = (label, motivo) =>
     const vuelve = await page.waitForFunction(() => currentSection === 'usd' && !document.body.classList.contains('en-ons')
       && location.hash === '#usd', null, { timeout: 10000 }).then(() => true, () => false);
     check(vuelve, 'desde el encabezado de ONs se vuelve a USD');
+    // Los datos que se pasan las dos páginas.
+    const datos = await page.evaluate(async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      onsPedirDatos();
+      for (let i = 0; i < 120 && !ONS_BONOS; i++) await espera(250);
+      return ONS_BONOS ? { n: ONS_BONOS.size, conFlujos: [...ONS_BONOS.values()].filter(o => o.flujos.length).length } : null;
+    });
+    check(datos && datos.n > 50 && datos.conFlujos === datos.n, 'ONs manda su lista con los flujos', JSON.stringify(datos));
+    const tc = await page.evaluate(() => { onsCompartir(); return dlkTCHoy(); });
+    const a3500 = await ons.waitForFunction(v => DE_BONOSAR.a3500 && Math.abs(DE_BONOSAR.a3500.valor - v) < 1e-6 && DE_BONOSAR.soberanos.length > 0, tc, { timeout: 5000 })
+      .then(() => true, () => false);
+    check(a3500, 'ONs recibe el A3500 y los bonos del Tesoro de acá');
+    const uso = await page.evaluate(async () => {
+      const out = {}, real = ONS_BONOS, liq = fmtDate(addHabiles(parseDate(hoyAR()), 1));
+      const en = a => fmtDate(new Date(parseDate(liq).getTime() + a * 365 * 86400000));
+      try {
+        ONS_BONOS = new Map([['PRUEO', { ticker: 'PRUEO', emisor: 'Prueba', dl: false, vto: en(2), precio: 100, tir: 8, md: 1.85, mercado: true, flujos: [[en(1), 8], [en(2), 108]] }]]);
+        const e = cartEvaluar({ inst: 'ON|PRUEO', vn: 1000 }, liq);
+        out.cartera = e.precio === 100 && e.moneda === 'USD' && e.propia.v === 8 && e.flujos.length === 2 && !e.error;
+        out.lista = cartCatalogo().some(x => x.inst === 'ON|PRUEO' && /Prueba/.test(x.l));
+        const f = await curvasFetchSnapshot(hoyAR(), 'ON');
+        out.curva = f.length === 1 && f[0].tir === 8 && f[0].sector === 'ON';
+        // Un cupón de 8 baja el precio de 108 a 100: no es una pérdida. Se paga el 13/11 y el
+        // precio a 24 horas del 12 ya no lo incluye. El 13 no operó: repite.
+        const m = onsSerie({ flujos: [['2026-11-13', 8]] }, [['2026-11-11', 108], ['2026-11-12', 100]], ['2026-11-11', '2026-11-12', '2026-11-13']);
+        out.serie = m.get('2026-11-11').p === 108 && m.get('2026-11-12').p === 108 && m.get('2026-11-12').px === 100 && m.get('2026-11-13').px === 100;
+        out.feriados = FERIADOS_ONS.length > 10 && FERIADOS_ONS.every(d => FERIADOS_FECHA.has(d));
+      } catch (e) { out.err = e.message; } finally { ONS_BONOS = real; }
+      return out;
+    });
+    check(uso.cartera && uso.lista, 'una ON se valúa en Cartera y está en la lista', JSON.stringify(uso));
+    check(uso.curva === true, 'las ONs están en las curvas en dólares', JSON.stringify(uso));
+    check(uso.serie === true, 'ONs: el corte de cupón no cuenta como pérdida', JSON.stringify(uso));
+    check(uso.feriados === true, 'los feriados cargados en ONs valen acá', JSON.stringify(uso));
     await page.evaluate(() => switchSection('pesos'));
   }
 
