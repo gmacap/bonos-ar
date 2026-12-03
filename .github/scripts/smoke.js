@@ -6502,12 +6502,14 @@ const omitir = (label, motivo) =>
     check(ts.custom && ts.reset, 'tocar un nodo pasa a personalizado y mueve sólo ese nodo; restablecer vuelve al paralelo');
   }
 
-  // Cobertura: la de mínima varianza, con la historia de precios, en las dos
-  // secciones.
-  console.log('\nCartera: cobertura');
-  const cob = await page.evaluate(async () => {
+  // Riesgo: la cartera de la mesa, la misma desde las dos secciones, y la
+  // cobertura de mínima varianza con la historia de precios.
+  console.log('\nRiesgo');
+  const rg = await page.evaluate(async () => {
     const out = {};
-    // Sintéticos. A = 2·B: correlación 1, delta 2, no queda nada.
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const esperar = async (fn, ms) => { for (let k = 0; k < ms / 250 && !fn(); k++) await espera(250); return fn(); };
+    // Cobertura, sintéticos. A = 2·B: correlación 1, delta 2, no queda nada.
     const fechas = Array.from({ length: 100 }, (_, i) => '2026-' + String(1 + Math.floor(i / 28)).padStart(2, '0') + '-' + String(1 + i % 28).padStart(2, '0'));
     const ruido = i => Math.sin(i * 1.7) + 0.5 * Math.cos(i * 0.31);
     const serie = f => new Map(fechas.map((d, i) => [d, f(i)]));
@@ -6528,52 +6530,115 @@ const omitir = (label, motivo) =>
     const m = new Map([['2026-01-05', { p: 100, md: 3, tir: 10 }], ['2026-01-06', { p: 95, md: 3, tir: 10 }], ['2026-01-07', { p: 90, md: 3, tir: 11.8 }]]);
     const dP = cobCambios(m, cal, true);
     out.cupon = !dP.has('2026-01-06') && dP.get('2026-01-07') === -5 && cobCambios(m, cal, false).has('2026-01-06');
-    // En vivo, desde las dos secciones.
-    const esperar = async (fn, ms) => { for (let k = 0; k < ms / 250 && !fn(); k++) await new Promise(r => setTimeout(r, 250)); return fn(); };
-    for (const [sec, p, ir] of [['ars', 'cart', () => { switchSection('pesos'); switchTab('cartera'); }], ['usd', 'ucart', () => { switchSection('usd'); switchUsdTab('usd-cartera'); }]]) {
+    // El riesgo de la cartera, sintético: los aportes suman el riesgo, que es el
+    // desvío del resultado de la ventana; una posición sin historia queda afuera.
+    const f2 = Array.from({ length: 300 }, (_, i) => new Date(Date.UTC(2025, 0, 2 + i)).toISOString().slice(0, 10));
+    const x = i => Math.sin(i * 1.3) * 1000, y = i => Math.cos(i * 0.7) * 600;
+    const M = mesaMedir([
+      { pos: { inst: 'A' }, r: new Map(f2.map((f, i) => [f, x(i)])) },
+      { pos: { inst: 'B' }, r: new Map(f2.map((f, i) => [f, 0.5 * x(i) + y(i)])) },
+      { pos: { inst: 'C' }, r: new Map(f2.slice(0, 10).map(f => [f, 1])) },
+    ], 60);
+    const pnl = f2.map((f, i) => 1.5 * x(i) + y(i));
+    out.medir = M.n === 300 && Math.abs(M.aportes.reduce((a, q) => a + q.aporte, 0) - M.sigma) < 1e-6 && M.sigma <= M.sumaSolo + 1e-9
+      && Math.abs(M.sigma - Math.sqrt(cobVar(pnl.slice(-60)))) < 1e-6 && M.v99 >= M.v95 && Math.abs(M.peor.v - Math.min(...pnl)) < 1e-6
+      && M.sinHist.length === 1 && M.sinHist[0].inst === 'C' && M.pctl >= 0 && M.pctl <= 1 && M.nRoll > 200;
+    // Sin acceso: el aviso, y ninguna posición.
+    switchSection('pesos'); switchTab('mesa');
+    await esperar(() => (document.getElementById('mesa-aviso') || {}).style && document.getElementById('mesa-aviso').style.display === 'block', 8000);
+    out.sinAcceso = MESA.sinAcceso && /autorizadas/.test(document.getElementById('mesa-aviso').textContent) && !document.querySelector('#mesa-tbody tr[data-inst]');
+    // El equipo (simulado) con una cartera de ejemplo, sin escribir en la base.
+    const antes = BRIEF_EQUIPO;
+    BRIEF_EQUIPO = true;
+    try {
+      const liq = bopFmtDate(G_LIQ || addHabiles(TODAY, 1)), cat = cartCatalogo();
+      const conPrecio = f => cat.filter(q => q.fam === f).map(q => q.inst).find(i => { const ev = cartEvaluar({ inst: i, vn: 100 }, liq); return !ev.error && ev.precio > 0; });
+      const usd = conPrecio('BON'), ars = conPrecio('CER') || conPrecio('TF');
+      if (!usd || !ars) out.sinPrecios = true;
+      else {
+        Object.assign(MESA, { ts: Date.now(), sinAcceso: false, falta: false, error: null, aviso: '', capital: 20e6, pos: [{ inst: usd, vn: 1e6 }, { inst: ars, vn: -2e8 }] });
+        MESA_FIRMA.ars = MESA_FIRMA.usd = null;
+        await mesaRender('ars', true);
+        const R = MESA_RES && MESA_RES.riesgo, msg = document.getElementById('mesa-mensaje').textContent;
+        out.ars = {
+          filas: document.querySelectorAll('#mesa-tbody tr[data-inst]').length === 2,
+          tiles: document.querySelectorAll('#mesa-tiles > div').length === 7,
+          riesgo: !!(R && R.sigma > 0) && Math.abs(R.aportes.reduce((a, q) => a + q.aporte, 0) - R.sigma) < 1e-6 * R.sigma,
+          vendido: [...document.querySelectorAll('#mesa-tbody tr[data-inst]')].some(tr => /Vendido/.test(tr.textContent)),
+          msg: /^Riesgo al \d\d\/\d\d: usamos US\$/.test(msg) && /VaR 95%/.test(msg) && (!(_mesaMep > 0) || /MEP sube 1%, los pesos ganan/.test(msg)),
+          soloLee: getComputedStyle(document.getElementById('mesa-form')).display === 'none' && document.getElementById('mesa-capital').disabled,
+        };
+        // La misma desde dólares.
+        switchSection('usd'); switchUsdTab('usd-mesa');
+        await esperar(() => (document.getElementById('umesa-mensaje') || {}).textContent === msg, 15000);
+        out.misma = document.getElementById('umesa-mensaje').textContent === msg && document.querySelectorAll('#umesa-tbody tr[data-inst]').length === 2;
+        await esperar(() => document.querySelector('#umesa-cob-b tr[data-inst]'), 30000);
+        out.cobCartera = MESA.pos.some(q => q.inst === cobPref().inst);
+      }
+    } finally {
+      BRIEF_EQUIPO = antes;
+      Object.assign(MESA, { ts: 0, pos: [] }); MESA_RES = null; MESA_RIESGO_CACHE = null; MESA_FIRMA.ars = MESA_FIRMA.usd = null;
+      if (COB_PREF) { COB_PREF.inst = null; COB_PREF.elegida = false; }
+    }
+    // La cobertura en vivo, desde las dos secciones: un bono en pesos se cubre
+    // con pesos y uno en dólares con dólares.
+    for (const [sec, p, ir] of [['ars', 'mesa', () => { switchSection('pesos'); switchTab('mesa'); }], ['usd', 'umesa', () => { switchSection('usd'); switchUsdTab('usd-mesa'); }]]) {
       ir();
       const hay = await esperar(() => document.querySelector('#' + p + '-cob-b tr[data-inst]'), 30000);
-      const G = COB_CALC[sec];
-      if (!hay || !G) { out[sec] = { sinDatos: true }; continue; }
-      const P = cobPref(sec), T = cobTabla(G, P.inst, +P.w);
-      const filas = [...document.querySelectorAll('#' + p + '-cob-b tr[data-inst]')];
-      const M = COB_MAT[sec];
+      if (!hay || !COB_CALC.ARS || !COB_CALC.USD) { out[sec] = { sinDatos: true }; continue; }
+      const mon = sec === 'ars' ? 'ARS' : 'USD', G = COB_CALC[mon];
+      await cobSet(sec, 'inst', G.insts[Math.floor(G.insts.length / 2)].inst);
+      const P = cobPref(), T = cobTabla(G, P.inst, +P.w), Mt = COB_MAT[sec];
       let sim = 0, prod = 0;
-      for (let i = 0; i < M.L.length; i++) for (let j = 0; j < M.L.length; j++) {
-        const a = M.V[i][j], b = M.V[j][i];
+      for (let i = 0; i < Mt.L.length; i++) for (let j = 0; j < Mt.L.length; j++) {
+        const a = Mt.V[i][j], b = Mt.V[j][i];
         if (!a || a.diag) continue;
         sim = Math.max(sim, Math.abs(a.rho - b.rho)); prod = Math.max(prod, Math.abs(a.delta * b.delta - a.rho * a.rho));
       }
-      out[sec] = {
-        filas: filas.length === T.filas.length && T.filas.length > 0,
+      out[sec] = Object.assign(out[sec] || {}, {
+        cobFilas: document.querySelectorAll('#' + p + '-cob-b tr[data-inst]').length === T.filas.length && T.filas.length > 0,
         orden: T.filas.every((f, i) => !i || f.queda >= T.filas[i - 1].queda),
-        moneda: G.insts.every(x => COB_GRUPOS[sec].includes(x.fam)) && T.filas.every(f => CART_FAMS[f.B.fam].moneda === CART_FAMS[T.A.fam].moneda),
+        moneda: T.filas.every(f => CART_FAMS[f.B.fam].moneda === mon) && G.insts.every(q => COB_GRUPOS[mon].includes(q.fam)),
         sinHoy: G.fin < hoyAR(),
-        matriz: M.L.length === G.insts.length && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === M.L.length && sim < 1e-12 && prod < 1e-9,
-        resumen: document.getElementById(p + '-cob-res').textContent.includes(T.A.ticker),
-        copiar: !!document.getElementById(p + '-cob-copiar'),
-      };
-      // Elegir otra posición desde la matriz cambia la tabla; la familia filtra la matriz.
-      const otro = G.insts.find(x => x.inst !== P.inst);
+        matriz: Mt.L.length === G.insts.length && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === Mt.L.length && sim < 1e-12 && prod < 1e-9,
+        resumen: document.getElementById(p + '-cob-res').textContent.includes(T.A.ticker) && !!document.getElementById(p + '-cob-copiar'),
+      });
+      const otro = G.insts.find(q => q.inst !== P.inst);
       await cobSet(sec, 'inst', otro.inst);
       out[sec].elegir = document.getElementById(p + '-cob-pos').value === otro.inst && !document.querySelector('#' + p + '-cob-b tr[data-inst="' + otro.inst + '"]');
-      const fam = COB_GRUPOS[sec][0];
+      const fam = COB_GRUPOS[mon][0];
       await cobSet(sec, 'fam', fam);
-      out[sec].familia = COB_MAT[sec].L.every(x => x.fam === fam);
+      out[sec].familia = COB_MAT[sec].L.every(q => q.fam === fam) && [...document.getElementById(p + '-cob-fam').options].every(o => !o.value || COB_GRUPOS[mon].includes(o.value));
       await cobSet(sec, 'fam', '');
     }
+    // La cobertura elegida es la misma desde las dos secciones.
+    switchSection('pesos'); switchTab('mesa');
+    await esperar(() => document.getElementById('mesa-cob-pos').value === cobPref().inst, 15000);
+    out.mismaCob = document.getElementById('mesa-cob-pos').value === cobPref().inst && document.getElementById('umesa-cob-pos').value === cobPref().inst;
+    out.carteraSinCob = !document.getElementById('cart-cob') && !document.getElementById('ucart-cob');
     return out;
   });
-  check(cob.exacta && cob.formula, 'cobertura: delta = corr × σ posición / σ cobertor, y queda √(1 − corr²)', JSON.stringify(cob));
-  check(cob.historia, 'cobertura: en la historia, una cobertura exacta deja cero y la de DV01 1 a 1 deja la mitad', JSON.stringify(cob));
-  check(cob.cupon, 'cobertura: la rueda de corte de cupón no entra; la que explica la TIR, sí', JSON.stringify(cob));
-  for (const sec of ['ars', 'usd']) {
-    const x = cob[sec] || {};
-    if (x.sinDatos) { omitir('cobertura en ' + sec, 'sin historia de precios'); continue; }
-    check(x.filas && x.orden && x.moneda && x.sinHoy, `cobertura en ${sec}: una fila por cobertor de la misma moneda, de menos a más riesgo, sin la rueda de hoy`, JSON.stringify(x));
-    check(x.matriz && x.resumen && x.copiar, `cobertura en ${sec}: la matriz es simétrica y delta × delta inverso = corr²`, JSON.stringify(x));
-    check(x.elegir && x.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla y la familia filtra la matriz`, JSON.stringify(x));
+  check(rg.exacta && rg.formula, 'cobertura: delta = corr × σ posición / σ cobertor, y queda √(1 − corr²)', JSON.stringify(rg));
+  check(rg.historia, 'cobertura: en la historia, una cobertura exacta deja cero y la de DV01 1 a 1 deja la mitad', JSON.stringify(rg));
+  check(rg.cupon, 'cobertura: la rueda de corte de cupón no entra; la que explica la TIR, sí', JSON.stringify(rg));
+  check(rg.medir, 'riesgo: los aportes suman el riesgo de la cartera, el desvío de la ventana; sin historia queda afuera', JSON.stringify(rg));
+  check(rg.sinAcceso, 'riesgo: sin acceso se avisa y no se ve ninguna posición', JSON.stringify(rg));
+  if (rg.sinPrecios) omitir('riesgo con una cartera de ejemplo', 'sin precios de Bonares o de CER');
+  else {
+    const a = rg.ars || {};
+    check(a.filas && a.tiles && a.riesgo && a.vendido, 'riesgo: una fila por posición, siete tarjetas, y los aportes suman el riesgo', JSON.stringify(a));
+    check(a.msg, 'riesgo: el mensaje del día dice cuánto se usa, el VaR y qué pasa con el MEP', JSON.stringify(a));
+    check(a.soloLee, 'riesgo: quien no es admin la ve sin poder cargar', JSON.stringify(a));
+    check(rg.misma && rg.cobCartera, 'riesgo: la misma cartera desde pesos y dólares, y la cobertura abre en una posición de la cartera', JSON.stringify(rg));
   }
+  for (const sec of ['ars', 'usd']) {
+    const q = rg[sec] || {};
+    if (q.sinDatos) { omitir('cobertura en ' + sec, 'sin historia de precios'); continue; }
+    check(q.cobFilas && q.orden && q.moneda && q.sinHoy, `cobertura en ${sec}: una fila por cobertor de la misma moneda, de menos a más riesgo, sin la rueda de hoy`, JSON.stringify(q));
+    check(q.matriz && q.resumen, `cobertura en ${sec}: la matriz es simétrica y delta × delta inverso = corr²`, JSON.stringify(q));
+    check(q.elegir && q.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla y la familia filtra la matriz`, JSON.stringify(q));
+  }
+  check(rg.mismaCob && rg.carteraSinCob, 'la cobertura vive en Riesgo, la misma desde las dos secciones, y ya no en Cartera', JSON.stringify(rg));
 
   // Bonos en dólares sin precio en la Cartera de Pesos: se piden solos.
   const cartUsd = await page.evaluate(async () => {
@@ -7111,7 +7176,7 @@ const omitir = (label, motivo) =>
   }
 
   // La barra de solapas, agrupada: Resumen, Análisis, Calculadoras, Gráficos,
-  // Proyecciones y Comentario en pesos; lo mismo en dólares sin Proyecciones.
+  // Proyecciones, Riesgo y Comentario en pesos; lo mismo en dólares sin Proyecciones.
   console.log('\nBarra de solapas agrupada');
   const nav = await page.evaluate(async () => {
     const out = {};
@@ -7146,9 +7211,9 @@ const omitir = (label, motivo) =>
     out.valorPesos = !!document.querySelector('#nav-pesos .nav-menu #nav-valor') && !document.querySelector('#nav-usd [onclick*="valor"]');
     return out;
   });
-  check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Proyecciones|Comentario|Calendario'
-        && nav.usd === 'Resumen|Análisis|Calculadoras|Gráficos|Comentario',
-        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Proyecciones y Comentario', `${nav.pesos} · ${nav.usd}`);
+  check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Proyecciones|Riesgo|Comentario|Calendario'
+        && nav.usd === 'Resumen|Análisis|Calculadoras|Gráficos|Riesgo|Comentario',
+        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd}`);
   check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
         'nav-usd:Análisis=usd-forwards,usd-retornos,usd-cartera,usd-spreadleg,usd-licitaciones,usd-futuros,usd-liquidez,usd-riesgo', 'nav-usd:Calculadoras=usd-bonares,usd-globales,usd-bopreales,usd-equiv,usd-sintusd,usd-descuento,usd-fx',
@@ -7195,7 +7260,7 @@ const omitir = (label, motivo) =>
   console.log('\nSolapas en desarrollo: sólo para admins');
   const dev = await page.evaluate(() => {
     const vis = id => { const el = document.getElementById(id); return !!el && getComputedStyle(el).display !== 'none'; };
-    const ids = ['nav-comentario', 'nav-usd-comentario'];
+    const ids = ['nav-comentario', 'nav-usd-comentario', 'nav-mesa', 'nav-usd-mesa'];
     const sinSesion = ids.map(vis);
     // Admin simulado, sincrónico y restaurado en la misma llamada: nada escribe
     // localStorage en el medio, así que la sincronización con Supabase no se entera.
@@ -7217,7 +7282,7 @@ const omitir = (label, motivo) =>
     const otros = ['nav-breakeven', 'nav-proyecciones', 'nav-series-ars', 'nav-usd-series', 'nav-cartera', 'nav-usd-cartera'].map(vis);
     return { sinSesion, conAdmin, restaurado, trasPesos, trasUsd, otros, admin: !!isAdmin() };
   });
-  check(dev.sinSesion.every(v => !v), 'sin sesión no se ve Comentario; la Cartera sí', JSON.stringify(dev.sinSesion));
+  check(dev.sinSesion.every(v => !v), 'sin sesión no se ven Comentario ni Riesgo; la Cartera sí', JSON.stringify(dev.sinSesion));
   check(dev.conAdmin.every(v => v), 'el admin sí las ve', JSON.stringify(dev.conAdmin));
   check(dev.restaurado.every(v => !v) && !dev.admin, 'al dejar de ser admin se vuelven a ocultar', JSON.stringify(dev.restaurado));
   check(dev.trasPesos === 'breakeven' && dev.trasUsd === 'usd-resumen',
