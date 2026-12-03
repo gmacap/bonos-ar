@@ -881,6 +881,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     </div>
   </div>
   <button class="nav-tab" id="nav-proyecciones" onclick="switchTab('proyecciones')">Proyecciones</button>
+  <button class="nav-tab nav-equipo" id="nav-mesa" onclick="switchTab('mesa')" style="display:none">Riesgo</button>
   <button class="nav-tab nav-equipo" id="nav-comentario" onclick="switchTab('comentario')" style="display:none">Comentario</button>
   <div class="nav-grupo" style="margin-left:auto" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
     <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Calendario<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
@@ -924,6 +925,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
       <button class="nav-tab" role="menuitem" id="nav-usd-series" onclick="switchUsdTab('usd-series')">Series</button>
     </div>
   </div>
+  <button class="nav-tab nav-equipo" id="nav-usd-mesa" onclick="switchUsdTab('usd-mesa')" style="display:none">Riesgo</button>
   <button class="nav-tab nav-equipo" id="nav-usd-comentario" onclick="switchUsdTab('usd-comentario')" style="display:none">Comentario</button>
 </nav>
 <!-- USD sub-bar: currency selector + price status -->
@@ -2567,6 +2569,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 <div id="page-curvas-ars" style="display:none;height:calc(100vh - 64px);flex-direction:column;overflow:hidden;"></div>
 <div id="page-series-ars" style="display:none;height:calc(100vh - 64px);flex-direction:column;overflow:hidden;"></div>
 <div id="page-comentario" style="display:none;height:calc(100vh - var(--alto-barras));overflow-y:auto;padding:1.5rem 2rem;"></div>
+<div id="page-mesa" style="display:none;height:calc(100vh - var(--alto-barras));overflow-y:auto"></div>
 
 <!-- USD PAGES -->
 <div id="page-usd-resumen"   class="pg"></div>
@@ -2606,6 +2609,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 </div>
 <div id="page-usd-retornos" class="pg" style="overflow-y:auto"></div>
 <div id="page-usd-cartera" class="pg" style="overflow-y:auto"></div>
+<div id="page-usd-mesa" class="pg" style="overflow-y:auto"></div>
 <div id="page-usd-licitaciones" class="pg" style="overflow-y:auto"></div>
 <div id="page-usd-futuros" class="pg" style="overflow-y:auto"></div>
 <div id="page-usd-liquidez" class="pg" style="overflow-y:auto"></div>
@@ -6400,13 +6404,13 @@ function renderChart(){
 let currentTab='lecap';
 let currentSection='pesos';
 let currentUsdTab='usd-resumen';
-const USD_TABS=['usd-resumen','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-comentario'];
+const USD_TABS=['usd-resumen','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-mesa','usd-comentario'];
 
 function hideAllPages(){
   const ids=['lecap-workspace','chart-area','page-cer','page-feriados',
     'page-proyecciones','page-breakeven','page-tamar','page-forwards',
     'page-dlk','page-sintetico','page-calendario','page-curvas-ars','page-series-ars',
-    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor'];
+    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor'];
   ids.forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   USD_TABS.forEach(t=>{const p=document.getElementById('page-'+t);if(p)p.style.display='none';});
 }
@@ -6488,6 +6492,7 @@ function switchUsdTab(tab){
   if(tab==='usd-forwards') usdFwdRecalc();
   if(tab==='usd-retornos') retInit('usd');
   if(tab==='usd-cartera') cartInit('usd');
+  if(tab==='usd-mesa') mesaInit('usd');
   if(tab==='usd-licitaciones') licInit('usd');
   if(tab==='usd-futuros') futInit('usd');
   if(tab==='usd-liquidez') liqInit('usd');
@@ -6564,6 +6569,9 @@ function switchTab(tab){
   } else if(tab==='cartera'){
     document.getElementById('page-cartera').style.display='block';
     cartInit('ars');
+  } else if(tab==='mesa'){
+    document.getElementById('page-mesa').style.display='block';
+    mesaInit('ars');
   } else if(tab==='licitaciones'){
     document.getElementById('page-licitaciones').style.display='block';
     licInit('ars');
@@ -11515,6 +11523,7 @@ function beRefreshIfVisible(){
   if(currentTab==='pxcierre'){try{pxcRender();pxcResolver();}catch(e){console.warn('[px cierre]',e.message);}return;}
   if(currentTab==='retornos'){try{retRender('ars');}catch(e){console.warn('[retornos]',e.message);}return;}
   if(currentTab==='cartera'){try{cartRender('ars');}catch(e){console.warn('[cartera]',e.message);}return;}
+  if(currentTab==='mesa'){try{mesaRepintarTodo();}catch(e){console.warn('[riesgo]',e.message);}return;}
   if(currentTab==='licitaciones'){licRefrescar();return;}
   if(currentTab==='futuros'){futRefrescar();return;}
   if(currentTab==='sintusd'){susRefrescar();return;}
@@ -21949,6 +21958,7 @@ async function usdRefreshPrices(){
       if(currentSection==='usd'&&currentUsdTab==='usd-retornos')try{retRender('usd');}catch(e){console.warn('[retornos]',e.message);}
       if(currentSection==='usd'&&currentUsdTab==='usd-cartera')try{cartRender('usd');}catch(e){console.warn('[cartera]',e.message);}
       if(currentSection==='pesos'&&currentTab==='cartera')try{cartRender('ars');}catch(e){console.warn('[cartera]',e.message);}
+      if(currentSection==='usd'&&currentUsdTab==='usd-mesa'||currentSection==='pesos'&&currentTab==='mesa')try{mesaRepintarTodo();}catch(e){console.warn('[riesgo]',e.message);}
       if(currentSection==='usd'&&currentUsdTab==='usd-licitaciones')licRefrescar();
       if(currentSection==='usd'&&currentUsdTab==='usd-futuros')futRefrescar();
       if(currentSection==='usd'&&currentUsdTab==='usd-sintusd')susRefrescar();
@@ -23708,7 +23718,7 @@ function cartPedirUsd(c){
   if(!BOP_BONDS.length)bopLoad();
   Promise.resolve().then(()=>usdRefreshPrices())
     .catch(e=>console.warn('[cartera] dólares:',e.message))
-    .finally(()=>{CART_USD_PIDIENDO=false;cartRepintarTodo();});
+    .finally(()=>{CART_USD_PIDIENDO=false;cartRepintarTodo();try{mesaRepintarTodo();}catch(e){}});
 }
 
 // Una posición: precio, valor, tasas, flujos para repreciar y factor.
@@ -24256,34 +24266,6 @@ function cartPaginaHTML(sec){
         <div id="${p}-fact"></div>
       </section>
     </div>
-    <section id="${p}-cob">
-      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="${tit}">Cobertura</span>
-        <span style="${sub}">cuántos nominales de otro bono vender para cubrir una posición, y cuánto riesgo queda · ${sec==='usd'?'hard dollar con hard dollar':'pesos con pesos'}, con la historia de precios</span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:10px">
-        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Posición</span>
-          <select id="${p}-cob-pos" style="${sel};min-width:200px" onchange="cobSet('${sec}','inst',this.value)"></select></label>
-        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Lado</span>
-          <select id="${p}-cob-lado" style="${sel}" onchange="cobSet('${sec}','lado',this.value)"><option value="c">Comprado</option><option value="v">Vendido</option></select></label>
-        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Nominales</span>
-          <input type="text" inputmode="decimal" id="${p}-cob-vn" style="${sel};width:140px;text-align:right" oninput="cartVnTipear(this)" onchange="cobSet('${sec}','vn',this.value)" onkeydown="if(event.key==='Enter')this.blur()"></label>
-        <label style="display:flex;flex-direction:column;gap:3px" title="Cuántas ruedas para atrás se usan para la correlación y el delta"><span style="${lbl}">Ventana</span>
-          <select id="${p}-cob-w" style="${sel}" onchange="cobSet('${sec}','w',this.value)"><option value="20">20 ruedas</option><option value="60">60 ruedas</option><option value="120">120 ruedas</option></select></label>
-      </div>
-      <div id="${p}-cob-res" style="font-size:var(--fs11);color:var(--text2);margin-bottom:8px;line-height:1.6;max-width:1100px"></div>
-      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:900px">
-        <thead id="${p}-cob-h"></thead><tbody id="${p}-cob-b"></tbody></table></div>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin:18px 0 8px">
-        <span style="${tit}">Matrices</span>
-        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Matriz</span>
-          <select id="${p}-cob-mat" style="${sel}" onchange="cobSet('${sec}','mat',this.value)">${Object.entries(COB_MATRICES).map(([k,m])=>`<option value="${k}">${m.l}</option>`).join('')}</select></label>
-        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Familia</span>
-          <select id="${p}-cob-fam" style="${sel}" onchange="cobSet('${sec}','fam',this.value)"><option value="">Todas</option>${COB_GRUPOS[sec].map(k=>`<option value="${k}">${CART_FAMS[k].l}</option>`).join('')}</select></label>
-        <button class="btn" id="${p}-cob-copiar" style="padding:3px 9px;font-size:var(--fs10)" onclick="cobCopiarMatriz('${sec}')">⧉ Copiar matriz</button>
-        <span id="${p}-cob-aviso" style="${sub}"></span>
-      </div>
-      <div style="overflow:auto;max-height:560px;max-width:100%;border:1px solid var(--border);border-radius:4px"><table id="${p}-cob-m" style="border-collapse:separate;border-spacing:0;font-family:var(--mono);font-size:var(--fs10)"></table></div>
-      <div id="${p}-cob-nota" style="font-size:var(--fs10);color:var(--text3);line-height:1.6;margin-top:8px;max-width:1100px"></div>
-    </section>
     <section>
       <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="${tit}">Escenarios de tasas</span>
         <span style="${sub}">reprecio instantáneo: cuántos pb se mueve cada plazo de la curva, y cada bono se revalúa con sus flujos, sin aproximar por duración</span></div>
@@ -24434,7 +24416,6 @@ function cartPintar(sec,res){
   }).join(''):'<div style="color:var(--text3);font-size:var(--fs11)">—</div>';
   CART_RES[sec]=res;
   try{cartTsRender(sec);}catch(e){console.warn('[cartera] tasas:',e.message);}
-  cobRender(sec).catch(e=>console.warn('[cartera] cobertura:',e.message));
 }
 
 function cartPintarVaR(sec,res,v){
@@ -24459,22 +24440,23 @@ function cartCSV(){
 }
 
 // ── Cobertura ────────────────────────────────────────────────────────────────
-// Cuántos nominales de otro bono vender para cubrir una posición, y cuánto
-// riesgo queda. Es la cobertura de mínima varianza: la pendiente de las
-// variaciones diarias de precio de la posición contra las del cobertor,
+// Vive en la solapa Riesgo. Cuántos nominales de otro bono vender para cubrir
+// una posición, y cuánto riesgo queda. Es la cobertura de mínima varianza: la
+// pendiente de las variaciones diarias de precio de la posición contra las del
+// cobertor,
 //   delta = corr × σ(ΔP posición) / σ(ΔP cobertor)
 // en nominales del cobertor por nominal de la posición. El riesgo que queda es
 // √(1 − corr²) del desvío sin cubrir.
 //
-// Las variaciones son absolutas, por 100 VN y en la moneda de cada bono: pesos
-// con pesos y hard dollar con hard dollar, sin mezclar el dólar. Salen del
-// archivo diario (bond_price_snapshots) desde enero de 2025, sin la rueda de
-// hoy, que es una foto parcial. La rueda en que el precio cae por un cupón o
-// una amortización no se usa: el precio baja más de lo que explica la TIR
-// (−precio × MD × ΔTIR), en más de 0,6 o del 1,2% del precio. La convexidad
-// deja ese residuo siempre positivo, así que las ruedas grandes de mercado
-// quedan. En dollar linked la TIR es en dólares y el precio en pesos: ahí no se
-// filtra (son cupón cero).
+// Las variaciones son absolutas, por 100 VN y en la moneda de cada bono: un bono
+// en pesos se cubre con pesos y uno en dólares con hard dollar, sin mezclar el
+// dólar. Salen del archivo diario (bond_price_snapshots) desde enero de 2025,
+// sin la rueda de hoy, que es una foto parcial. La rueda en que el precio cae
+// por un cupón o una amortización no se usa: el precio baja más de lo que
+// explica la TIR (−precio × MD × ΔTIR), en más de 0,6 o del 1,2% del precio. La
+// convexidad deja ese residuo siempre positivo, así que las ruedas grandes de
+// mercado quedan. En dollar linked la TIR es en dólares y el precio en pesos:
+// ahí no se filtra (son cupón cero).
 //
 // "En la historia" es lo que pasó de verdad: cada 20 ruedas se estima la
 // cobertura con la ventana anterior, se mantiene las 20 siguientes y se mide el
@@ -24482,34 +24464,35 @@ function cartCSV(){
 // ser bastante más que lo que promete √(1 − corr²). La de DV01 hace lo mismo
 // con los nominales que igualan el DV01 (precio × MD) de las dos en esa fecha:
 // supone que las dos TIR se mueven igual.
-var COB_DESDE='2025-01-01',COB_H=20,COB_TTL=60*60*1000,COB_LS='bonosAR_cobertura_v1';
-var COB_GRUPOS={ars:['TF','CER','TAMAR','DUAL','DLK'],usd:['BON','GLO','BOP']};
+var COB_DESDE='2025-01-01',COB_H=20,COB_TTL=60*60*1000,COB_LS='bonosAR_cobertura_v2';
+var COB_GRUPOS={ARS:['TF','CER','TAMAR','DUAL','DLK'],USD:['BON','GLO','BOP']};
 var COB_MATRICES={
   rho:{l:'Correlación',copia:'Correlación'},
   delta:{l:'Delta (VN de la columna por VN de la fila)',copia:'Delta: VN de la columna por VN de la fila'},
   queda:{l:'Riesgo que queda',copia:'Riesgo que queda (%)'},
 };
 var COB_DATOS=new Map();          // sector → {ts, prom}: la historia, por ticker y fecha
-var COB_CALC={ars:null,usd:null}; // las variaciones del grupo, ya calculadas
+var COB_CALC={ARS:null,USD:null}; // las variaciones de cada moneda, ya calculadas
 var COB_FIRMA={ars:null,usd:null},COB_MAT={ars:null,usd:null},COB_PREF=null;
+try{localStorage.removeItem('bonosAR_cobertura_v1');}catch(e){}
 
-function cobPref(sec){
+function cobPref(){
   if(!COB_PREF){
-    COB_PREF={};
-    try{COB_PREF=JSON.parse(localStorage.getItem(COB_LS)||'{}')||{};}catch(e){COB_PREF={};}
+    try{COB_PREF=JSON.parse(localStorage.getItem(COB_LS)||'null');}catch(e){COB_PREF=null;}
+    COB_PREF={inst:null,vn:null,lado:null,w:60,mat:'rho',fam:'',...(COB_PREF||{})};
   }
-  COB_PREF[sec]={inst:null,vn:null,lado:'c',w:60,mat:'rho',fam:'',...(COB_PREF[sec]||{})};
-  return COB_PREF[sec];
+  return COB_PREF;
 }
 function cobSet(sec,k,v){
-  const P=cobPref(sec);
-  if(k==='inst'){P.inst=v;P.vn=null;}
+  const P=cobPref();
+  if(k==='inst'){P.inst=v;P.elegida=true;P.vn=null;P.lado=null;P.fam='';}
   else if(k==='vn'){const n=cartParseVn(v);P.vn=n>0?n:null;}
   else if(k==='w')P.w=+v||60;
   else P[k]=v;
-  try{localStorage.setItem(COB_LS,JSON.stringify(COB_PREF));}catch(e){}
+  try{localStorage.setItem(COB_LS,JSON.stringify(P));}catch(e){}
   return cobRender(sec,true);
 }
+function cobMoneda(inst){const F=CART_FAMS[String(inst||'').split('|')[0]];return F?F.moneda:null;}
 
 // La historia de un sector, una sola vez por hora.
 function cobTraerSector(s){
@@ -24533,9 +24516,9 @@ function cobTraerSector(s){
   return prom;
 }
 
-// Las variaciones diarias de una serie sobre el calendario del grupo, sin las
-// ruedas de corte de cupón o amortización. Sólo entre ruedas seguidas del
-// calendario: si al bono le falta una, esa variación no está.
+// Las variaciones diarias de una serie sobre un calendario, sin las ruedas de
+// corte de cupón o amortización. Sólo entre ruedas seguidas del calendario: si
+// al bono le falta una, esa variación no está.
 function cobCambios(m,cal,filtrar){
   const dP=new Map();
   for(let j=1;j<cal.length;j++){
@@ -24551,14 +24534,14 @@ function cobCambios(m,cal,filtrar){
   return dP;
 }
 
-async function cobGrupo(sec){
-  const cat=cartCatalogo().filter(x=>COB_GRUPOS[sec].includes(x.fam));
+async function cobGrupo(mon){
+  const cat=cartCatalogo().filter(x=>COB_GRUPOS[mon].includes(x.fam));
   const sectores=[...new Set(cat.map(x=>CART_FAMS[x.fam].hist))];
   const datos=await Promise.all(sectores.map(cobTraerSector));
   const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
   const hoy=hoyAR();
   const clave=[hoy,cat.map(x=>x.inst).join(','),sectores.map(s=>(COB_DATOS.get(s)||{}).ts).join(',')].join('|');
-  if(COB_CALC[sec]&&COB_CALC[sec].clave===clave)return COB_CALC[sec];
+  if(COB_CALC[mon]&&COB_CALC[mon].clave===clave)return COB_CALC[mon];
   const series=[],fechas=new Set();
   for(const x of cat){
     const m=porSector.get(CART_FAMS[x.fam].hist).get(x.ticker);
@@ -24573,8 +24556,8 @@ async function cobGrupo(sec){
     if(!ult)continue;      // sin precio en la última rueda archivada
     insts.push({...x,fin:ult,dP:cobCambios(x.m,cal,x.fam!=='DLK')});
   }
-  COB_CALC[sec]={clave,insts,fin,porInst:new Map(insts.map(x=>[x.inst,x]))};
-  return COB_CALC[sec];
+  COB_CALC[mon]={clave,mon,insts,fin,porInst:new Map(insts.map(x=>[x.inst,x]))};
+  return COB_CALC[mon];
 }
 
 function cobComunes(A,B){const out=[];for(const f of A.dP.keys())if(B.dP.has(f))out.push(f);return out;}
@@ -24655,61 +24638,103 @@ function cobMatriz(G,W,fam){
   return{L,V};
 }
 
-// Los nominales por defecto: los de la cartera, y si no está, lo que vale
-// US$ 1 M redondeado a dos cifras.
-function cobVnDefecto(sec,A){
-  const pos=cartActiva().pos.find(x=>x.inst===A.inst);
-  if(pos&&pos.vn>0)return pos.vn;
-  const mon=CART_FAMS[A.fam].moneda;
-  const valor=mon==='USD'?1e6:(_cartMep>0?1e6*_cartMep:null);
+// La posición por defecto: la que más riesgo aporta en la cartera de la mesa;
+// si no hay cartera, AL30.
+function cobInstDefecto(hay){
+  const R=MESA_RES&&MESA_RES.riesgo;
+  const cands=[...(R&&R.aportes?[...R.aportes].sort((a,b)=>Math.abs(b.aporte||0)-Math.abs(a.aporte||0)).map(a=>a.pos.inst):[]),
+    ...[...MESA.pos].sort((a,b)=>Math.abs(b.vn)-Math.abs(a.vn)).map(x=>x.inst),'BON|AL30'];
+  return cands.find(hay)||null;
+}
+// Los nominales por defecto: los de la cartera de la mesa, y si no está, lo
+// que vale US$ 1 M redondeado a dos cifras.
+function cobVnDefecto(A){
+  const pos=MESA.pos.find(x=>x.inst===A.inst);
+  if(pos&&pos.vn)return Math.abs(pos.vn);
+  const mon=CART_FAMS[A.fam].moneda,mep=_mesaMep||_cartMep;
+  const valor=mon==='USD'?1e6:(mep>0?1e6*mep:null);
   if(!valor||!(A.fin.p>0))return mon==='USD'?1e6:1e9;
   const vn=valor/A.fin.p*100,e=Math.pow(10,Math.floor(Math.log10(vn))-1);
   return Math.round(vn/e)*e;
 }
-// La posición por defecto: la más grande de la cartera en esta moneda; si no
-// hay, la de más historia y, entre ésas, la de mayor duration.
-function cobInstDefecto(sec,G){
-  const res=CART_RES[sec];
-  const enCart=res?res.ok.filter(x=>G.porInst.has(x.inst)).sort((a,b)=>b.valorVista-a.valorVista):[];
-  if(enCart.length)return enCart[0].inst;
-  return[...G.insts].sort((a,b)=>b.dP.size-a.dP.size||(b.fin.md||0)-(a.fin.md||0))[0].inst;
+
+function cobSeccionHTML(sec,p,st){
+  return`<section id="${p}-cob">
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="${st.tit}">Cobertura</span>
+        <span style="${st.sub}">cuántos nominales de otro bono vender para cubrir una posición, y cuánto riesgo queda · pesos con pesos y hard dollar con hard dollar, con la historia de precios</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:10px">
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Posición</span>
+          <select id="${p}-cob-pos" style="${st.sel};min-width:200px" onchange="cobSet('${sec}','inst',this.value)"></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Lado</span>
+          <select id="${p}-cob-lado" style="${st.sel}" onchange="cobSet('${sec}','lado',this.value)"><option value="c">Comprado</option><option value="v">Vendido</option></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Nominales</span>
+          <input type="text" inputmode="decimal" id="${p}-cob-vn" style="${st.sel};width:140px;text-align:right" oninput="cartVnTipear(this)" onchange="cobSet('${sec}','vn',this.value)" onkeydown="if(event.key==='Enter')this.blur()"></label>
+        <label style="display:flex;flex-direction:column;gap:3px" title="Cuántas ruedas para atrás se usan para la correlación y el delta"><span style="${st.lbl}">Ventana</span>
+          <select id="${p}-cob-w" style="${st.sel}" onchange="cobSet('${sec}','w',this.value)"><option value="20">20 ruedas</option><option value="60">60 ruedas</option><option value="120">120 ruedas</option></select></label>
+      </div>
+      <div id="${p}-cob-res" style="font-size:var(--fs11);color:var(--text2);margin-bottom:8px;line-height:1.6;max-width:1100px"></div>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:900px">
+        <thead id="${p}-cob-h"></thead><tbody id="${p}-cob-b"></tbody></table></div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin:18px 0 8px">
+        <span style="${st.tit}">Matrices</span>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Matriz</span>
+          <select id="${p}-cob-mat" style="${st.sel}" onchange="cobSet('${sec}','mat',this.value)">${Object.entries(COB_MATRICES).map(([k,m])=>`<option value="${k}">${m.l}</option>`).join('')}</select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Familia</span>
+          <select id="${p}-cob-fam" style="${st.sel}" onchange="cobSet('${sec}','fam',this.value)"></select></label>
+        <button class="btn" id="${p}-cob-copiar" style="padding:3px 9px;font-size:var(--fs10)" onclick="cobCopiarMatriz('${sec}')">⧉ Copiar matriz</button>
+        <span id="${p}-cob-aviso" style="${st.sub}"></span>
+      </div>
+      <div style="overflow:auto;max-height:560px;max-width:100%;border:1px solid var(--border);border-radius:4px"><table id="${p}-cob-m" style="border-collapse:separate;border-spacing:0;font-family:var(--mono);font-size:var(--fs10)"></table></div>
+      <div id="${p}-cob-nota" style="font-size:var(--fs10);color:var(--text3);line-height:1.6;margin-top:8px;max-width:1100px"></div>
+    </section>`;
 }
 
 async function cobRender(sec,forzar){
-  const S=CART_SEC[sec];if(!S)return;
+  const S=MESA_SEC[sec];if(!S)return;
   const p=S.p,b=document.getElementById(p+'-cob-b');
   if(!b)return;
   const act=document.activeElement;
   if(!forzar&&act&&act.closest&&act.closest('#'+p+'-cob'))return;
-  const P=cobPref(sec);
-  let G;
+  const P=cobPref();
+  let GG;
   try{
-    if(!COB_CALC[sec])b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Trayendo la historia de precios…</td></tr>`;
-    G=await cobGrupo(sec);
+    if(!COB_CALC.ARS||!COB_CALC.USD)b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Trayendo la historia de precios…</td></tr>`;
+    const[ars,usd]=await Promise.all([cobGrupo('ARS'),cobGrupo('USD')]);
+    GG={ARS:ars,USD:usd};
   }catch(e){
     b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">No se pudo traer la historia de precios (${betrEsc(e.message||String(e))}).</td></tr>`;
     return;
   }
-  if(!G.insts.length){b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Sin historia de precios.</td></tr>`;return;}
-  if(!P.inst||!G.porInst.has(P.inst))P.inst=cobInstDefecto(sec,G);
-  const A=G.porInst.get(P.inst),W=[20,60,120].includes(+P.w)?+P.w:60;
-  const vn=P.vn>0?P.vn:cobVnDefecto(sec,A);
-  const firma=JSON.stringify([G.clave,P.inst,vn,P.lado,W,P.mat,P.fam]);
+  const todos=[...GG.ARS.insts,...GG.USD.insts];
+  if(!todos.length){b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Sin historia de precios.</td></tr>`;return;}
+  const hay=i=>!!(i&&GG[cobMoneda(i)]&&GG[cobMoneda(i)].porInst.has(i));
+  // Mientras no se elija otra, la posición sigue a la cartera de la mesa.
+  if(!P.elegida||!hay(P.inst)){const d=cobInstDefecto(hay)||(GG.USD.insts[0]||GG.ARS.insts[0]).inst;if(d!==P.inst){P.inst=d;P.vn=null;P.lado=null;}}
+  const mon=cobMoneda(P.inst),G=GG[mon],A=G.porInst.get(P.inst),W=[20,60,120].includes(+P.w)?+P.w:60;
+  const enMesa=MESA.pos.find(x=>x.inst===P.inst);
+  const vn=P.vn>0?P.vn:cobVnDefecto(A);
+  const lado=P.lado||(enMesa&&enMesa.vn<0?'v':'c');
+  if(!G.porInst.has(P.inst))return;
+  if(P.fam&&!COB_GRUPOS[mon].includes(P.fam))P.fam='';
+  const firma=JSON.stringify([GG.ARS.clave,GG.USD.clave,P.inst,vn,lado,W,P.mat,P.fam,MESA.pos.map(x=>x.inst).join(',')]);
   if(!forzar&&firma===COB_FIRMA[sec]&&b.innerHTML)return;
   COB_FIRMA[sec]=firma;
   // Controles
   const pos=document.getElementById(p+'-cob-pos');
   if(pos){
-    pos.innerHTML=COB_GRUPOS[sec].map(f=>{
-      const xs=G.insts.filter(x=>x.fam===f);
-      return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}</option>`).join('')}</optgroup>`:'';
+    const deMesa=new Set(MESA.pos.map(x=>x.inst));
+    pos.innerHTML=[...COB_GRUPOS.ARS,...COB_GRUPOS.USD].map(f=>{
+      const xs=todos.filter(x=>x.fam===f);
+      return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}${deMesa.has(x.inst)?' · en cartera':''}</option>`).join('')}</optgroup>`:'';
     }).join('');
     pos.value=P.inst;
   }
+  const famSel=document.getElementById(p+'-cob-fam');
+  if(famSel)famSel.innerHTML=`<option value="">Todas (${mon==='USD'?'dólares':'pesos'})</option>`+COB_GRUPOS[mon].map(k=>`<option value="${k}">${CART_FAMS[k].l}</option>`).join('');
   const vnEl=document.getElementById(p+'-cob-vn');if(vnEl&&document.activeElement!==vnEl)vnEl.value=cartVnTxt(vn);
-  [['lado',P.lado],['w',String(W)],['mat',P.mat],['fam',P.fam]].forEach(([k,v])=>{const el=document.getElementById(`${p}-cob-${k}`);if(el)el.value=v;});
+  [['lado',lado],['w',String(W)],['mat',P.mat],['fam',P.fam]].forEach(([k,v])=>{const el=document.getElementById(`${p}-cob-${k}`);if(el)el.value=v;});
   // La tabla de coberturas
-  const mon=CART_FAMS[A.fam].moneda,T=cobTabla(G,P.inst,W),vende=P.lado!=='v';
+  const T=cobTabla(G,P.inst,W),vende=lado!=='v';
   const pct=v=>v==null||!isFinite(v)?'—':(v*100).toFixed(1)+'%';
   const vnOp=d=>{const x=Math.round(d*vn);return(x<0?(vende?'compra ':'venta '):'')+cartVnTxt(Math.abs(x));};
   const th='padding:6px 8px;font-size:var(--fs9);color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.04em;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border2)';
@@ -24737,7 +24762,7 @@ async function cobRender(sec,forzar){
         <td style="${td}${f.histDv01>1?';color:var(--danger)':''}">${pct(f.histDv01)}</td></tr>`;
     }).join('');
     const m=T.filas[0];
-    if(r)r.innerHTML=T.sa==null?'':`Sin cubrir, ${cartVnTxt(vn)} VN de <b>${A.ticker}</b> mueven <b>${cartFmt(T.sa*vn/100,mon)} por día</b> (un desvío, con las últimas ${W} ruedas). `
+    if(r)r.innerHTML=T.sa==null?'':`Sin cubrir, ${cartVnTxt(vn)} VN de <b>${A.ticker}</b>${enMesa?' (en la cartera de la mesa)':''} mueven <b>${cartFmt(T.sa*vn/100,mon)} por día</b> (un desvío, con las últimas ${W} ruedas). `
       +`La cobertura que menos riesgo deja con esta ventana es <b>${m.B.ticker}</b>: ${vende?'vender':'comprar'} ${vnOp(m.delta)} VN deja el ${pct(m.queda)}, ${cartFmt(m.queda*T.sa*vn/100,mon)} por día`
       +(m.hist!=null?`; en la historia, esa misma cobertura dejó el ${pct(m.hist)}.`:'.');
   }
@@ -24746,11 +24771,11 @@ async function cobRender(sec,forzar){
   if(n)n.innerHTML=`Delta: nominales del cobertor por nominal de la posición. Es la pendiente de las variaciones diarias de precio de las dos (por 100 VN, en la moneda del bono) en la ventana, la cobertura de mínima varianza. `
     +`Riesgo que queda: √(1 − corr²) del desvío sin cubrir, con esa misma ventana. En la historia: desde enero de 2025, cada 20 ruedas se calcula la cobertura con la ventana anterior y se mide el desvío que quedó en las 20 siguientes; con correlaciones altas suele quedar bastante más que lo que dice la fórmula. `
     +`DV01: los nominales que igualan precio × MD, como si las dos TIR se movieran igual; en rojo cuando dejó más riesgo que no cubrir. `
-    +`Sin la rueda de hoy ni las de corte de cupón o amortización. ${G.insts.length} bonos con historia; última rueda archivada ${betrF(G.fin)}.`;
+    +`Sin la rueda de hoy ni las de corte de cupón o amortización. ${G.insts.length} bonos en ${mon==='USD'?'dólares':'pesos'} con historia; última rueda archivada ${betrF(G.fin)}.`;
 }
 
 function cobPintarMatriz(sec,G,W,P){
-  const p=CART_SEC[sec].p,tab=document.getElementById(p+'-cob-m');
+  const p=MESA_SEC[sec].p,tab=document.getElementById(p+'-cob-m');
   if(!tab)return;
   const tipo=COB_MATRICES[P.mat]?P.mat:'rho';
   const M=cobMatriz(G,W,P.fam);
@@ -24769,20 +24794,461 @@ function cobPintarMatriz(sec,G,W,P){
 }
 
 async function cobCopiarMatriz(sec){
-  const p=CART_SEC[sec].p,av=document.getElementById(p+'-cob-aviso'),M=COB_MAT[sec];
+  const p=MESA_SEC[sec].p,av=document.getElementById(p+'-cob-aviso'),M=COB_MAT[sec];
   const aviso=t=>{if(av)av.textContent=t;};
   if(!M||!M.L.length){aviso('Todavía no hay matriz para copiar.');return;}
   const num=c=>c==null?'':M.tipo==='queda'?String(+(c.queda*100).toFixed(1)).replace('.',','):String(+c[M.tipo].toFixed(4)).replace('.',',');
   const filas=[[COB_MATRICES[M.tipo].copia+` · ${M.W} ruedas`,...M.L.map(x=>x.ticker)],...M.L.map((A,i)=>[A.ticker,...M.V[i].map(num)])];
-  const txt=filas.map(r=>r.join('\t')).join('\n');
-  const html='<table>'+filas.map(r=>'<tr>'+r.map(c=>`<td>${betrEsc(c)}</td>`).join('')+'</tr>').join('')+'</table>';
+  const ok=await mesaCopiar(filas.map(r=>r.join('\t')).join('\n'),'<table>'+filas.map(r=>'<tr>'+r.map(c=>`<td>${betrEsc(c)}</td>`).join('')+'</tr>').join('')+'</table>');
+  aviso(ok===true?`Copiada: ${M.L.length} × ${M.L.length}, pegala en Excel.`:`No se pudo copiar la matriz (${ok}).`);
+}
+
+// ══════════════════════════════════════════════════════════════ RIESGO
+// La cartera de la mesa y su riesgo. Una sola cartera, con pesos y dólares
+// juntos, la misma desde las dos secciones. Vive en Supabase (mesa_cartera,
+// supabase/mesa.sql): la carga sólo el admin y la ven él y el equipo
+// (brief_lectores, los mismos que ven el Morning Brief). Todo va en dólares MEP.
+//
+// El riesgo sale de la historia de precios con la cartera de hoy. El resultado
+// diario de cada posición en dólares es nominales / 100 × la variación de su
+// precio; los bonos en pesos pasan por el MEP de cada rueda, así que el dólar
+// entra en el riesgo. Se usan las ruedas en que todas las posiciones tienen
+// variación, sin la de hoy ni las de corte de cupón (como en Cobertura). Una
+// posición con menos de 20 ruedas de historia queda afuera y se avisa.
+//   riesgo de un día   el desvío del resultado de la cartera en la ventana
+//   aporte             cov(posición, cartera) / desvío de la cartera: los
+//                      aportes suman el riesgo, y una cobertura aporta negativo
+//   VaR                el percentil 5% (y 1%) del resultado del último año
+//   peor día           el peor resultado de toda la historia en común
+//   frente al año      qué parte de las ruedas del último año tuvo un desvío de
+//                      la misma ventana menor que el de hoy
+//   dólar              lo que pierden los pesos si el MEP sube 1%; el dollar
+//                      linked sigue al A3500 y va aparte
+//   DV01               valor × MD × 0,0001 por posición, sumado por familia
+var MESA_SEC={ars:{pagina:'page-mesa',p:'mesa'},usd:{pagina:'page-usd-mesa',p:'umesa'}};
+var MESA_CAPITAL=20e6,MESA_TTL=5*60*1000,MESA_ANIO=250,MESA_MIN=20;
+var MESA={ts:0,pos:[],capital:MESA_CAPITAL,actualizado:null,por:null,falta:false,error:null,sinAcceso:false,aviso:''};
+var MESA_W=60,MESA_FIRMA={ars:null,usd:null},MESA_RES=null,MESA_RIESGO_CACHE=null,_mesaMep=null;
+
+function mesaErrFalta(m){return/mesa_cartera/.test(m)&&/does not exist|schema cache|not find/i.test(m);}
+async function mesaTraer(forzar){
+  if(!briefPuedeVer()){Object.assign(MESA,{ts:0,pos:[],sinAcceso:true,falta:false,error:null});return MESA;}
+  MESA.sinAcceso=false;
+  if(!forzar&&MESA.ts&&Date.now()-MESA.ts<MESA_TTL)return MESA;
+  try{
+    const{data,error}=await supa.from('mesa_cartera').select('posiciones,capital,actualizado,actualizado_por').eq('id','mesa').maybeSingle();
+    if(error)throw error;
+    MESA.falta=false;MESA.error=null;
+    if(data){
+      MESA.pos=(Array.isArray(data.posiciones)?data.posiciones:[]).filter(x=>x&&x.inst&&isFinite(x.vn)&&x.vn!==0).map(x=>({inst:String(x.inst),vn:+x.vn}));
+      MESA.capital=+data.capital>0?+data.capital:MESA_CAPITAL;
+      MESA.actualizado=data.actualizado;MESA.por=data.actualizado_por;
+    }
+  }catch(e){
+    const m=String(e&&e.message||e);
+    if(mesaErrFalta(m))MESA.falta=true;else MESA.error=m;
+  }
+  MESA.ts=Date.now();
+  return MESA;
+}
+async function mesaGuardar(){
+  if(!isAdmin()){MESA.aviso='Sólo el admin modifica la cartera de la mesa.';return mesaRepintarTodo(true);}
+  const fila={id:'mesa',posiciones:MESA.pos,capital:MESA.capital,actualizado:new Date().toISOString(),actualizado_por:SUPA_USER.email};
+  try{
+    const{error}=await supa.from('mesa_cartera').upsert(fila,{onConflict:'id'});
+    if(error)throw error;
+    Object.assign(MESA,{actualizado:fila.actualizado,por:fila.actualizado_por,aviso:'',falta:false,ts:Date.now()});
+  }catch(e){
+    const m=String(e&&e.message||e);
+    MESA.aviso=mesaErrFalta(m)?'No se guardó: falta correr supabase/mesa.sql en Supabase (SQL Editor).':`No se guardó (${m}).`;
+  }
+  return mesaRepintarTodo(true);
+}
+
+// ── Acciones del admin ──────────────────────────────────────────────────────
+function mesaAgregar(sec){
+  const p=MESA_SEC[sec].p,val=id=>(document.getElementById(p+'-'+id)||{}).value;
+  const inst=val('inst'),cant=cartParseVn(val('cant')),modo=val('modo')||'vn',lado=val('lado')||'c';
+  const msg=document.getElementById(p+'-msg');
+  if(!inst||!(cant>0)){if(msg)msg.textContent='Elegí un instrumento y una cantidad mayor que cero';return;}
+  let vn=cant;
+  if(modo==='monto'){
+    const ev=cartEvaluar({inst,vn:100},bopFmtDate(G_LIQ||addHabiles(TODAY,1)));
+    if(!(ev.precio>0)){if(msg)msg.textContent='Ese instrumento no tiene precio: cargalo en nominales';return;}
+    vn=cant/ev.precio*100;
+  }
+  vn*=lado==='v'?-1:1;
+  const ya=MESA.pos.find(x=>x.inst===inst);
+  if(ya){ya.vn+=vn;if(Math.abs(ya.vn)<1e-9)MESA.pos=MESA.pos.filter(x=>x!==ya);}
+  else MESA.pos.push({inst,vn});
+  if(msg)msg.textContent='';
+  const ci=document.getElementById(p+'-cant');if(ci)ci.value='';
+  return mesaGuardar();
+}
+function mesaSetVn(inst,v){
+  const x=MESA.pos.find(q=>q.inst===inst),n=cartParseVn(v);
+  if(!x||!(n>0))return mesaRepintarTodo(true);
+  x.vn=(x.vn<0?-1:1)*n;return mesaGuardar();
+}
+function mesaSetLado(inst,l){
+  const x=MESA.pos.find(q=>q.inst===inst);
+  if(!x)return;
+  x.vn=(l==='v'?-1:1)*Math.abs(x.vn);return mesaGuardar();
+}
+function mesaQuitar(inst){MESA.pos=MESA.pos.filter(q=>q.inst!==inst);return mesaGuardar();}
+function mesaSetCapital(v){
+  const n=cartParseVn(v);
+  if(!(n>0))return mesaRepintarTodo(true);
+  MESA.capital=n;return mesaGuardar();
+}
+function mesaSetW(v){MESA_W=[20,60,120].includes(+v)?+v:60;return mesaRepintarTodo(true);}
+function mesaListaInst(sec){
+  const p=MESA_SEC[sec].p,inst=document.getElementById(p+'-inst');
+  if(!inst)return;
+  const tipo=(document.getElementById(p+'-tipo')||{}).value||'';
+  const v=inst.value,cat=cartCatalogo();
+  inst.innerHTML=Object.keys(CART_FAMS).filter(f=>!tipo||f===tipo).map(f=>{
+    const xs=cat.filter(x=>x.fam===f);
+    return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}</option>`).join('')}</optgroup>`:'';
+  }).join('')||'<option value="">Sin instrumentos de ese tipo</option>';
+  if(v&&[...inst.options].some(o=>o.value===v))inst.value=v;
+}
+
+// ── Valuación y riesgo ──────────────────────────────────────────────────────
+async function mesaMep(){
+  let mep=null;
+  try{mep=await seriesMepVivo();}catch(e){}
+  if(!(mep>0))mep=_usdMep&&_usdMep.bid>0&&_usdMep.ask>0?(_usdMep.bid+_usdMep.ask)/2:null;
+  _mesaMep=mep>0?mep:null;
+  return _mesaMep;
+}
+function mesaValuar(mep,liq){
+  return MESA.pos.map(x=>{
+    const ev=cartEvaluar({inst:x.inst,vn:Math.abs(x.vn)},liq);
+    const s=x.vn<0?-1:1;
+    const v=ev.error||ev.valor==null||!isFinite(ev.valor)?null:ev.moneda==='USD'?ev.valor:(mep>0?ev.valor/mep:null);
+    const valorUsd=v==null?null:s*v;
+    return{...ev,vn:x.vn,signo:s,valorUsd,dv01Usd:valorUsd!=null&&ev.md!=null&&isFinite(ev.md)?valorUsd*ev.md*1e-4:null};
+  });
+}
+
+// Las cuentas del riesgo sobre los resultados diarios ya armados:
+// series = [{pos, r: Map(fecha → resultado en US$)}]. Si no hay MESA_MIN ruedas
+// en común, no hay riesgo.
+function mesaMedir(series,W){
+  const incl=series.filter(s=>s.r.size>=MESA_MIN),sinHist=series.filter(s=>s.r.size<MESA_MIN).map(s=>s.pos);
+  if(!incl.length)return{n:0,sinHist};
+  const D=[...incl[0].r.keys()].filter(f=>incl.every(s=>s.r.has(f))).sort();
+  const n=D.length;
+  if(n<MESA_MIN)return{n,sinHist};
+  const pnl=D.map(f=>incl.reduce((a,s)=>a+s.r.get(f),0));
+  const Wv=Math.min(W,n),fv=D.slice(-Wv),pv=pnl.slice(-Wv);
+  const sd=z=>Math.sqrt(cobVar(z)||0);
+  const sigma=sd(pv),media=pv.reduce((a,b)=>a+b,0)/Wv;
+  const aportes=incl.map(s=>{
+    const ri=fv.map(f=>s.r.get(f)),mi=ri.reduce((a,b)=>a+b,0)/Wv;
+    const cov=ri.reduce((a,v,k)=>a+(v-mi)*(pv[k]-media),0)/(Wv-1);
+    return{pos:s.pos,solo:sd(ri),aporte:sigma>0?cov/sigma:null};
+  });
+  const anio=pnl.slice(-MESA_ANIO);
+  let peor=0;for(let k=1;k<n;k++)if(pnl[k]<pnl[peor])peor=k;
+  const roll=[];
+  for(let e=Math.max(Wv,n-MESA_ANIO+1);e<=n;e++)roll.push(sd(pnl.slice(e-Wv,e)));
+  return{n,W:Wv,desde:D[0],fin:D[n-1],sigma,aportes,sumaSolo:aportes.reduce((a,x)=>a+x.solo,0),
+    v95:-cartPercentil(anio,0.05),v99:-cartPercentil(anio,0.01),nAnio:anio.length,
+    peor:{v:pnl[peor],f:D[peor]},pctl:roll.length>=MESA_MIN?roll.filter(v=>v<sigma).length/roll.length:null,nRoll:roll.length,sinHist};
+}
+async function mesaRiesgo(pos,W){
+  const ok=pos.filter(x=>!x.error&&CART_FAMS[x.fam]);
+  if(!ok.length)return null;
+  const sectores=[...new Set(ok.map(x=>CART_FAMS[x.fam].hist))];
+  const hayPesos=ok.some(x=>x.moneda==='ARS');
+  const hoy=hoyAR();
+  const clave=JSON.stringify([hoy,W,ok.map(x=>[x.inst,x.vn]),sectores.map(s=>(COB_DATOS.get(s)||{}).ts)]);
+  if(MESA_RIESGO_CACHE&&MESA_RIESGO_CACHE.clave===clave)return MESA_RIESGO_CACHE.prom;
+  const prom=(async()=>{
+    const[datos,mep]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null)]);
+    const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
+    const series=ok.map(x=>({x,m:porSector.get(CART_FAMS[x.fam].hist).get(x.ticker)||new Map()}));
+    const fechas=new Set();
+    series.forEach(s=>s.m.forEach((v,f)=>{if(f<hoy)fechas.add(f);}));
+    const cal=[...fechas].sort(),mepDe=f=>mep?mep.mapa.get(f):null;
+    const res=mesaMedir(series.map(({x,m})=>{
+      const dP=cobCambios(m,cal,x.fam!=='DLK'),r=new Map(),k=x.vn/100;
+      for(let j=1;j<cal.length;j++){
+        const f=cal[j],d=dP.get(f);
+        if(d==null)continue;
+        if(x.moneda==='USD'){r.set(f,k*d);continue;}
+        const m1=mepDe(f),m0=mepDe(cal[j-1]),p0=m.get(cal[j-1]).p;
+        if(m1>0&&m0>0)r.set(f,k*((p0+d)/m1-p0/m0));
+      }
+      return{pos:x,r};
+    }),W);
+    res.sinMep=hayPesos&&!mep;
+    return res;
+  })();
+  MESA_RIESGO_CACHE={clave,prom};
+  prom.catch(()=>{MESA_RIESGO_CACHE=null;});
+  return prom;
+}
+
+// ── Pantalla ────────────────────────────────────────────────────────────────
+var mesaNum=(v,d)=>v==null||!isFinite(v)?'—':(+v).toLocaleString('es-AR',{minimumFractionDigits:d||0,maximumFractionDigits:d||0});
+var mesaPct=(v,d)=>v==null||!isFinite(v)?'—':mesaNum(v*100,d==null?1:d)+'%';
+function mesaUsd(v){
+  if(v==null||!isFinite(v))return'—';
+  const a=Math.abs(v),s=v<0?'−':'';
+  if(a>=1e6)return`${s}US$ ${mesaNum(a/1e6,a>=1e8?0:1)} M`;
+  if(a>=1e3)return`${s}US$ ${mesaNum(a/1e3)} mil`;
+  return`${s}US$ ${mesaNum(a)}`;
+}
+function mesaEstilos(){
+  return{sel:'background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:3px 6px;font-size:var(--fs11);font-family:var(--mono);color:var(--text);outline:none',
+    lbl:'font-size:var(--fs9);color:var(--text3);text-transform:uppercase;letter-spacing:.045em',
+    tit:'font-family:var(--serif);font-size:15px;font-weight:300;font-style:italic;color:var(--accent)',
+    sub:'font-size:var(--fs10);color:var(--text3);font-family:var(--mono)'};
+}
+function mesaPaginaHTML(sec){
+  const p=MESA_SEC[sec].p,st=mesaEstilos();
+  return`<div style="display:flex;flex-direction:column;gap:16px;padding:12px 18px 28px">
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end">
+      <div style="display:flex;flex-direction:column;gap:2px"><span style="${st.tit};font-size:17px">Riesgo</span>
+        <span style="${st.sub}">cartera de la mesa · la misma en pesos y en dólares · en dólares MEP</span></div>
+      <label style="display:flex;flex-direction:column;gap:3px;margin-left:10px"><span style="${st.lbl}">Capital</span>
+        <input type="text" inputmode="decimal" id="${p}-capital" style="${st.sel};width:130px;text-align:right" oninput="cartVnTipear(this)" onchange="mesaSetCapital(this.value)" onkeydown="if(event.key==='Enter')this.blur()"></label>
+      <label style="display:flex;flex-direction:column;gap:3px" title="Cuántas ruedas para atrás se usan para el riesgo de un día y los aportes"><span style="${st.lbl}">Ventana</span>
+        <select id="${p}-w" style="${st.sel}" onchange="mesaSetW(this.value)"><option value="20">20 ruedas</option><option value="60">60 ruedas</option><option value="120">120 ruedas</option></select></label>
+      <span id="${p}-estado" style="${st.sub};margin-left:auto;text-align:right"></span>
+    </div>
+    <div id="${p}-aviso" style="display:none;font-size:var(--fs11);color:var(--warn);border:1px solid var(--warn);border-radius:4px;padding:8px 12px;line-height:1.5"></div>
+    <div id="${p}-tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px"></div>
+    <section>
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px;flex-wrap:wrap"><span style="${st.tit}">El mensaje del día</span>
+        <button class="btn" id="${p}-msg-copiar" style="padding:3px 9px;font-size:var(--fs10)" onclick="mesaCopiarMensaje('${sec}')">⧉ Copiar</button>
+        <span id="${p}-msg-aviso" style="${st.sub}"></span></div>
+      <div id="${p}-mensaje" style="font-size:var(--fs12);color:var(--text);line-height:1.7;max-width:900px;padding:10px 14px;border:1px solid var(--border);border-radius:4px;background:var(--surface)"></div>
+    </section>
+    <section>
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="${st.tit}">Posiciones</span><span id="${p}-sub" style="${st.sub}"></span></div>
+      <div id="${p}-form" style="display:none;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:10px 12px;margin-bottom:8px;border:1px solid var(--border);border-radius:4px;background:var(--surface)">
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Tipo de instrumento</span><select id="${p}-tipo" style="${st.sel}" onchange="mesaListaInst('${sec}')">
+          <option value="">Todos</option>${Object.entries(CART_FAMS).map(([k,F])=>`<option value="${k}">${F.l}</option>`).join('')}</select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Instrumento</span><select id="${p}-inst" style="${st.sel};min-width:200px"></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Lado</span><select id="${p}-lado" style="${st.sel}"><option value="c">Comprado</option><option value="v">Vendido</option></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Cantidad</span><input type="text" inputmode="decimal" id="${p}-cant" style="${st.sel};width:140px;text-align:right" oninput="cartVnTipear(this)" onkeydown="if(event.key==='Enter')mesaAgregar('${sec}')"></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">En</span><select id="${p}-modo" style="${st.sel}">
+          <option value="vn">Nominales (VN)</option><option value="monto">Monto, en la moneda del bono</option></select></label>
+        <button class="btn primary" style="padding:4px 12px;font-size:var(--fs11)" onclick="mesaAgregar('${sec}')">Agregar</button>
+        <span id="${p}-msg" style="${st.sub};color:var(--warn)"></span>
+      </div>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:1000px">
+        <thead id="${p}-thead"></thead><tbody id="${p}-tbody"></tbody><tfoot id="${p}-tfoot"></tfoot></table></div>
+    </section>
+    <div style="display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start">
+      <section style="flex:1 1 340px;min-width:0;max-width:640px">
+        <div style="${st.tit};margin-bottom:6px">De dónde viene el riesgo</div>
+        <div id="${p}-fam"></div>
+      </section>
+      <section style="flex:1 1 300px;min-width:0;max-width:520px">
+        <div style="${st.tit};margin-bottom:6px">DV01 por familia</div>
+        <div id="${p}-dv01"></div>
+      </section>
+    </div>
+    ${cobSeccionHTML(sec,p,st)}
+    <div id="${p}-nota" style="font-size:var(--fs10);color:var(--text3);line-height:1.6;max-width:1100px"></div>
+  </div>`;
+}
+
+function mesaInit(sec){
+  const S=MESA_SEC[sec],pg=document.getElementById(S.pagina);
+  if(!pg)return;
+  if(!pg.innerHTML.trim())pg.innerHTML=mesaPaginaHTML(sec);
+  mesaListaInst(sec);
+  mesaRender(sec,true).catch(e=>console.warn('[riesgo]',e.message));
+}
+function mesaRepintarTodo(forzar){
+  return Promise.all(['ars','usd'].map(sec=>{
+    const pg=document.getElementById(MESA_SEC[sec].pagina);
+    if(pg&&pg.innerHTML.trim()&&pg.style.display!=='none')return mesaRender(sec,forzar).catch(e=>console.warn('[riesgo]',e.message));
+  }));
+}
+
+async function mesaRender(sec,forzar){
+  const p=MESA_SEC[sec].p,tb=document.getElementById(p+'-tbody');
+  if(!tb)return;
+  await mesaTraer();
+  const mep=await mesaMep(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
+  const pos=mesaValuar(mep,liq);
+  if(MESA.pos.length)cartPedirUsd({pos:MESA.pos.map(x=>({inst:x.inst,vn:Math.abs(x.vn)}))});
+  const act=document.activeElement;
+  if(!forzar&&act&&act.closest&&act.closest(`#${p}-tbody,#${p}-form,#${p}-capital`))return;
+  const firma=JSON.stringify([MESA.pos,MESA.capital,MESA.actualizado,mep>0?+mep.toFixed(2):null,pos.map(x=>[x.inst,x.precio,x.error||'']),
+    MESA_W,MESA.falta,MESA.sinAcceso,MESA.error,MESA.aviso,!!isAdmin()]);
+  if(!forzar&&firma===MESA_FIRMA[sec]&&document.getElementById(p+'-tiles').innerHTML)return cobRender(sec);
+  MESA_FIRMA[sec]=firma;
+  mesaPintar(sec,pos,mep,MESA_RES&&MESA_RES.firma===firma?MESA_RES.riesgo:undefined);
+  let riesgo=null;
+  if(pos.length){
+    try{riesgo=await mesaRiesgo(pos,MESA_W);}catch(e){console.warn('[riesgo] historia:',e.message);riesgo={error:e.message};}
+  }
+  if(MESA_FIRMA[sec]!==firma)return;      // llegó otro repintado en el medio
+  MESA_RES={firma,riesgo,pos,mep};
+  mesaPintar(sec,pos,mep,riesgo);
+  return cobRender(sec,true);
+}
+
+// Lo que dice la cartera: lo usan las tarjetas y el mensaje.
+function mesaResumen(pos,mep,R){
+  const ok=pos.filter(x=>x.valorUsd!=null);
+  const bruto=ok.reduce((a,x)=>a+Math.abs(x.valorUsd),0),neto=ok.reduce((a,x)=>a+x.valorUsd,0);
+  const pesos=ok.filter(x=>x.moneda==='ARS');
+  const pesosNoDlk=pesos.filter(x=>x.fam!=='DLK').reduce((a,x)=>a+x.valorUsd,0);
+  const dlk=pesos.filter(x=>x.fam==='DLK').reduce((a,x)=>a+x.valorUsd,0);
+  const out={bruto,neto,pesosBruto:pesos.reduce((a,x)=>a+Math.abs(x.valorUsd),0),pesosNoDlk,dlk,
+    dolar:-pesosNoDlk*(1-1/1.01),capital:MESA.capital,sinValor:pos.filter(x=>x.valorUsd==null)};
+  if(R&&R.sigma>0){
+    const porFam={};
+    R.aportes.forEach(a=>{const f=a.pos.fam;porFam[f]=(porFam[f]||0)+(a.aporte||0);});
+    out.familias=Object.entries(porFam).map(([f,v])=>({f,v,peso:v/R.sigma})).sort((a,b)=>b.v-a.v);
+    out.mayor=[...R.aportes].sort((a,b)=>(b.aporte||0)-(a.aporte||0))[0];
+  }
+  return out;
+}
+function mesaRuedas(R){return R.nRoll>=MESA_ANIO-10?'las ruedas del último año':`las últimas ${R.nRoll} ruedas`;}
+function mesaMensaje(pos,mep,R){
+  if(!pos.length)return'';
+  const S=mesaResumen(pos,mep,R),hoy=betrF(hoyAR()).slice(0,5);
+  const t=[`Riesgo al ${hoy}: usamos ${mesaUsd(S.bruto)}, el ${mesaPct(S.bruto/S.capital,0)} de los ${mesaUsd(S.capital)}.`];
+  if(R&&R.sigma>0){
+    t.push(`Un día normal mueve ${mesaUsd(R.sigma)} (${mesaPct(R.sigma/S.capital,2)} del capital)`
+      +(R.pctl!=null?`, más que en el ${mesaPct(R.pctl,0)} de ${mesaRuedas(R)}`:'')
+      +`; el VaR 95% a un día es ${mesaUsd(R.v95)}.`);
+    if(S.familias&&S.familias.length&&S.mayor){
+      const unaSola=R.aportes.length===1;
+      t.push(unaSola?`Todo el riesgo es ${S.mayor.pos.ticker}.`
+        :`El ${mesaPct(S.familias[0].peso,0)} del riesgo viene de ${CART_FAMS[S.familias[0].f].l} (${S.mayor.pos.ticker} solo, ${mesaPct(S.mayor.aporte/R.sigma,0)}).`);
+    }
+  }
+  if(Math.abs(S.pesosNoDlk)>=1)t.push(`Si el MEP sube 1%, los pesos ${S.dolar<0?'pierden':'ganan'} ${mesaUsd(Math.abs(S.dolar))}.`);
+  if(R&&R.n>=MESA_MIN&&R.peor)t.push(`Peor día con esta cartera desde el ${betrF(R.desde)}: ${mesaUsd(R.peor.v)}, el ${betrF(R.peor.f)}.`);
+  if(R&&R.sinHist&&R.sinHist.length)t.push(`Sin historia suficiente, fuera del cálculo: ${R.sinHist.map(x=>x.ticker).join(', ')}.`);
+  return t.join(' ');
+}
+
+function mesaPintar(sec,pos,mep,R){
+  const p=MESA_SEC[sec].p,admin=!!isAdmin();
+  const el=id=>document.getElementById(p+'-'+id);
+  // Estado y avisos
+  const av=el('aviso'),avisos=[];
+  if(MESA.sinAcceso)avisos.push('La cartera de la mesa la ven sólo las personas autorizadas: iniciá sesión con una cuenta del equipo.');
+  if(MESA.falta)avisos.push(admin?'Falta crear la tabla de la cartera de la mesa: corré supabase/mesa.sql en Supabase (SQL Editor). Hasta entonces lo que cargues no se guarda.':'La cartera de la mesa todavía no está configurada.');
+  if(MESA.error)avisos.push(`No se pudo leer la cartera de la mesa (${betrEsc(MESA.error)}).`);
+  if(MESA.aviso)avisos.push(betrEsc(MESA.aviso));
+  if(av){av.innerHTML=avisos.join('<br>');av.style.display=avisos.length?'block':'none';}
+  const est=el('estado');
+  if(est)est.textContent=(MESA.actualizado?`actualizada ${new Date(MESA.actualizado).toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short'})}${MESA.por?' · '+MESA.por.split('@')[0]:''} · `:'')+`MEP ${mep>0?mesaNum(mep,0):'—'}`;
+  const cap=el('capital');
+  if(cap){cap.disabled=!admin;if(document.activeElement!==cap)cap.value=cartVnTxt(MESA.capital);}
+  const w=el('w');if(w)w.value=String(MESA_W);
+  const form=el('form');if(form)form.style.display=admin&&!MESA.sinAcceso?'flex':'none';
+  // Tarjetas
+  const hayR=!!(R&&R.sigma>0);
+  const S=mesaResumen(pos,mep,hayR?R:null);
+  const calc=R===undefined?'calculando…':'—';
+  const tile=(t,v,sb,ttl)=>`<div style="border:1px solid var(--border);border-radius:4px;padding:8px 10px;background:var(--surface)"${ttl?` title="${ttl}"`:''}>
+    <div style="font-size:var(--fs9);color:var(--text3);text-transform:uppercase;letter-spacing:.045em">${t}</div>
+    <div style="font-family:var(--mono);font-size:16px;color:var(--accent);margin:2px 0">${v}</div>
+    <div style="font-size:var(--fs10);color:var(--text3);line-height:1.4">${sb}</div></div>`;
+  el('tiles').innerHTML=!pos.length?'':
+    tile('Capital usado',mesaUsd(S.bruto),`${mesaPct(S.bruto/S.capital,0)} de ${mesaUsd(S.capital)} · neto ${mesaUsd(S.neto)} · pesos ${mesaPct(S.pesosBruto/(S.bruto||1),0)}`,'Suma de los valores absolutos: comprado y vendido suman')
+    +tile('Riesgo de un día',hayR?mesaUsd(R.sigma):calc,hayR?`${mesaPct(R.sigma/S.capital,2)} del capital · un desvío, ${R.W} ruedas · cada posición sola sumaría ${mesaUsd(R.sumaSolo)}`:'con la historia de precios')
+    +tile('VaR 1 día 95%',hayR?mesaUsd(R.v95):calc,hayR?`99%: ${mesaUsd(R.v99)} · histórico, ${R.nAnio} ruedas`:'')
+    +tile('Peor día',hayR?mesaUsd(R.peor.v):calc,hayR?`el ${betrF(R.peor.f)} · con la cartera de hoy, desde el ${betrF(R.desde)}`:'')
+    +tile('Frente a su historia',hayR&&R.pctl!=null?mesaPct(R.pctl,0):calc,hayR&&R.pctl!=null?`de ${mesaRuedas(R)} tuvo menos riesgo que hoy, con la misma cartera y ventana`:'')
+    +tile('Mayor aporte',S.mayor?`${S.mayor.pos.ticker} ${mesaPct(S.mayor.aporte/R.sigma,0)}`:calc,S.familias?`${CART_FAMS[S.familias[0].f].l}: ${mesaPct(S.familias[0].peso,0)} del riesgo`:'')
+    +tile('Dólar',Math.abs(S.pesosNoDlk)>=1?mesaUsd(S.dolar):'—',`si el MEP sube 1% · pesos ${mesaUsd(S.pesosNoDlk)}${S.dlk?` · dollar linked ${mesaUsd(S.dlk)}, sigue al A3500`:''}`);
+  // Mensaje
+  const msg=el('mensaje');
+  if(msg)msg.textContent=!pos.length?(MESA.sinAcceso?'—':'La cartera de la mesa está vacía.'):R===undefined?'Calculando con la historia de precios…':mesaMensaje(pos,mep,hayR?R:null);
+  // Posiciones
+  const th='padding:6px 8px;font-size:var(--fs9);color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.04em;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border2)';
+  const td='padding:5px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
+  el('thead').innerHTML=`<tr><th style="${th};text-align:left">Instrumento</th><th style="${th};text-align:left">Familia</th><th style="${th};text-align:left">Lado</th>
+    <th style="${th}">Nominales</th><th style="${th}">Precio</th><th style="${th}">Valor US$</th><th style="${th}" title="Valor absoluto sobre el capital">% capital</th>
+    <th style="${th}" title="El desvío diario de la posición sola, en la ventana">Riesgo solo</th>
+    <th style="${th}" title="Cuánto del riesgo de la cartera aporta: suman el total, y una cobertura aporta negativo">Aporte</th>
+    <th style="${th}">DV01 US$</th><th style="${th}"></th></tr>`;
+  const aps=new Map(hayR?R.aportes.map(a=>[a.pos.inst,a]):[]);
+  const orden=[...pos].sort((a,b)=>Math.abs(b.valorUsd||0)-Math.abs(a.valorUsd||0));
+  el('tbody').innerHTML=!orden.length?`<tr><td colspan="11" style="padding:2rem;text-align:center;color:var(--text3);font-size:var(--fs12)">${MESA.sinAcceso?'Sin acceso.':admin?'Cartera vacía. Agregá posiciones con el formulario de arriba.':'Cartera vacía.'}</td></tr>`
+    :orden.map(x=>{
+      const F=x.F||{l:'?',c:'var(--text3)'},a=aps.get(x.inst);
+      const lado=admin?`<select onchange="mesaSetLado('${x.inst}',this.value)" style="background:transparent;border:1px solid var(--border2);border-radius:3px;color:var(--text);font-family:var(--mono);font-size:var(--fs11)"><option value="c"${x.signo>0?' selected':''}>Comprado</option><option value="v"${x.signo<0?' selected':''}>Vendido</option></select>`
+        :(x.signo<0?'Vendido':'Comprado');
+      const vnC=admin?`<input type="text" inputmode="decimal" value="${cartVnTxt(Math.abs(x.vn))}" oninput="cartVnTipear(this)" onkeydown="if(event.key==='Enter')this.blur()" onchange="mesaSetVn('${x.inst}',this.value)" style="width:125px;text-align:right;background:transparent;border:1px solid var(--border2);border-radius:3px;color:var(--text);font-family:var(--mono);font-size:var(--fs12);padding:2px 5px">`
+        :cartVnTxt(Math.abs(x.vn));
+      const quitar=admin?`<button onclick="mesaQuitar('${x.inst}')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs11)" title="Quitar">✕</button>`:'';
+      const ini=`<td style="${td};text-align:left;color:${F.c};font-weight:600">${x.ticker}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}</td><td style="${td};text-align:left;color:${x.signo<0?'var(--warn)':'var(--text2)'}">${lado}</td><td style="${td}">${vnC}</td>`;
+      if(x.error)return`<tr data-inst="${x.inst}">${ini}<td colspan="6" style="${td};text-align:left;color:var(--text3)">${betrEsc(x.error)}</td><td style="${td}">${quitar}</td></tr>`;
+      return`<tr data-inst="${x.inst}">${ini}
+        <td style="${td}">${x.moneda==='USD'?'US$ ':'$ '}${fmtPrecio(x.precio,'').trim()}${x.marca||''}</td>
+        <td style="${td};color:var(--text)">${cartFmt(x.valorUsd,'USD')}</td>
+        <td style="${td}">${x.valorUsd!=null?mesaPct(Math.abs(x.valorUsd)/MESA.capital):'—'}</td>
+        <td style="${td}">${a?cartFmt(a.solo,'USD'):R===undefined?'…':'—'}</td>
+        <td style="${td};color:${a&&a.aporte<0?'var(--warn)':'var(--accent)'}">${a&&a.aporte!=null?mesaPct(a.aporte/R.sigma):R===undefined?'…':'—'}</td>
+        <td style="${td}">${cartFmt(x.dv01Usd,'USD')}</td><td style="${td}">${quitar}</td></tr>`;
+    }).join('');
+  const dv01=pos.reduce((a,x)=>a+(x.dv01Usd||0),0);
+  el('tfoot').innerHTML=!orden.length?'':`<tr><td colspan="5" style="${td};text-align:left;color:var(--text3);border-bottom:none">Total · neto ${cartFmt(S.neto,'USD')}</td>
+    <td style="${td};color:var(--text);border-bottom:none">${cartFmt(S.bruto,'USD')}</td><td style="${td};border-bottom:none">${mesaPct(S.bruto/MESA.capital)}</td>
+    <td style="${td};border-bottom:none">${hayR?cartFmt(R.sumaSolo,'USD'):''}</td><td style="${td};color:var(--accent);border-bottom:none">${hayR?cartFmt(R.sigma,'USD'):''}</td>
+    <td style="${td};border-bottom:none">${cartFmt(dv01,'USD')}</td><td style="${td};border-bottom:none"></td></tr>`;
+  const sb=el('sub');
+  if(sb)sb.textContent=`${pos.length} posiciones · valores en dólares MEP · liquidación ${betrF(bopFmtDate(G_LIQ||addHabiles(TODAY,1)))}${admin?'':' · la carga el admin'}`;
+  // De dónde viene el riesgo: el aporte por familia, con signo
+  const fam=el('fam');
+  if(fam)fam.innerHTML=S.familias?S.familias.map(({f,v,peso})=>{
+    const F=CART_FAMS[f];
+    return`<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-family:var(--mono);font-size:var(--fs11)">
+      <span style="width:110px;color:${F.c}">${F.l}</span>
+      <div style="flex:1;height:10px;background:var(--surface2);border-radius:2px;overflow:hidden"><div style="width:${Math.min(100,Math.abs(peso)*100).toFixed(1)}%;height:100%;background:${v<0?'var(--warn)':F.c}"></div></div>
+      <span style="width:56px;text-align:right">${mesaPct(peso,Math.abs(peso)<0.1?1:0)}</span><span style="width:110px;text-align:right;color:var(--text3)">${cartFmt(v,'USD')}</span></div>`;
+  }).join(''):`<div style="color:var(--text3);font-size:var(--fs11)">${R===undefined&&pos.length?'calculando…':'—'}</div>`;
+  const dv=el('dv01');
+  if(dv){
+    const porF={};pos.forEach(x=>{if(x.dv01Usd!=null)porF[x.fam]=(porF[x.fam]||0)+x.dv01Usd;});
+    const fs=Object.entries(porF).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+    const fila=(l,c,v,borde)=>`<div style="display:flex;gap:14px;max-width:300px;padding:${borde?'5px':'3px'} 0 3px;font-family:var(--mono);font-size:var(--fs11);${borde?'border-top:1px solid var(--border2);margin-top:2px':''}">
+      <span style="flex:1;color:${c}">${l}</span><span style="text-align:right;font-variant-numeric:tabular-nums">${cartFmt(v,'USD')}</span></div>`;
+    dv.innerHTML=fs.length?fs.map(([f,v])=>fila(CART_FAMS[f].l,CART_FAMS[f].c,v)).join('')+fila('Total','var(--text3)',dv01,true)+`
+      <div style="font-size:var(--fs10);color:var(--text3);margin-top:4px">por +1 pb en la tasa de cada bono: tasa fija y TAMAR en pesos, CER real, dollar linked y hard dollar en dólares</div>`
+      :'<div style="color:var(--text3);font-size:var(--fs11)">—</div>';
+  }
+  const nota=el('nota');
+  if(nota)nota.innerHTML=`El riesgo sale de la historia de precios con la cartera de hoy: el resultado diario de cada posición es nominales / 100 × la variación de su precio, y los bonos en pesos pasan a dólares con el MEP de cada rueda, así que el dólar entra en el riesgo. `
+    +`Riesgo de un día: el desvío del resultado de la cartera en la ventana; ya cuenta las correlaciones, por eso es menor que la suma de cada posición sola. Aporte: cuánto del riesgo pone cada posición (suman el total; una cobertura aporta negativo). `
+    +`VaR: el resultado del 5% de los peores días del último año. Peor día: el peor resultado desde que todas tienen historia. Sin la rueda de hoy ni las de corte de cupón o amortización.`
+    +(R&&R.sinMep?' Sin la serie del MEP: los bonos en pesos quedan fuera del cálculo.':'')
+    +(R&&R.n>0&&R.n<MESA_MIN?` Sólo ${R.n} ruedas en común: hacen falta ${MESA_MIN}.`:'')
+    +(R&&R.error?` No se pudo traer la historia (${betrEsc(R.error)}).`:'');
+}
+
+async function mesaCopiar(txt,html){
   try{
     if(!navigator.clipboard||typeof ClipboardItem==='undefined')throw new Error('viejo');
-    await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})]);
+    const items={'text/plain':new Blob([txt],{type:'text/plain'})};
+    if(html)items['text/html']=new Blob([html],{type:'text/html'});
+    await navigator.clipboard.write([new ClipboardItem(items)]);
+    return true;
   }catch(e){
-    try{runCopiarSeleccion(html);}catch(e2){aviso(`No se pudo copiar la matriz (${e.message}).`);return;}
+    try{runCopiarSeleccion(html||betrEsc(txt));return true;}catch(e2){return e.message;}
   }
-  aviso(`Copiada: ${M.L.length} × ${M.L.length}, pegala en Excel.`);
+}
+async function mesaCopiarMensaje(sec){
+  const p=MESA_SEC[sec].p,t=(document.getElementById(p+'-mensaje')||{}).textContent||'',av=document.getElementById(p+'-msg-aviso');
+  if(!t.trim()){if(av)av.textContent='No hay mensaje para copiar.';return;}
+  const ok=await mesaCopiar(t,null);
+  if(av)av.textContent=ok===true?'Copiado.':`No se pudo copiar (${ok}).`;
 }
 
 // ══════════════════════════════════════════════════════ USD RESUMEN ══════════
@@ -34010,6 +34476,7 @@ async function briefEquipoComprobar(){
   BRIEF_EQUIPO=ok;
   briefNavPintar();
   briefSacarSiNoEquipo();
+  MESA.ts=0;mesaRepintarTodo(true);
 }
 function briefNavPintar(){
   const ve=briefPuedeVer();
@@ -34020,9 +34487,12 @@ function briefSacarSiNoEquipo(){
   if(briefPuedeVer())return;
   if(currentUsdTab==='usd-comentario'){if(currentSection==='usd')switchUsdTab('usd-resumen');else currentUsdTab='usd-resumen';}
   if(currentTab==='comentario'){if(currentSection==='pesos')switchTab('breakeven');else currentTab='breakeven';}
+  if(currentUsdTab==='usd-mesa'){if(currentSection==='usd')switchUsdTab('usd-resumen');else currentUsdTab='usd-resumen';}
+  if(currentTab==='mesa'){if(currentSection==='pesos')switchTab('breakeven');else currentTab='breakeven';}
 }
 function briefOlvidar(){
   BRIEF_EQUIPO=false;BRIEF_DATA=null;BRIEF_HIST=null;BRIEF_VER=null;BRIEF_POR_FECHA.clear();
+  Object.assign(MESA,{ts:0,pos:[],actualizado:null,por:null});MESA_RES=null;MESA_RIESGO_CACHE=null;
   ['ars','usd'].forEach(sec=>{const el=briefPg(sec),box=el&&el.querySelector(':scope>.brief');if(box)box.innerHTML='';});
 }
 
