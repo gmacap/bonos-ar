@@ -24256,6 +24256,34 @@ function cartPaginaHTML(sec){
         <div id="${p}-fact"></div>
       </section>
     </div>
+    <section id="${p}-cob">
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="${tit}">Cobertura</span>
+        <span style="${sub}">cuántos nominales de otro bono vender para cubrir una posición, y cuánto riesgo queda · ${sec==='usd'?'hard dollar con hard dollar':'pesos con pesos'}, con la historia de precios</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:10px">
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Posición</span>
+          <select id="${p}-cob-pos" style="${sel};min-width:200px" onchange="cobSet('${sec}','inst',this.value)"></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Lado</span>
+          <select id="${p}-cob-lado" style="${sel}" onchange="cobSet('${sec}','lado',this.value)"><option value="c">Comprado</option><option value="v">Vendido</option></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Nominales</span>
+          <input type="text" inputmode="decimal" id="${p}-cob-vn" style="${sel};width:140px;text-align:right" oninput="cartVnTipear(this)" onchange="cobSet('${sec}','vn',this.value)" onkeydown="if(event.key==='Enter')this.blur()"></label>
+        <label style="display:flex;flex-direction:column;gap:3px" title="Cuántas ruedas para atrás se usan para la correlación y el delta"><span style="${lbl}">Ventana</span>
+          <select id="${p}-cob-w" style="${sel}" onchange="cobSet('${sec}','w',this.value)"><option value="20">20 ruedas</option><option value="60">60 ruedas</option><option value="120">120 ruedas</option></select></label>
+      </div>
+      <div id="${p}-cob-res" style="font-size:var(--fs11);color:var(--text2);margin-bottom:8px;line-height:1.6;max-width:1100px"></div>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:900px">
+        <thead id="${p}-cob-h"></thead><tbody id="${p}-cob-b"></tbody></table></div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin:18px 0 8px">
+        <span style="${tit}">Matrices</span>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Matriz</span>
+          <select id="${p}-cob-mat" style="${sel}" onchange="cobSet('${sec}','mat',this.value)">${Object.entries(COB_MATRICES).map(([k,m])=>`<option value="${k}">${m.l}</option>`).join('')}</select></label>
+        <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Familia</span>
+          <select id="${p}-cob-fam" style="${sel}" onchange="cobSet('${sec}','fam',this.value)"><option value="">Todas</option>${COB_GRUPOS[sec].map(k=>`<option value="${k}">${CART_FAMS[k].l}</option>`).join('')}</select></label>
+        <button class="btn" id="${p}-cob-copiar" style="padding:3px 9px;font-size:var(--fs10)" onclick="cobCopiarMatriz('${sec}')">⧉ Copiar matriz</button>
+        <span id="${p}-cob-aviso" style="${sub}"></span>
+      </div>
+      <div style="overflow:auto;max-height:560px;max-width:100%;border:1px solid var(--border);border-radius:4px"><table id="${p}-cob-m" style="border-collapse:separate;border-spacing:0;font-family:var(--mono);font-size:var(--fs10)"></table></div>
+      <div id="${p}-cob-nota" style="font-size:var(--fs10);color:var(--text3);line-height:1.6;margin-top:8px;max-width:1100px"></div>
+    </section>
     <section>
       <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="${tit}">Escenarios de tasas</span>
         <span style="${sub}">reprecio instantáneo: cuántos pb se mueve cada plazo de la curva, y cada bono se revalúa con sus flujos, sin aproximar por duración</span></div>
@@ -24406,6 +24434,7 @@ function cartPintar(sec,res){
   }).join(''):'<div style="color:var(--text3);font-size:var(--fs11)">—</div>';
   CART_RES[sec]=res;
   try{cartTsRender(sec);}catch(e){console.warn('[cartera] tasas:',e.message);}
+  cobRender(sec).catch(e=>console.warn('[cartera] cobertura:',e.message));
 }
 
 function cartPintarVaR(sec,res,v){
@@ -24427,6 +24456,333 @@ function cartCSV(){
   a.href=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/csv;charset=utf-8'}));
   a.download=`cartera-${c.nombre.replace(/[^\w-]+/g,'_')}-${liq}.csv`;
   a.click();
+}
+
+// ── Cobertura ────────────────────────────────────────────────────────────────
+// Cuántos nominales de otro bono vender para cubrir una posición, y cuánto
+// riesgo queda. Es la cobertura de mínima varianza: la pendiente de las
+// variaciones diarias de precio de la posición contra las del cobertor,
+//   delta = corr × σ(ΔP posición) / σ(ΔP cobertor)
+// en nominales del cobertor por nominal de la posición. El riesgo que queda es
+// √(1 − corr²) del desvío sin cubrir.
+//
+// Las variaciones son absolutas, por 100 VN y en la moneda de cada bono: pesos
+// con pesos y hard dollar con hard dollar, sin mezclar el dólar. Salen del
+// archivo diario (bond_price_snapshots) desde enero de 2025, sin la rueda de
+// hoy, que es una foto parcial. La rueda en que el precio cae por un cupón o
+// una amortización no se usa: el precio baja más de lo que explica la TIR
+// (−precio × MD × ΔTIR), en más de 0,6 o del 1,2% del precio. La convexidad
+// deja ese residuo siempre positivo, así que las ruedas grandes de mercado
+// quedan. En dollar linked la TIR es en dólares y el precio en pesos: ahí no se
+// filtra (son cupón cero).
+//
+// "En la historia" es lo que pasó de verdad: cada 20 ruedas se estima la
+// cobertura con la ventana anterior, se mantiene las 20 siguientes y se mide el
+// desvío que quedó contra el de la posición sola. Con correlaciones altas suele
+// ser bastante más que lo que promete √(1 − corr²). La de DV01 hace lo mismo
+// con los nominales que igualan el DV01 (precio × MD) de las dos en esa fecha:
+// supone que las dos TIR se mueven igual.
+var COB_DESDE='2025-01-01',COB_H=20,COB_TTL=60*60*1000,COB_LS='bonosAR_cobertura_v1';
+var COB_GRUPOS={ars:['TF','CER','TAMAR','DUAL','DLK'],usd:['BON','GLO','BOP']};
+var COB_MATRICES={
+  rho:{l:'Correlación',copia:'Correlación'},
+  delta:{l:'Delta (VN de la columna por VN de la fila)',copia:'Delta: VN de la columna por VN de la fila'},
+  queda:{l:'Riesgo que queda',copia:'Riesgo que queda (%)'},
+};
+var COB_DATOS=new Map();          // sector → {ts, prom}: la historia, por ticker y fecha
+var COB_CALC={ars:null,usd:null}; // las variaciones del grupo, ya calculadas
+var COB_FIRMA={ars:null,usd:null},COB_MAT={ars:null,usd:null},COB_PREF=null;
+
+function cobPref(sec){
+  if(!COB_PREF){
+    COB_PREF={};
+    try{COB_PREF=JSON.parse(localStorage.getItem(COB_LS)||'{}')||{};}catch(e){COB_PREF={};}
+  }
+  COB_PREF[sec]={inst:null,vn:null,lado:'c',w:60,mat:'rho',fam:'',...(COB_PREF[sec]||{})};
+  return COB_PREF[sec];
+}
+function cobSet(sec,k,v){
+  const P=cobPref(sec);
+  if(k==='inst'){P.inst=v;P.vn=null;}
+  else if(k==='vn'){const n=cartParseVn(v);P.vn=n>0?n:null;}
+  else if(k==='w')P.w=+v||60;
+  else P[k]=v;
+  try{localStorage.setItem(COB_LS,JSON.stringify(COB_PREF));}catch(e){}
+  return cobRender(sec,true);
+}
+
+// La historia de un sector, una sola vez por hora.
+function cobTraerSector(s){
+  const c=COB_DATOS.get(s);
+  if(c&&Date.now()-c.ts<COB_TTL)return c.prom;
+  const prom=seriesFetchPag(()=>supa.from('bond_price_snapshots').select('snapshot_date,ticker,price,tir,md')
+      .eq('sector',s).gte('snapshot_date',COB_DESDE)
+      .order('snapshot_date',{ascending:true}).order('ticker',{ascending:true}))
+    .then(data=>{
+      const porTicker=new Map();
+      for(const r of data||[]){
+        if(!(r.price>0))continue;
+        let m=porTicker.get(r.ticker);
+        if(!m)porTicker.set(r.ticker,m=new Map());
+        m.set(r.snapshot_date,{p:+r.price,md:r.md!=null&&isFinite(r.md)?+r.md:null,tir:r.tir!=null&&isFinite(r.tir)?+r.tir:null});
+      }
+      return porTicker;
+    });
+  COB_DATOS.set(s,{ts:Date.now(),prom});
+  prom.catch(()=>COB_DATOS.delete(s));
+  return prom;
+}
+
+// Las variaciones diarias de una serie sobre el calendario del grupo, sin las
+// ruedas de corte de cupón o amortización. Sólo entre ruedas seguidas del
+// calendario: si al bono le falta una, esa variación no está.
+function cobCambios(m,cal,filtrar){
+  const dP=new Map();
+  for(let j=1;j<cal.length;j++){
+    const a=m.get(cal[j-1]),b=m.get(cal[j]);
+    if(!a||!b)continue;
+    const d=b.p-a.p;
+    if(filtrar&&a.md!=null&&a.tir!=null&&b.tir!=null){
+      const resto=d+a.p*a.md*(b.tir-a.tir)/100;
+      if(resto<-Math.max(0.6,0.012*a.p))continue;
+    }
+    dP.set(cal[j],d);
+  }
+  return dP;
+}
+
+async function cobGrupo(sec){
+  const cat=cartCatalogo().filter(x=>COB_GRUPOS[sec].includes(x.fam));
+  const sectores=[...new Set(cat.map(x=>CART_FAMS[x.fam].hist))];
+  const datos=await Promise.all(sectores.map(cobTraerSector));
+  const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
+  const hoy=hoyAR();
+  const clave=[hoy,cat.map(x=>x.inst).join(','),sectores.map(s=>(COB_DATOS.get(s)||{}).ts).join(',')].join('|');
+  if(COB_CALC[sec]&&COB_CALC[sec].clave===clave)return COB_CALC[sec];
+  const series=[],fechas=new Set();
+  for(const x of cat){
+    const m=porSector.get(CART_FAMS[x.fam].hist).get(x.ticker);
+    if(!m)continue;
+    series.push({...x,m});
+    for(const f of m.keys())if(f<hoy)fechas.add(f);
+  }
+  const cal=[...fechas].sort(),fin=cal[cal.length-1]||null;
+  const insts=[];
+  for(const x of series){
+    const ult=fin?x.m.get(fin):null;
+    if(!ult)continue;      // sin precio en la última rueda archivada
+    insts.push({...x,fin:ult,dP:cobCambios(x.m,cal,x.fam!=='DLK')});
+  }
+  COB_CALC[sec]={clave,insts,fin,porInst:new Map(insts.map(x=>[x.inst,x]))};
+  return COB_CALC[sec];
+}
+
+function cobComunes(A,B){const out=[];for(const f of A.dP.keys())if(B.dP.has(f))out.push(f);return out;}
+function cobVar(z){
+  const n=z.length;if(n<2)return null;
+  const m=z.reduce((s,v)=>s+v,0)/n;
+  return z.reduce((s,v)=>s+(v-m)*(v-m),0)/(n-1);
+}
+// Correlación, delta (VN de B por VN de A) y desvíos en las fechas D.
+function cobEst(A,B,D){
+  const n=D.length;if(n<10)return null;
+  let sa=0,sb=0;
+  for(const f of D){sa+=A.dP.get(f);sb+=B.dP.get(f);}
+  const ma=sa/n,mb=sb/n;
+  let vaa=0,vbb=0,vab=0;
+  for(const f of D){const a=A.dP.get(f)-ma,b=B.dP.get(f)-mb;vaa+=a*a;vbb+=b*b;vab+=a*b;}
+  if(!(vaa>0)||!(vbb>0))return null;
+  const rho=vab/Math.sqrt(vaa*vbb);
+  return{rho,delta:vab/vbb,queda:Math.sqrt(Math.max(0,1-rho*rho)),sa:Math.sqrt(vaa/(n-1)),sb:Math.sqrt(vbb/(n-1)),n};
+}
+// Lo que dejó la cobertura de verdad: estimada con la ventana W, mantenida
+// COB_H ruedas. Hacen falta al menos tres períodos.
+function cobHistoria(A,B,W){
+  const D=cobComunes(A,B);
+  let su=0,se=0,sud=0,sd=0,per=0,perD=0;
+  for(let k=W;k+COB_H<=D.length;k+=COB_H){
+    const e=cobEst(A,B,D.slice(k-W,k));
+    if(!e)continue;
+    const ua=[],ub=[];
+    for(const f of D.slice(k,k+COB_H)){ua.push(A.dP.get(f));ub.push(B.dP.get(f));}
+    const vu=cobVar(ua);
+    if(!(vu>0))continue;
+    su+=vu;se+=cobVar(ua.map((v,i)=>v-e.delta*ub[i]));per++;
+    const ra=A.m.get(D[k-1]),rb=B.m.get(D[k-1]);
+    if(ra&&rb&&ra.md>0&&rb.md>0){
+      const bd=ra.p*ra.md/(rb.p*rb.md);
+      sud+=vu;sd+=cobVar(ua.map((v,i)=>v-bd*ub[i]));perD++;
+    }
+  }
+  return{est:per>=3?Math.sqrt(se/su):null,dv01:perD>=3?Math.sqrt(sd/sud):null,per};
+}
+
+// Todas las coberturas de una posición, de la que menos riesgo deja a la que más.
+function cobTabla(G,inst,W){
+  const A=G.porInst.get(inst);
+  if(!A)return null;
+  const propias=[...A.dP.values()].slice(-W);
+  const sa=propias.length>=10?Math.sqrt(cobVar(propias)):null;
+  const filas=[];
+  for(const B of G.insts){
+    if(B===A)continue;
+    const D=cobComunes(A,B);
+    if(D.length<W)continue;
+    const e=cobEst(A,B,D.slice(-W));
+    if(!e)continue;
+    const h=cobHistoria(A,B,W);
+    const dv01=A.fin.md>0&&B.fin.md>0?A.fin.p*A.fin.md/(B.fin.p*B.fin.md):null;
+    filas.push({B,rho:e.rho,delta:e.delta,queda:e.queda,hist:h.est,dv01,histDv01:h.dv01});
+  }
+  filas.sort((a,b)=>a.queda-b.queda);
+  return{A,sa,filas};
+}
+
+function cobMatriz(G,W,fam){
+  const L=G.insts.filter(x=>!fam||x.fam===fam);
+  const V=L.map(()=>new Array(L.length).fill(null));
+  for(let i=0;i<L.length;i++){
+    V[i][i]={rho:1,delta:1,queda:0,diag:true};
+    for(let j=i+1;j<L.length;j++){
+      const D=cobComunes(L[i],L[j]);
+      if(D.length<W)continue;
+      const e=cobEst(L[i],L[j],D.slice(-W));
+      if(!e)continue;
+      V[i][j]={rho:e.rho,delta:e.delta,queda:e.queda,n:e.n};
+      V[j][i]={rho:e.rho,delta:e.rho*e.sb/e.sa,queda:e.queda,n:e.n};
+    }
+  }
+  return{L,V};
+}
+
+// Los nominales por defecto: los de la cartera, y si no está, lo que vale
+// US$ 1 M redondeado a dos cifras.
+function cobVnDefecto(sec,A){
+  const pos=cartActiva().pos.find(x=>x.inst===A.inst);
+  if(pos&&pos.vn>0)return pos.vn;
+  const mon=CART_FAMS[A.fam].moneda;
+  const valor=mon==='USD'?1e6:(_cartMep>0?1e6*_cartMep:null);
+  if(!valor||!(A.fin.p>0))return mon==='USD'?1e6:1e9;
+  const vn=valor/A.fin.p*100,e=Math.pow(10,Math.floor(Math.log10(vn))-1);
+  return Math.round(vn/e)*e;
+}
+// La posición por defecto: la más grande de la cartera en esta moneda; si no
+// hay, la de más historia y, entre ésas, la de mayor duration.
+function cobInstDefecto(sec,G){
+  const res=CART_RES[sec];
+  const enCart=res?res.ok.filter(x=>G.porInst.has(x.inst)).sort((a,b)=>b.valorVista-a.valorVista):[];
+  if(enCart.length)return enCart[0].inst;
+  return[...G.insts].sort((a,b)=>b.dP.size-a.dP.size||(b.fin.md||0)-(a.fin.md||0))[0].inst;
+}
+
+async function cobRender(sec,forzar){
+  const S=CART_SEC[sec];if(!S)return;
+  const p=S.p,b=document.getElementById(p+'-cob-b');
+  if(!b)return;
+  const act=document.activeElement;
+  if(!forzar&&act&&act.closest&&act.closest('#'+p+'-cob'))return;
+  const P=cobPref(sec);
+  let G;
+  try{
+    if(!COB_CALC[sec])b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Trayendo la historia de precios…</td></tr>`;
+    G=await cobGrupo(sec);
+  }catch(e){
+    b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">No se pudo traer la historia de precios (${betrEsc(e.message||String(e))}).</td></tr>`;
+    return;
+  }
+  if(!G.insts.length){b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Sin historia de precios.</td></tr>`;return;}
+  if(!P.inst||!G.porInst.has(P.inst))P.inst=cobInstDefecto(sec,G);
+  const A=G.porInst.get(P.inst),W=[20,60,120].includes(+P.w)?+P.w:60;
+  const vn=P.vn>0?P.vn:cobVnDefecto(sec,A);
+  const firma=JSON.stringify([G.clave,P.inst,vn,P.lado,W,P.mat,P.fam]);
+  if(!forzar&&firma===COB_FIRMA[sec]&&b.innerHTML)return;
+  COB_FIRMA[sec]=firma;
+  // Controles
+  const pos=document.getElementById(p+'-cob-pos');
+  if(pos){
+    pos.innerHTML=COB_GRUPOS[sec].map(f=>{
+      const xs=G.insts.filter(x=>x.fam===f);
+      return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}</option>`).join('')}</optgroup>`:'';
+    }).join('');
+    pos.value=P.inst;
+  }
+  const vnEl=document.getElementById(p+'-cob-vn');if(vnEl&&document.activeElement!==vnEl)vnEl.value=cartVnTxt(vn);
+  [['lado',P.lado],['w',String(W)],['mat',P.mat],['fam',P.fam]].forEach(([k,v])=>{const el=document.getElementById(`${p}-cob-${k}`);if(el)el.value=v;});
+  // La tabla de coberturas
+  const mon=CART_FAMS[A.fam].moneda,T=cobTabla(G,P.inst,W),vende=P.lado!=='v';
+  const pct=v=>v==null||!isFinite(v)?'—':(v*100).toFixed(1)+'%';
+  const vnOp=d=>{const x=Math.round(d*vn);return(x<0?(vende?'compra ':'venta '):'')+cartVnTxt(Math.abs(x));};
+  const th='padding:6px 8px;font-size:var(--fs9);color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.04em;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border2)';
+  const td='padding:5px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
+  document.getElementById(p+'-cob-h').innerHTML=`<tr><th style="${th};text-align:left">Cobertor</th><th style="${th};text-align:left">Familia</th>
+    <th style="${th}" title="Correlación de las variaciones diarias de precio en la ventana">Corr.</th>
+    <th style="${th}" title="Nominales del cobertor por nominal de la posición">Delta</th>
+    <th style="${th}">${vende?'VN a vender':'VN a comprar'}</th>
+    <th style="${th}" title="√(1 − corr²) del desvío sin cubrir, con la ventana elegida">Riesgo que queda</th>
+    <th style="${th}" title="El desvío diario que queda, en la moneda del bono">${mon==='USD'?'US$':'$'} por día</th>
+    <th style="${th}" title="Desde enero de 2025: cada 20 ruedas se calcula la cobertura con la ventana anterior y se mide lo que quedó en las 20 siguientes">En la historia</th>
+    <th style="${th}" title="Los nominales que igualan el DV01 (precio × MD): suponen que las dos TIR se mueven igual">VN con DV01</th>
+    <th style="${th}" title="Lo que dejó la cobertura por DV01, medido igual. En rojo, cuando dejó más riesgo que no cubrir">DV01 en la historia</th></tr>`;
+  const r=document.getElementById(p+'-cob-res');
+  if(!T||!T.filas.length){
+    b.innerHTML=`<tr><td colspan="10" style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">${A.ticker} no tiene ${W} ruedas en común con otro bono.</td></tr>`;
+    if(r)r.textContent='';
+  }else{
+    b.innerHTML=T.filas.map(f=>{
+      const F=CART_FAMS[f.B.fam];
+      return`<tr data-inst="${f.B.inst}"><td style="${td};text-align:left;color:${F.c};font-weight:600">${f.B.ticker}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}</td>
+        <td style="${td}">${cartN(f.rho)}</td><td style="${td}">${cartN(f.delta)}</td><td style="${td};color:var(--text)">${vnOp(f.delta)}</td>
+        <td style="${td};color:var(--accent)">${pct(f.queda)}</td><td style="${td}">${T.sa!=null?cartFmt(f.queda*T.sa*vn/100,mon):'—'}</td>
+        <td style="${td}">${pct(f.hist)}</td><td style="${td}">${f.dv01!=null?vnOp(f.dv01):'—'}</td>
+        <td style="${td}${f.histDv01>1?';color:var(--danger)':''}">${pct(f.histDv01)}</td></tr>`;
+    }).join('');
+    const m=T.filas[0];
+    if(r)r.innerHTML=T.sa==null?'':`Sin cubrir, ${cartVnTxt(vn)} VN de <b>${A.ticker}</b> mueven <b>${cartFmt(T.sa*vn/100,mon)} por día</b> (un desvío, con las últimas ${W} ruedas). `
+      +`La cobertura que menos riesgo deja con esta ventana es <b>${m.B.ticker}</b>: ${vende?'vender':'comprar'} ${vnOp(m.delta)} VN deja el ${pct(m.queda)}, ${cartFmt(m.queda*T.sa*vn/100,mon)} por día`
+      +(m.hist!=null?`; en la historia, esa misma cobertura dejó el ${pct(m.hist)}.`:'.');
+  }
+  cobPintarMatriz(sec,G,W,P);
+  const n=document.getElementById(p+'-cob-nota');
+  if(n)n.innerHTML=`Delta: nominales del cobertor por nominal de la posición. Es la pendiente de las variaciones diarias de precio de las dos (por 100 VN, en la moneda del bono) en la ventana, la cobertura de mínima varianza. `
+    +`Riesgo que queda: √(1 − corr²) del desvío sin cubrir, con esa misma ventana. En la historia: desde enero de 2025, cada 20 ruedas se calcula la cobertura con la ventana anterior y se mide el desvío que quedó en las 20 siguientes; con correlaciones altas suele quedar bastante más que lo que dice la fórmula. `
+    +`DV01: los nominales que igualan precio × MD, como si las dos TIR se movieran igual; en rojo cuando dejó más riesgo que no cubrir. `
+    +`Sin la rueda de hoy ni las de corte de cupón o amortización. ${G.insts.length} bonos con historia; última rueda archivada ${betrF(G.fin)}.`;
+}
+
+function cobPintarMatriz(sec,G,W,P){
+  const p=CART_SEC[sec].p,tab=document.getElementById(p+'-cob-m');
+  if(!tab)return;
+  const tipo=COB_MATRICES[P.mat]?P.mat:'rho';
+  const M=cobMatriz(G,W,P.fam);
+  COB_MAT[sec]={...M,tipo,W};
+  const fmt=c=>c==null?'':tipo==='queda'?Math.round(c.queda*100)+'%':cartN(c[tipo]);
+  const fondo=c=>{
+    if(!c||c.diag)return'background:var(--surface2)';
+    const a=tipo==='queda'?(1-c.queda):Math.abs(c.rho);
+    return`background:color-mix(in srgb,${c.rho<0?'var(--warn)':'var(--accent)'} ${Math.round(Math.max(0,a)*45)}%,var(--surface))`;
+  };
+  const cab='position:sticky;top:0;z-index:2;background:var(--surface);padding:4px 3px;color:var(--text3);font-weight:500;border-bottom:1px solid var(--border2)';
+  const izq='position:sticky;left:0;z-index:1;background:var(--surface);padding:3px 8px;text-align:left;white-space:nowrap;font-weight:600;cursor:pointer;border-right:1px solid var(--border2)';
+  tab.innerHTML=`<thead><tr><th style="${cab};left:0;z-index:3;text-align:left;padding-left:8px">${tipo==='delta'?'fila ↓ · columna →':''}</th>${M.L.map(x=>`<th style="${cab};color:${CART_FAMS[x.fam].c}"><span style="writing-mode:vertical-rl;transform:rotate(180deg)">${x.ticker}</span></th>`).join('')}</tr></thead>`
+    +`<tbody>${M.L.map((A,i)=>`<tr><th style="${izq};color:${CART_FAMS[A.fam].c}" onclick="cobSet('${sec}','inst','${A.inst}')" title="Ver las coberturas de ${A.ticker}">${A.ticker}</th>${M.V[i].map((c,j)=>
+      `<td style="${fondo(c)};padding:3px 5px;text-align:right;min-width:34px;font-variant-numeric:tabular-nums;color:var(--text)" title="${c&&!c.diag?`${A.ticker} con ${M.L[j].ticker}: corr ${cartN(c.rho)} · delta ${cartN(c.delta)} · queda ${Math.round(c.queda*100)}% · ${c.n} ruedas`:''}">${c&&c.diag?'·':fmt(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+
+async function cobCopiarMatriz(sec){
+  const p=CART_SEC[sec].p,av=document.getElementById(p+'-cob-aviso'),M=COB_MAT[sec];
+  const aviso=t=>{if(av)av.textContent=t;};
+  if(!M||!M.L.length){aviso('Todavía no hay matriz para copiar.');return;}
+  const num=c=>c==null?'':M.tipo==='queda'?String(+(c.queda*100).toFixed(1)).replace('.',','):String(+c[M.tipo].toFixed(4)).replace('.',',');
+  const filas=[[COB_MATRICES[M.tipo].copia+` · ${M.W} ruedas`,...M.L.map(x=>x.ticker)],...M.L.map((A,i)=>[A.ticker,...M.V[i].map(num)])];
+  const txt=filas.map(r=>r.join('\t')).join('\n');
+  const html='<table>'+filas.map(r=>'<tr>'+r.map(c=>`<td>${betrEsc(c)}</td>`).join('')+'</tr>').join('')+'</table>';
+  try{
+    if(!navigator.clipboard||typeof ClipboardItem==='undefined')throw new Error('viejo');
+    await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})]);
+  }catch(e){
+    try{runCopiarSeleccion(html);}catch(e2){aviso(`No se pudo copiar la matriz (${e.message}).`);return;}
+  }
+  aviso(`Copiada: ${M.L.length} × ${M.L.length}, pegala en Excel.`);
 }
 
 // ══════════════════════════════════════════════════════ USD RESUMEN ══════════
