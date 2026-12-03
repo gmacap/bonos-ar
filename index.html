@@ -156,6 +156,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:va
 .logo-seg.active{color:var(--accent);}
 .logo-seg:hover:not(.active){color:var(--text2);}
 .logo-sep{color:var(--border2);font-style:normal;font-size:var(--fs13);margin:0 1px;}
+/* ONs: otra página, encima de ésta a pantalla completa (ver onsMostrar) */
+#ons-marco{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9500;visibility:hidden;background:var(--bg);}
+body.en-ons{overflow:hidden;}
+body.en-ons #ons-marco{visibility:visible;}
 .hdate{font-size:var(--fs11);color:var(--text3);white-space:nowrap;}
 
 .nav{display:flex;border-bottom:1px solid var(--border);padding:0 1.5rem;background:var(--bg);overflow-x:auto;}
@@ -778,6 +782,8 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     <span class="logo-seg active" id="logo-ar"  onclick="switchSection('pesos')">AR</span>
     <span class="logo-sep">·</span>
     <span class="logo-seg"        id="logo-usd" onclick="switchSection('usd')">USD</span>
+    <span class="logo-sep">·</span>
+    <span class="logo-seg"        id="logo-ons" onclick="switchSection('ons')" onmouseenter="onsCargar()">ONs</span>
   </div>
   <div style="display:flex;align-items:center;gap:10px;">
     <!-- Refrescar un índice o mover el portafolio se hace cada tanto: agrupado
@@ -6415,7 +6421,54 @@ function hideAllPages(){
   USD_TABS.forEach(t=>{const p=document.getElementById('page-'+t);if(p)p.style.display='none';});
 }
 
+// ── ONs ──────────────────────────────────────────────────────────────────────
+// Las obligaciones negociables son otra página (repo gmacap/ons), con su propia
+// base y este mismo tema. Se abre en un marco a pantalla completa, encima de
+// ésta, y queda cargada al volver: ir y venir es inmediato y acá no se pierde
+// nada. Por eso currentSection sigue siendo la sección que quedó abajo.
+// Se hablan por mensajes: ella avisa cuándo se la puede mostrar y, al elegir AR
+// o USD en su encabezado, a qué sección ir.
+const ONS_URL='https://gmacap.github.io/ons/';
+let onsMarco=null,onsLista=false,onsPedida=false;
+function onsCargar(){
+  if(onsMarco)return;
+  onsMarco=document.createElement('iframe');
+  onsMarco.id='ons-marco';onsMarco.title='ONs';onsMarco.src=ONS_URL;
+  // Terminó de cargar y no avisó: lo que vino no es la página de ONs (un 404, sin
+  // conexión). Se descarta, así el próximo clic vuelve a intentar.
+  onsMarco.onload=()=>setTimeout(()=>{
+    if(onsLista)return;
+    onsMarco.remove();onsMarco=null;
+    if(onsPedida){switchSection(currentSection);alert('No se pudo abrir ONs. Probá de nuevo en un rato.');}
+  },500);
+  document.body.appendChild(onsMarco);
+}
+function onsMostrar(ver){
+  onsPedida=ver;
+  if(ver)onsCargar();
+  document.getElementById('logo-ons').classList.toggle('active',ver);
+  if(ver)['logo-ar','logo-usd'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  const abierta=ver&&onsLista;
+  if(abierta===document.body.classList.contains('en-ons'))return;
+  document.body.classList.toggle('en-ons',abierta);
+  // Para que el teclado (bajar la página, buscar) vaya a lo que se está viendo.
+  if(abierta)onsMarco.contentWindow.focus();else window.focus();
+}
+window.addEventListener('message',e=>{
+  if(!onsMarco||e.source!==onsMarco.contentWindow||!e.data)return;
+  if(e.data.ons==='lista'){onsLista=true;if(onsPedida)onsMostrar(true);}
+  if(e.data.ons==='ir'&&(e.data.seccion==='pesos'||e.data.seccion==='usd'))switchSection(e.data.seccion);
+});
+// La sección queda en la dirección (#usd, #ons): recargar o compartir el enlace
+// vuelve a la misma.
+function seccionEnDireccion(s){
+  try{history.replaceState(null,'',location.pathname+location.search+(s==='pesos'?'':'#'+s));}catch(e){}
+}
+
 function switchSection(s){
+  seccionEnDireccion(s);
+  onsMostrar(s==='ons');
+  if(s==='ons')return;
   currentSection=s;
   hideAllPages();
   document.getElementById('nav-pesos').style.display=s==='pesos'?'flex':'none';
@@ -15350,6 +15403,12 @@ function setLetra(t){
   const saved=localStorage.getItem('bonosAR_theme')||'dark';
   if(saved!=='dark')setTheme(saved);
 }());
+
+// El tema y la letra también se cambian desde ONs, o desde otra pestaña.
+window.addEventListener('storage',e=>{
+  if(e.key==='bonosAR_theme')setTheme(e.newValue||'dark');
+  if(e.key==='bonosAR_letra')setLetra(e.newValue||'normal');
+});
 
 // ══════════════════════════════════════════════════════════════ USD BAR
 // La brecha es la única lectura de la barra que cruza dos fuentes: el MEP sale
@@ -35681,6 +35740,9 @@ function comCopiarTexto(txt){
       .catch(alFallar);
   }catch(e){alFallar();}
 }
+
+// La sección que pide la dirección. Va al final: necesita toda la app declarada.
+if(['#usd','#ons'].includes(location.hash))switchSection(location.hash.slice(1));
 </script>
 </body>
 </html>

@@ -9189,6 +9189,22 @@ const omitir = (label, motivo) =>
     for (const r of [...new Set(req400)].slice(0, 8)) console.log('    ' + r);
   }
 
+  // Va después de Higiene a propósito: ONs es otra página (gmacap/ons), y un error
+  // de ella no es un error de ésta. Lo que se prueba acá es ir y volver.
+  console.log('\nSección ONs');
+  await page.evaluate(() => { switchSection('pesos'); switchSection('ons'); });
+  const onsAbre = await page.waitForFunction(() => document.body.classList.contains('en-ons'), null, { timeout: 30000 })
+    .then(() => true, () => false);
+  check(onsAbre, 'ONs se abre encima y queda en la dirección', await page.evaluate(() => location.hash));
+  if (onsAbre) {
+    const ons = page.frames().find(f => f.url().startsWith('https://gmacap.github.io/ons/'));
+    await ons.click('.logo a:has-text("USD")');
+    const vuelve = await page.waitForFunction(() => currentSection === 'usd' && !document.body.classList.contains('en-ons')
+      && location.hash === '#usd', null, { timeout: 10000 }).then(() => true, () => false);
+    check(vuelve, 'desde el encabezado de ONs se vuelve a USD');
+    await page.evaluate(() => switchSection('pesos'));
+  }
+
   console.log(`\n${ok} OK · ${bad} fallas\n`);
   await browser.close();
   process.exit(bad ? 1 : 0);
