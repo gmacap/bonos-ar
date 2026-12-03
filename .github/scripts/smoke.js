@@ -6502,6 +6502,79 @@ const omitir = (label, motivo) =>
     check(ts.custom && ts.reset, 'tocar un nodo pasa a personalizado y mueve sólo ese nodo; restablecer vuelve al paralelo');
   }
 
+  // Cobertura: la de mínima varianza, con la historia de precios, en las dos
+  // secciones.
+  console.log('\nCartera: cobertura');
+  const cob = await page.evaluate(async () => {
+    const out = {};
+    // Sintéticos. A = 2·B: correlación 1, delta 2, no queda nada.
+    const fechas = Array.from({ length: 100 }, (_, i) => '2026-' + String(1 + Math.floor(i / 28)).padStart(2, '0') + '-' + String(1 + i % 28).padStart(2, '0'));
+    const ruido = i => Math.sin(i * 1.7) + 0.5 * Math.cos(i * 0.31);
+    const serie = f => new Map(fechas.map((d, i) => [d, f(i)]));
+    const mapa = (p, md) => new Map(fechas.map(d => [d, { p, md, tir: 10 }]));
+    const B = { dP: serie(ruido), m: mapa(100, 2) };
+    const A2 = { dP: serie(i => 2 * ruido(i)), m: mapa(100, 2) };
+    const e = cobEst(A2, B, fechas.slice(-60));
+    out.exacta = Math.abs(e.rho - 1) < 1e-9 && Math.abs(e.delta - 2) < 1e-9 && e.queda < 1e-6;
+    // Con ruido propio: delta = corr × σA / σB, y queda = √(1 − corr²).
+    const C = { dP: serie(i => ruido(i) + Math.sin(i * 5.3)), m: mapa(100, 2) };
+    const e2 = cobEst(C, B, fechas.slice(-60));
+    out.formula = Math.abs(e2.delta - e2.rho * e2.sa / e2.sb) < 1e-9 && Math.abs(e2.queda - Math.sqrt(1 - e2.rho * e2.rho)) < 1e-9 && e2.rho > 0 && e2.rho < 1;
+    // En la historia: A = 2·B se cubre del todo; con DV01 iguales (1 a 1) queda la mitad.
+    const h = cobHistoria(A2, B, 20);
+    out.historia = h.est < 1e-6 && Math.abs(h.dv01 - 0.5) < 1e-9 && h.per === 4;
+    // El corte de cupón no entra; una rueda grande que explica la TIR, sí.
+    const cal = ['2026-01-05', '2026-01-06', '2026-01-07'];
+    const m = new Map([['2026-01-05', { p: 100, md: 3, tir: 10 }], ['2026-01-06', { p: 95, md: 3, tir: 10 }], ['2026-01-07', { p: 90, md: 3, tir: 11.8 }]]);
+    const dP = cobCambios(m, cal, true);
+    out.cupon = !dP.has('2026-01-06') && dP.get('2026-01-07') === -5 && cobCambios(m, cal, false).has('2026-01-06');
+    // En vivo, desde las dos secciones.
+    const esperar = async (fn, ms) => { for (let k = 0; k < ms / 250 && !fn(); k++) await new Promise(r => setTimeout(r, 250)); return fn(); };
+    for (const [sec, p, ir] of [['ars', 'cart', () => { switchSection('pesos'); switchTab('cartera'); }], ['usd', 'ucart', () => { switchSection('usd'); switchUsdTab('usd-cartera'); }]]) {
+      ir();
+      const hay = await esperar(() => document.querySelector('#' + p + '-cob-b tr[data-inst]'), 30000);
+      const G = COB_CALC[sec];
+      if (!hay || !G) { out[sec] = { sinDatos: true }; continue; }
+      const P = cobPref(sec), T = cobTabla(G, P.inst, +P.w);
+      const filas = [...document.querySelectorAll('#' + p + '-cob-b tr[data-inst]')];
+      const M = COB_MAT[sec];
+      let sim = 0, prod = 0;
+      for (let i = 0; i < M.L.length; i++) for (let j = 0; j < M.L.length; j++) {
+        const a = M.V[i][j], b = M.V[j][i];
+        if (!a || a.diag) continue;
+        sim = Math.max(sim, Math.abs(a.rho - b.rho)); prod = Math.max(prod, Math.abs(a.delta * b.delta - a.rho * a.rho));
+      }
+      out[sec] = {
+        filas: filas.length === T.filas.length && T.filas.length > 0,
+        orden: T.filas.every((f, i) => !i || f.queda >= T.filas[i - 1].queda),
+        moneda: G.insts.every(x => COB_GRUPOS[sec].includes(x.fam)) && T.filas.every(f => CART_FAMS[f.B.fam].moneda === CART_FAMS[T.A.fam].moneda),
+        sinHoy: G.fin < hoyAR(),
+        matriz: M.L.length === G.insts.length && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === M.L.length && sim < 1e-12 && prod < 1e-9,
+        resumen: document.getElementById(p + '-cob-res').textContent.includes(T.A.ticker),
+        copiar: !!document.getElementById(p + '-cob-copiar'),
+      };
+      // Elegir otra posición desde la matriz cambia la tabla; la familia filtra la matriz.
+      const otro = G.insts.find(x => x.inst !== P.inst);
+      await cobSet(sec, 'inst', otro.inst);
+      out[sec].elegir = document.getElementById(p + '-cob-pos').value === otro.inst && !document.querySelector('#' + p + '-cob-b tr[data-inst="' + otro.inst + '"]');
+      const fam = COB_GRUPOS[sec][0];
+      await cobSet(sec, 'fam', fam);
+      out[sec].familia = COB_MAT[sec].L.every(x => x.fam === fam);
+      await cobSet(sec, 'fam', '');
+    }
+    return out;
+  });
+  check(cob.exacta && cob.formula, 'cobertura: delta = corr × σ posición / σ cobertor, y queda √(1 − corr²)', JSON.stringify(cob));
+  check(cob.historia, 'cobertura: en la historia, una cobertura exacta deja cero y la de DV01 1 a 1 deja la mitad', JSON.stringify(cob));
+  check(cob.cupon, 'cobertura: la rueda de corte de cupón no entra; la que explica la TIR, sí', JSON.stringify(cob));
+  for (const sec of ['ars', 'usd']) {
+    const x = cob[sec] || {};
+    if (x.sinDatos) { omitir('cobertura en ' + sec, 'sin historia de precios'); continue; }
+    check(x.filas && x.orden && x.moneda && x.sinHoy, `cobertura en ${sec}: una fila por cobertor de la misma moneda, de menos a más riesgo, sin la rueda de hoy`, JSON.stringify(x));
+    check(x.matriz && x.resumen && x.copiar, `cobertura en ${sec}: la matriz es simétrica y delta × delta inverso = corr²`, JSON.stringify(x));
+    check(x.elegir && x.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla y la familia filtra la matriz`, JSON.stringify(x));
+  }
+
   // Bonos en dólares sin precio en la Cartera de Pesos: se piden solos.
   const cartUsd = await page.evaluate(async () => {
     const usd = BON_BONDS.find(b => b.lastPrecioMEP > 0);
