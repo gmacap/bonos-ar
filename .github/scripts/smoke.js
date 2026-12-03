@@ -6543,6 +6543,15 @@ const omitir = (label, motivo) =>
     out.medir = M.n === 300 && Math.abs(M.aportes.reduce((a, q) => a + q.aporte, 0) - M.sigma) < 1e-6 && M.sigma <= M.sumaSolo + 1e-9
       && Math.abs(M.sigma - Math.sqrt(cobVar(pnl.slice(-60)))) < 1e-6 && M.v99 >= M.v95 && Math.abs(M.peor.v - Math.min(...pnl)) < 1e-6
       && M.sinHist.length === 1 && M.sinHist[0].inst === 'C' && M.pctl >= 0 && M.pctl <= 1 && M.nRoll > 200;
+    // El control del VaR: cada rueda contra el percentil del año anterior.
+    let e95 = 0, e99 = 0;
+    for (let k = 60; k < 300; k++) { const prev = pnl.slice(Math.max(0, k - 250), k); if (pnl[k] < cartPercentil(prev, 0.05)) e95++; if (pnl[k] < cartPercentil(prev, 0.01)) e99++; }
+    out.control = M.control.tests === 240 && M.control.e95 === e95 && M.control.e99 === e99 && M.ultimo.f === f2[299] && Math.abs(M.ultimo.tot - pnl[299]) < 1e-6
+      && mesaControlVeredicto({ tests: 240, e95: 12, e99: 2 }) === 'en línea' && mesaControlVeredicto({ tests: 240, e95: 30, e99: 6 }) === 'subestima' && mesaControlVeredicto({ tests: 40, e95: 2, e99: 0 }) === null;
+    // Stress: los pb por nodo salen de los bonos cerca de cada plazo; si no hay, se interpola.
+    const nod = mesaNodosDe([{ x: 1, d: 100 }, { x: 10, d: 300 }, { x: 0.02, d: 9999 }]);
+    out.nodos = nod[2] === 100 && nod[5] === Math.round(100 + 200 * 4 / 9) && nod[0] === 100 && nod[9] === 300 && mesaNodosDe([]) === null
+      && Math.abs(mesaTeaArchivo('TF', { tir: 36.5, dias: 365 }) - 36.5) < 1e-9 && mesaTeaArchivo('TF', { tir: 36.5, dias: 30 }) > 36.5 && mesaTeaArchivo('CER', { tir: 8 }) === 8;
     // Sin acceso: el aviso, y ninguna posición.
     switchSection('pesos'); switchTab('mesa');
     await esperar(() => (document.getElementById('mesa-aviso') || {}).style && document.getElementById('mesa-aviso').style.display === 'block', 8000);
@@ -6562,16 +6571,23 @@ const omitir = (label, motivo) =>
         const R = MESA_RES && MESA_RES.riesgo, msg = document.getElementById('mesa-mensaje').textContent;
         out.ars = {
           filas: document.querySelectorAll('#mesa-tbody tr[data-inst]').length === 2,
-          tiles: document.querySelectorAll('#mesa-tiles > div').length === 7,
+          tiles: document.querySelectorAll('#mesa-tiles > div').length === 8,
+          columnas: document.querySelectorAll('#mesa-thead th').length === 13,
           riesgo: !!(R && R.sigma > 0) && Math.abs(R.aportes.reduce((a, q) => a + q.aporte, 0) - R.sigma) < 1e-6 * R.sigma,
           vendido: [...document.querySelectorAll('#mesa-tbody tr[data-inst]')].some(tr => /Vendido/.test(tr.textContent)),
           msg: /^Riesgo al \d\d\/\d\d: usamos US\$/.test(msg) && /VaR 95%/.test(msg) && (!(_mesaMep > 0) || /MEP sube 1%, los pesos ganan/.test(msg)),
           soloLee: getComputedStyle(document.getElementById('mesa-form')).display === 'none' && document.getElementById('mesa-capital').disabled,
         };
+        // Si se repitiera: los seis episodios, y el peor en el mensaje.
+        await esperar(() => Array.isArray(MESA_RES && MESA_RES.stress), 30000);
+        const ST = MESA_RES.stress, peorEp = mesaPeorEpisodio(ST), msg2 = document.getElementById('mesa-mensaje').textContent;
+        out.stress = Array.isArray(ST) && ST.length === MESA_EPISODIOS.length && document.querySelectorAll('#mesa-st-b tr').length === MESA_EPISODIOS.length
+          && ST.every(e => e.filas.length + e.sinDato.length === MESA_RES.pos.filter(x => x.valorUsd != null).length && Math.abs(e.tot - e.filas.reduce((a, f) => a + f.d, 0)) < 1e-6)
+          && (!peorEp || msg2.includes('Si se repitiera'));
         // La misma desde dólares.
         switchSection('usd'); switchUsdTab('usd-mesa');
-        await esperar(() => (document.getElementById('umesa-mensaje') || {}).textContent === msg, 15000);
-        out.misma = document.getElementById('umesa-mensaje').textContent === msg && document.querySelectorAll('#umesa-tbody tr[data-inst]').length === 2;
+        await esperar(() => (document.getElementById('umesa-mensaje') || {}).textContent === msg2, 15000);
+        out.misma = document.getElementById('umesa-mensaje').textContent === msg2 && document.querySelectorAll('#umesa-tbody tr[data-inst]').length === 2;
         await esperar(() => document.querySelector('#umesa-cob-b tr[data-inst]'), 30000);
         out.cobCartera = MESA.pos.some(q => q.inst === cobPref().inst);
       }
@@ -6629,11 +6645,14 @@ const omitir = (label, motivo) =>
   check(rg.historia, 'cobertura: en la historia, una cobertura exacta deja cero y la de DV01 1 a 1 deja la mitad', JSON.stringify(rg));
   check(rg.cupon, 'cobertura: la rueda de corte de cupón no entra; la que explica la TIR, sí', JSON.stringify(rg));
   check(rg.medir, 'riesgo: los aportes suman el riesgo de la cartera, el desvío de la ventana; sin historia queda afuera', JSON.stringify(rg));
+  check(rg.control, 'riesgo: el control del VaR cuenta las ruedas que lo pasaron contra el año anterior, con su veredicto', JSON.stringify(rg));
+  check(rg.nodos, 'riesgo: el stress mueve cada nodo con los bonos de ese plazo, interpola si no hay, y pasa la TNA a TEA', JSON.stringify(rg));
   check(rg.sinAcceso, 'riesgo: sin acceso se avisa y no se ve ninguna posición', JSON.stringify(rg));
   if (rg.sinPrecios) omitir('riesgo con una cartera de ejemplo', 'sin precios de Bonares o de CER');
   else {
     const a = rg.ars || {};
-    check(a.filas && a.tiles && a.riesgo && a.vendido, 'riesgo: una fila por posición, siete tarjetas, y los aportes suman el riesgo', JSON.stringify(a));
+    check(a.filas && a.tiles && a.columnas && a.riesgo && a.vendido, 'riesgo: una fila por posición con ayer y hoy, ocho tarjetas, y los aportes suman el riesgo', JSON.stringify(a));
+    check(rg.stress, 'riesgo: los seis episodios de 2025 con la cartera de hoy, y el peor en el mensaje', JSON.stringify({ stress: rg.stress }));
     check(a.msg, 'riesgo: el mensaje del día dice cuánto se usa, el VaR y qué pasa con el MEP', JSON.stringify(a));
     check(a.soloLee, 'riesgo: quien no es admin la ve sin poder cargar', JSON.stringify(a));
     check(rg.misma && rg.cobCartera, 'riesgo: la misma cartera desde pesos y dólares, y la cobertura abre en una posición de la cartera', JSON.stringify(rg));

@@ -24498,7 +24498,7 @@ function cobMoneda(inst){const F=CART_FAMS[String(inst||'').split('|')[0]];retur
 function cobTraerSector(s){
   const c=COB_DATOS.get(s);
   if(c&&Date.now()-c.ts<COB_TTL)return c.prom;
-  const prom=seriesFetchPag(()=>supa.from('bond_price_snapshots').select('snapshot_date,ticker,price,tir,md')
+  const prom=seriesFetchPag(()=>supa.from('bond_price_snapshots').select('snapshot_date,ticker,price,tir,md,dias')
       .eq('sector',s).gte('snapshot_date',COB_DESDE)
       .order('snapshot_date',{ascending:true}).order('ticker',{ascending:true}))
     .then(data=>{
@@ -24507,7 +24507,7 @@ function cobTraerSector(s){
         if(!(r.price>0))continue;
         let m=porTicker.get(r.ticker);
         if(!m)porTicker.set(r.ticker,m=new Map());
-        m.set(r.snapshot_date,{p:+r.price,md:r.md!=null&&isFinite(r.md)?+r.md:null,tir:r.tir!=null&&isFinite(r.tir)?+r.tir:null});
+        m.set(r.snapshot_date,{p:+r.price,md:r.md!=null&&isFinite(r.md)?+r.md:null,tir:r.tir!=null&&isFinite(r.tir)?+r.tir:null,dias:r.dias>0?+r.dias:null});
       }
       return porTicker;
     });
@@ -24963,9 +24963,19 @@ function mesaMedir(series,W){
   let peor=0;for(let k=1;k<n;k++)if(pnl[k]<pnl[peor])peor=k;
   const roll=[];
   for(let e=Math.max(Wv,n-MESA_ANIO+1);e<=n;e++)roll.push(sd(pnl.slice(e-Wv,e)));
+  // Control del VaR: el de cada rueda, con hasta un año de resultados anteriores
+  // (60 como mínimo), contra el resultado de esa rueda.
+  let tests=0,e95=0,e99=0;
+  for(let k=Math.max(60,n-MESA_ANIO);k<n;k++){
+    const prev=pnl.slice(Math.max(0,k-MESA_ANIO),k);
+    tests++;
+    if(pnl[k]<cartPercentil(prev,0.05))e95++;
+    if(pnl[k]<cartPercentil(prev,0.01))e99++;
+  }
   return{n,W:Wv,desde:D[0],fin:D[n-1],sigma,aportes,sumaSolo:aportes.reduce((a,x)=>a+x.solo,0),
     v95:-cartPercentil(anio,0.05),v99:-cartPercentil(anio,0.01),nAnio:anio.length,
-    peor:{v:pnl[peor],f:D[peor]},pctl:roll.length>=MESA_MIN?roll.filter(v=>v<sigma).length/roll.length:null,nRoll:roll.length,sinHist};
+    peor:{v:pnl[peor],f:D[peor]},pctl:roll.length>=MESA_MIN?roll.filter(v=>v<sigma).length/roll.length:null,nRoll:roll.length,sinHist,
+    control:{tests,e95,e99},ultimo:{f:D[n-1],tot:pnl[n-1],por:new Map(incl.map(s=>[s.pos.inst,s.r.get(D[n-1])]))}};
 }
 async function mesaRiesgo(pos,W){
   const ok=pos.filter(x=>!x.error&&CART_FAMS[x.fam]);
@@ -24994,11 +25004,173 @@ async function mesaRiesgo(pos,W){
       return{pos:x,r};
     }),W);
     res.sinMep=hayPesos&&!mep;
+    res.cierres=new Map();
+    series.forEach(({x,m})=>{
+      const fs=[...m.keys()].filter(f=>f<hoy).sort(),f=fs[fs.length-1];
+      if(f)res.cierres.set(x.inst,{f,p:m.get(f).p,mep:mepDe(f)});
+    });
     return res;
   })();
   MESA_RIESGO_CACHE={clave,prom};
   prom.catch(()=>{MESA_RIESGO_CACHE=null;});
   return prom;
+}
+
+// ── Stress: si se repitiera un episodio de 2025 ─────────────────────────────
+// La cartera de hoy con las tasas y el dólar moviéndose como en cada episodio,
+// en un instante (sin que pase el tiempo). Los episodios salen del archivo: de
+// pico a piso, y de piso a pico, del índice de Bonares y Globales (la mediana de
+// la variación diaria de sus precios).
+//
+// Como muchos bonos de hoy no existían entonces, no se usa el precio de cada
+// bono sino cómo se movió cada curva: en cada familia, los bonos que estaban en
+// las dos ruedas dan cuántos pb se movió su TIR (efectiva: la TNA de tasa fija y
+// dollar linked se pasa a TEA con sus días), según su plazo; en cada nodo de
+// Escenarios de tasas va la mediana de los bonos con plazo entre nodo/1,7 y
+// nodo×1,7, o si no hay, lo que se interpola entre los vecinos. Con eso se
+// reprecia cada posición con sus flujos (cartTsPrecio). TAMAR y duales: el
+// archivo guarda el margen, así que se mueve la tasa con el pago fijo, como un
+// cupón cero; si TAMAR no estaba en el episodio, se usa la curva de tasa fija.
+// Los bonos en pesos pasan a dólares con el MEP del principio y del final; el
+// dollar linked además sigue al A3500.
+var MESA_EPISODIOS=[
+  {id:'aranceles',l:'Aranceles',desde:'2025-04-01',hasta:'2025-04-08'},
+  {id:'cepo',l:'Salida del cepo',desde:'2025-04-11',hasta:'2025-04-14'},
+  {id:'pba',l:'Elección bonaerense y corrida',desde:'2025-09-05',hasta:'2025-09-19'},
+  {id:'tesoro',l:'Apoyo del Tesoro de EE.UU.',desde:'2025-09-19',hasta:'2025-09-24'},
+  {id:'previa',l:'Previa de la elección nacional',desde:'2025-10-13',hasta:'2025-10-24'},
+  {id:'eleccion',l:'Elección nacional',desde:'2025-10-24',hasta:'2025-10-27'},
+];
+var MESA_ST_SECTORES={TF:['TF'],CER:['CER'],TAMAR:['TAMAR'],DLK:['DLK'],USD:['BON','GLO','BOP']};
+var MESA_ST_VER={TF:[2,'1a'],CER:[3,'2a'],TAMAR:[2,'1a'],DLK:[2,'1a'],USD:[5,'5a']};
+var MESA_STRESS_CACHE=null;
+
+// Los pb por nodo, de unos puntos {x: plazo en años, d: pb}.
+function mesaNodosDe(pts){
+  const P=pts.filter(p=>p.x>=1/12&&isFinite(p.d)).sort((a,b)=>a.x-b.x);
+  if(!P.length)return null;
+  const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;};
+  const interp=t=>{
+    if(t<=P[0].x)return P[0].d;
+    if(t>=P[P.length-1].x)return P[P.length-1].d;
+    for(let i=0;i<P.length-1;i++)if(t<=P[i+1].x){const a=(P[i+1].x-t)/((P[i+1].x-P[i].x)||1);return a*P[i].d+(1-a)*P[i+1].d;}
+    return P[P.length-1].d;
+  };
+  return CART_TS_NODOS.map(t=>{const w=P.filter(p=>p.x>=t/1.7&&p.x<=t*1.7).map(p=>p.d);return Math.round(w.length?med(w):interp(t));});
+}
+// La TIR efectiva de una fila del archivo, en %.
+function mesaTeaArchivo(g,r){
+  if(r.tir==null||!isFinite(r.tir))return null;
+  if(g==='TF'||g==='DLK'){
+    if(!(r.dias>0))return null;
+    return(Math.pow(1+r.tir/100*r.dias/365,365/r.dias)-1)*100;
+  }
+  return r.tir;
+}
+function mesaPlazoArchivo(g,r){
+  if(g==='TF'||g==='DLK'||g==='TAMAR')return r.dias>0?r.dias/365:null;
+  if(r.md>0&&r.tir!=null)return r.md*(1+r.tir/100);
+  return r.dias>0?r.dias/365:null;
+}
+function mesaEpisodioCurvas(porSector,ep){
+  const out={n:{}};
+  for(const[g,secs]of Object.entries(MESA_ST_SECTORES)){
+    const pts=[];
+    secs.forEach(s=>{
+      const datos=porSector.get(s);if(!datos)return;
+      datos.forEach(serie=>{
+        const a=serie.get(ep.desde),b=serie.get(ep.hasta);
+        if(!a||!b)return;
+        const ya=mesaTeaArchivo(g,a),yb=mesaTeaArchivo(g,b),x=mesaPlazoArchivo(g,a);
+        if(ya==null||yb==null||!x)return;
+        pts.push({x,d:(yb-ya)*100});
+      });
+    });
+    out[g]=mesaNodosDe(pts);out.n[g]=pts.length;
+  }
+  if(!out.TAMAR&&out.TF){out.TAMAR=out.TF;out.tamarDeTf=true;}
+  out.DUAL=out.TAMAR;
+  return out;
+}
+// El cambio de precio de una posición con unos pb por nodo, o null.
+function mesaReprecio(x,liq){
+  if(x.fam==='TAMAR'||x.fam==='DUAL'){
+    const f=x.flujos&&x.flujos[0];
+    if(!f||x.y==null||!isFinite(x.y))return null;
+    const T=diasACT(parseDate(liq),parseDate(f.fecha))/365,y=x.y/100;
+    if(!(T>0))return null;
+    return arr=>{const sh=cartTsEn(arr,T);return 1+y+sh>0?Math.pow((1+y)/(1+y+sh),T)-1:null;};
+  }
+  return cartTsPrecio(x,liq);
+}
+// MEP o A3500 de una rueda; si esa rueda no está, el de la anterior.
+function mesaValorEn(mapa,f){
+  if(!mapa)return null;
+  if(mapa.get(f)>0)return mapa.get(f);
+  let mejor=null,v=null;
+  mapa.forEach((x,k)=>{if(k<=f&&x>0&&(!mejor||k>mejor)){mejor=k;v=x;}});
+  return v;
+}
+async function mesaStress(pos,liq){
+  const ok=pos.filter(x=>x.valorUsd!=null&&cartTsGrupoDe(x.fam));
+  if(!ok.length)return null;
+  const sectores=[...new Set(Object.values(MESA_ST_SECTORES).flat())];
+  const hayPesos=ok.some(x=>x.moneda==='ARS');
+  const clave=JSON.stringify([liq,ok.map(x=>[x.inst,x.vn,+x.valorUsd.toFixed(0)]),sectores.map(s=>(COB_DATOS.get(s)||{}).ts)]);
+  if(MESA_STRESS_CACHE&&MESA_STRESS_CACHE.clave===clave)return MESA_STRESS_CACHE.prom;
+  const prom=(async()=>{
+    const[datos,mep]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null)]);
+    if(hayPesos&&ok.some(x=>x.fam==='DLK')&&!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
+    const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
+    const a3=new Map(DLK_INDEX.map(r=>[r.fecha,r.valor]));
+    const rep=ok.map(x=>({x,g:cartTsGrupoDe(x.fam),f:mesaReprecio(x,liq)}));
+    return MESA_EPISODIOS.map(ep=>{
+      const C=mesaEpisodioCurvas(porSector,ep);
+      const m0=mep?mesaValorEn(mep.mapa,ep.desde):null,m1=mep?mesaValorEn(mep.mapa,ep.hasta):null;
+      const dM=m0>0&&m1>0?m1/m0-1:null;
+      const a0=mesaValorEn(a3,ep.desde),a1=mesaValorEn(a3,ep.hasta);
+      const filas=[],sinDato=[];
+      for(const q of rep){
+        const sh=C[q.g],r=q.f&&sh?q.f(sh):null;
+        if(r==null||!isFinite(r)){sinDato.push(q.x.ticker);continue;}
+        let fx=0;
+        if(q.x.moneda==='ARS'){
+          if(dM==null){sinDato.push(q.x.ticker);continue;}
+          if(q.x.fam==='DLK'){if(!(a0>0&&a1>0)){sinDato.push(q.x.ticker);continue;}fx=(a1/a0)/(1+dM)-1;}
+          else fx=1/(1+dM)-1;
+        }
+        filas.push({x:q.x,r,fx,d:q.x.valorUsd*((1+r)*(1+fx)-1)});
+      }
+      filas.sort((a,b)=>a.d-b.d);
+      return{...ep,tot:filas.reduce((s,f)=>s+f.d,0),filas,sinDato,curvas:C,dM};
+    });
+  })();
+  MESA_STRESS_CACHE={clave,prom};
+  prom.catch(()=>{MESA_STRESS_CACHE=null;});
+  return prom;
+}
+
+// El control del VaR, en palabras: con el 95%, si las veces que la pérdida lo
+// pasó están dentro de dos desvíos de lo esperado (binomial).
+function mesaControlVeredicto(c){
+  if(!c||c.tests<60)return null;
+  const np=c.tests*0.05,z=(c.e95-np)/Math.sqrt(np*0.95);
+  return z>2?'subestima':z<-2?'sobreestima':'en línea';
+}
+// El resultado de hoy hasta ahora: el precio en vivo contra el último cierre
+// archivado de cada bono, con el MEP de cada momento.
+function mesaHoy(pos,R,mep){
+  if(!R||!R.cierres)return null;
+  let tot=0,n=0,f=null;const por=new Map();
+  for(const x of pos){
+    const c=R.cierres.get(x.inst);
+    if(!c||!(x.precio>0))continue;
+    let d;
+    if(x.moneda==='USD')d=x.vn/100*(x.precio-c.p);
+    else{if(!(mep>0)||!(c.mep>0))continue;d=x.vn/100*(x.precio/mep-c.p/c.mep);}
+    por.set(x.inst,d);tot+=d;n++;if(!f||c.f>f)f=c.f;
+  }
+  return n?{tot,por,f}:null;
 }
 
 // ── Pantalla ────────────────────────────────────────────────────────────────
@@ -25063,6 +25235,13 @@ function mesaPaginaHTML(sec){
         <div id="${p}-dv01"></div>
       </section>
     </div>
+    <section>
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px;flex-wrap:wrap"><span style="${st.tit}">Si se repitiera…</span>
+        <span style="${st.sub}">la cartera de hoy con las tasas y el dólar moviéndose como en cada episodio de 2025, de una vez y sin que pase el tiempo</span></div>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:900px">
+        <thead id="${p}-st-h"></thead><tbody id="${p}-st-b"></tbody></table></div>
+      <div id="${p}-control" style="font-size:var(--fs11);color:var(--text2);margin-top:10px;line-height:1.6;max-width:1100px"></div>
+    </section>
     ${cobSeccionHTML(sec,p,st)}
     <div id="${p}-nota" style="font-size:var(--fs10);color:var(--text3);line-height:1.6;max-width:1100px"></div>
   </div>`;
@@ -25095,14 +25274,18 @@ async function mesaRender(sec,forzar){
     MESA_W,MESA.falta,MESA.sinAcceso,MESA.error,MESA.aviso,!!isAdmin()]);
   if(!forzar&&firma===MESA_FIRMA[sec]&&document.getElementById(p+'-tiles').innerHTML)return cobRender(sec);
   MESA_FIRMA[sec]=firma;
-  mesaPintar(sec,pos,mep,MESA_RES&&MESA_RES.firma===firma?MESA_RES.riesgo:undefined);
-  let riesgo=null;
+  const previo=MESA_RES&&MESA_RES.firma===firma?MESA_RES:null;
+  mesaPintar(sec,pos,mep,previo?previo.riesgo:undefined,previo?previo.stress:undefined);
+  let riesgo=null,stress=null;
   if(pos.length){
     try{riesgo=await mesaRiesgo(pos,MESA_W);}catch(e){console.warn('[riesgo] historia:',e.message);riesgo={error:e.message};}
+    if(MESA_FIRMA[sec]!==firma)return;
+    mesaPintar(sec,pos,mep,riesgo,undefined);
+    try{stress=await mesaStress(pos,liq);}catch(e){console.warn('[riesgo] stress:',e.message);stress={error:e.message};}
   }
   if(MESA_FIRMA[sec]!==firma)return;      // llegó otro repintado en el medio
-  MESA_RES={firma,riesgo,pos,mep};
-  mesaPintar(sec,pos,mep,riesgo);
+  MESA_RES={firma,riesgo,stress,pos,mep};
+  mesaPintar(sec,pos,mep,riesgo,stress);
   return cobRender(sec,true);
 }
 
@@ -25123,8 +25306,13 @@ function mesaResumen(pos,mep,R){
   }
   return out;
 }
+function mesaPeorEpisodio(ST){
+  if(!Array.isArray(ST))return null;
+  const e=ST.filter(x=>x.filas.length).sort((a,b)=>a.tot-b.tot)[0];
+  return e&&e.tot<0?e:null;
+}
 function mesaRuedas(R){return R.nRoll>=MESA_ANIO-10?'las ruedas del último año':`las últimas ${R.nRoll} ruedas`;}
-function mesaMensaje(pos,mep,R){
+function mesaMensaje(pos,mep,R,ST){
   if(!pos.length)return'';
   const S=mesaResumen(pos,mep,R),hoy=betrF(hoyAR()).slice(0,5);
   const t=[`Riesgo al ${hoy}: usamos ${mesaUsd(S.bruto)}, el ${mesaPct(S.bruto/S.capital,0)} de los ${mesaUsd(S.capital)}.`];
@@ -25140,11 +25328,13 @@ function mesaMensaje(pos,mep,R){
   }
   if(Math.abs(S.pesosNoDlk)>=1)t.push(`Si el MEP sube 1%, los pesos ${S.dolar<0?'pierden':'ganan'} ${mesaUsd(Math.abs(S.dolar))}.`);
   if(R&&R.n>=MESA_MIN&&R.peor)t.push(`Peor día con esta cartera desde el ${betrF(R.desde)}: ${mesaUsd(R.peor.v)}, el ${betrF(R.peor.f)}.`);
+  const pe=mesaPeorEpisodio(ST);
+  if(pe)t.push(`Si se repitiera ${pe.l.charAt(0).toLowerCase()+pe.l.slice(1)} (del ${betrF(pe.desde).slice(0,5)} al ${betrF(pe.hasta)}), perderíamos ${mesaUsd(-pe.tot)}.`);
   if(R&&R.sinHist&&R.sinHist.length)t.push(`Sin historia suficiente, fuera del cálculo: ${R.sinHist.map(x=>x.ticker).join(', ')}.`);
   return t.join(' ');
 }
 
-function mesaPintar(sec,pos,mep,R){
+function mesaPintar(sec,pos,mep,R,ST){
   const p=MESA_SEC[sec].p,admin=!!isAdmin();
   const el=id=>document.getElementById(p+'-'+id);
   // Estado y avisos
@@ -25162,7 +25352,7 @@ function mesaPintar(sec,pos,mep,R){
   const form=el('form');if(form)form.style.display=admin&&!MESA.sinAcceso?'flex':'none';
   // Tarjetas
   const hayR=!!(R&&R.sigma>0);
-  const S=mesaResumen(pos,mep,hayR?R:null);
+  const S=mesaResumen(pos,mep,hayR?R:null),HOY=hayR?mesaHoy(pos,R,mep):null;
   const calc=R===undefined?'calculando…':'—';
   const tile=(t,v,sb,ttl)=>`<div style="border:1px solid var(--border);border-radius:4px;padding:8px 10px;background:var(--surface)"${ttl?` title="${ttl}"`:''}>
     <div style="font-size:var(--fs9);color:var(--text3);text-transform:uppercase;letter-spacing:.045em">${t}</div>
@@ -25175,10 +25365,12 @@ function mesaPintar(sec,pos,mep,R){
     +tile('Peor día',hayR?mesaUsd(R.peor.v):calc,hayR?`el ${betrF(R.peor.f)} · con la cartera de hoy, desde el ${betrF(R.desde)}`:'')
     +tile('Frente a su historia',hayR&&R.pctl!=null?mesaPct(R.pctl,0):calc,hayR&&R.pctl!=null?`de ${mesaRuedas(R)} tuvo menos riesgo que hoy, con la misma cartera y ventana`:'')
     +tile('Mayor aporte',S.mayor?`${S.mayor.pos.ticker} ${mesaPct(S.mayor.aporte/R.sigma,0)}`:calc,S.familias?`${CART_FAMS[S.familias[0].f].l}: ${mesaPct(S.familias[0].peso,0)} del riesgo`:'')
-    +tile('Dólar',Math.abs(S.pesosNoDlk)>=1?mesaUsd(S.dolar):'—',`si el MEP sube 1% · pesos ${mesaUsd(S.pesosNoDlk)}${S.dlk?` · dollar linked ${mesaUsd(S.dlk)}, sigue al A3500`:''}`);
+    +tile('Dólar',Math.abs(S.pesosNoDlk)>=1?mesaUsd(S.dolar):'—',`si el MEP sube 1% · pesos ${mesaUsd(S.pesosNoDlk)}${S.dlk?` · dollar linked ${mesaUsd(S.dlk)}, sigue al A3500`:''}`)
+    +tile('Resultado de hoy',HOY?mesaUsd(HOY.tot):calc,(HOY?`desde el cierre del ${betrF(HOY.f)}, con los precios en vivo`:'')
+      +(hayR&&R.ultimo?` · ayer ${mesaUsd(R.ultimo.tot)} (${mesaNum(R.ultimo.tot/R.sigma,1)} desvíos), el ${betrF(R.ultimo.f)}`:''),'Con la cartera de hoy: si se operó en el día, no es el resultado de la mesa');
   // Mensaje
   const msg=el('mensaje');
-  if(msg)msg.textContent=!pos.length?(MESA.sinAcceso?'—':'La cartera de la mesa está vacía.'):R===undefined?'Calculando con la historia de precios…':mesaMensaje(pos,mep,hayR?R:null);
+  if(msg)msg.textContent=!pos.length?(MESA.sinAcceso?'—':'La cartera de la mesa está vacía.'):R===undefined?'Calculando con la historia de precios…':mesaMensaje(pos,mep,hayR?R:null,ST);
   // Posiciones
   const th='padding:6px 8px;font-size:var(--fs9);color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.04em;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border2)';
   const td='padding:5px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
@@ -25186,10 +25378,13 @@ function mesaPintar(sec,pos,mep,R){
     <th style="${th}">Nominales</th><th style="${th}">Precio</th><th style="${th}">Valor US$</th><th style="${th}" title="Valor absoluto sobre el capital">% capital</th>
     <th style="${th}" title="El desvío diario de la posición sola, en la ventana">Riesgo solo</th>
     <th style="${th}" title="Cuánto del riesgo de la cartera aporta: suman el total, y una cobertura aporta negativo">Aporte</th>
-    <th style="${th}">DV01 US$</th><th style="${th}"></th></tr>`;
+    <th style="${th}">DV01 US$</th>
+    <th style="${th}" title="El resultado de la última rueda cerrada, con estos nominales">Ayer</th>
+    <th style="${th}" title="El precio en vivo contra el último cierre, con estos nominales">Hoy</th><th style="${th}"></th></tr>`;
   const aps=new Map(hayR?R.aportes.map(a=>[a.pos.inst,a]):[]);
   const orden=[...pos].sort((a,b)=>Math.abs(b.valorUsd||0)-Math.abs(a.valorUsd||0));
-  el('tbody').innerHTML=!orden.length?`<tr><td colspan="11" style="padding:2rem;text-align:center;color:var(--text3);font-size:var(--fs12)">${MESA.sinAcceso?'Sin acceso.':admin?'Cartera vacía. Agregá posiciones con el formulario de arriba.':'Cartera vacía.'}</td></tr>`
+  const colPnl=v=>v==null||!isFinite(v)?'—':`<span style="color:${v<0?'var(--danger)':'var(--accent)'}">${cartFmt(v,'USD')}</span>`;
+  el('tbody').innerHTML=!orden.length?`<tr><td colspan="13" style="padding:2rem;text-align:center;color:var(--text3);font-size:var(--fs12)">${MESA.sinAcceso?'Sin acceso.':admin?'Cartera vacía. Agregá posiciones con el formulario de arriba.':'Cartera vacía.'}</td></tr>`
     :orden.map(x=>{
       const F=x.F||{l:'?',c:'var(--text3)'},a=aps.get(x.inst);
       const lado=admin?`<select onchange="mesaSetLado('${x.inst}',this.value)" style="background:transparent;border:1px solid var(--border2);border-radius:3px;color:var(--text);font-family:var(--mono);font-size:var(--fs11)"><option value="c"${x.signo>0?' selected':''}>Comprado</option><option value="v"${x.signo<0?' selected':''}>Vendido</option></select>`
@@ -25198,20 +25393,23 @@ function mesaPintar(sec,pos,mep,R){
         :cartVnTxt(Math.abs(x.vn));
       const quitar=admin?`<button onclick="mesaQuitar('${x.inst}')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs11)" title="Quitar">✕</button>`:'';
       const ini=`<td style="${td};text-align:left;color:${F.c};font-weight:600">${x.ticker}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}</td><td style="${td};text-align:left;color:${x.signo<0?'var(--warn)':'var(--text2)'}">${lado}</td><td style="${td}">${vnC}</td>`;
-      if(x.error)return`<tr data-inst="${x.inst}">${ini}<td colspan="6" style="${td};text-align:left;color:var(--text3)">${betrEsc(x.error)}</td><td style="${td}">${quitar}</td></tr>`;
+      if(x.error)return`<tr data-inst="${x.inst}">${ini}<td colspan="8" style="${td};text-align:left;color:var(--text3)">${betrEsc(x.error)}</td><td style="${td}">${quitar}</td></tr>`;
       return`<tr data-inst="${x.inst}">${ini}
         <td style="${td}">${x.moneda==='USD'?'US$ ':'$ '}${fmtPrecio(x.precio,'').trim()}${x.marca||''}</td>
         <td style="${td};color:var(--text)">${cartFmt(x.valorUsd,'USD')}</td>
         <td style="${td}">${x.valorUsd!=null?mesaPct(Math.abs(x.valorUsd)/MESA.capital):'—'}</td>
         <td style="${td}">${a?cartFmt(a.solo,'USD'):R===undefined?'…':'—'}</td>
         <td style="${td};color:${a&&a.aporte<0?'var(--warn)':'var(--accent)'}">${a&&a.aporte!=null?mesaPct(a.aporte/R.sigma):R===undefined?'…':'—'}</td>
-        <td style="${td}">${cartFmt(x.dv01Usd,'USD')}</td><td style="${td}">${quitar}</td></tr>`;
+        <td style="${td}">${cartFmt(x.dv01Usd,'USD')}</td>
+        <td style="${td}">${hayR&&R.ultimo?colPnl(R.ultimo.por.get(x.inst)):R===undefined?'…':'—'}</td>
+        <td style="${td}">${HOY?colPnl(HOY.por.get(x.inst)):R===undefined?'…':'—'}</td><td style="${td}">${quitar}</td></tr>`;
     }).join('');
   const dv01=pos.reduce((a,x)=>a+(x.dv01Usd||0),0);
   el('tfoot').innerHTML=!orden.length?'':`<tr><td colspan="5" style="${td};text-align:left;color:var(--text3);border-bottom:none">Total · neto ${cartFmt(S.neto,'USD')}</td>
     <td style="${td};color:var(--text);border-bottom:none">${cartFmt(S.bruto,'USD')}</td><td style="${td};border-bottom:none">${mesaPct(S.bruto/MESA.capital)}</td>
     <td style="${td};border-bottom:none">${hayR?cartFmt(R.sumaSolo,'USD'):''}</td><td style="${td};color:var(--accent);border-bottom:none">${hayR?cartFmt(R.sigma,'USD'):''}</td>
-    <td style="${td};border-bottom:none">${cartFmt(dv01,'USD')}</td><td style="${td};border-bottom:none"></td></tr>`;
+    <td style="${td};border-bottom:none">${cartFmt(dv01,'USD')}</td>
+    <td style="${td};border-bottom:none">${hayR&&R.ultimo?colPnl(R.ultimo.tot):''}</td><td style="${td};border-bottom:none">${HOY?colPnl(HOY.tot):''}</td><td style="${td};border-bottom:none"></td></tr>`;
   const sb=el('sub');
   if(sb)sb.textContent=`${pos.length} posiciones · valores en dólares MEP · liquidación ${betrF(bopFmtDate(G_LIQ||addHabiles(TODAY,1)))}${admin?'':' · la carga el admin'}`;
   // De dónde viene el riesgo: el aporte por familia, con signo
@@ -25233,13 +25431,51 @@ function mesaPintar(sec,pos,mep,R){
       <div style="font-size:var(--fs10);color:var(--text3);margin-top:4px">por +1 pb en la tasa de cada bono: tasa fija y TAMAR en pesos, CER real, dollar linked y hard dollar en dólares</div>`
       :'<div style="color:var(--text3);font-size:var(--fs11)">—</div>';
   }
+  mesaPintarStress(sec,pos,R,ST,th,td,colPnl);
   const nota=el('nota');
   if(nota)nota.innerHTML=`El riesgo sale de la historia de precios con la cartera de hoy: el resultado diario de cada posición es nominales / 100 × la variación de su precio, y los bonos en pesos pasan a dólares con el MEP de cada rueda, así que el dólar entra en el riesgo. `
     +`Riesgo de un día: el desvío del resultado de la cartera en la ventana; ya cuenta las correlaciones, por eso es menor que la suma de cada posición sola. Aporte: cuánto del riesgo pone cada posición (suman el total; una cobertura aporta negativo). `
-    +`VaR: el resultado del 5% de los peores días del último año. Peor día: el peor resultado desde que todas tienen historia. Sin la rueda de hoy ni las de corte de cupón o amortización.`
+    +`VaR: el resultado del 5% de los peores días del último año. Peor día: el peor resultado desde que todas tienen historia. Sin la rueda de hoy ni las de corte de cupón o amortización. `
+    +`Si se repitiera: cada curva se mueve plazo por plazo lo que se movió en el episodio, y cada bono de hoy se reprecia con sus flujos; es el movimiento de la curva, no el de cada bono, que pudo haberse movido más o menos. `
+    +`Ayer y Hoy: con los nominales de hoy, así que si se operó en el día no es el resultado de la mesa.`
     +(R&&R.sinMep?' Sin la serie del MEP: los bonos en pesos quedan fuera del cálculo.':'')
     +(R&&R.n>0&&R.n<MESA_MIN?` Sólo ${R.n} ruedas en común: hacen falta ${MESA_MIN}.`:'')
     +(R&&R.error?` No se pudo traer la historia (${betrEsc(R.error)}).`:'');
+}
+
+function mesaPintarStress(sec,pos,R,ST,th,td,colPnl){
+  const p=MESA_SEC[sec].p,h=document.getElementById(p+'-st-h'),b=document.getElementById(p+'-st-b'),c=document.getElementById(p+'-control');
+  if(!h||!b)return;
+  h.innerHTML=`<tr><th style="${th};text-align:left">Episodio</th><th style="${th};text-align:left">Fechas</th><th style="${th};text-align:left">Cómo se movió</th>
+    <th style="${th}">Resultado</th><th style="${th}">% capital</th><th style="${th};text-align:left">La que más pierde</th></tr>`;
+  if(!pos.length){b.innerHTML='';if(c)c.textContent='';return;}
+  if(!Array.isArray(ST)){
+    b.innerHTML=`<tr><td colspan="6" style="${td};text-align:left;color:var(--text3)">${ST===undefined?'calculando…':ST&&ST.error?`No se pudo calcular (${betrEsc(ST.error)}).`:'—'}</td></tr>`;
+  }else{
+    const grupos=[...new Set(pos.map(x=>cartTsGrupoDe(x.fam)).filter(Boolean))].map(g=>g==='DUAL'?'TAMAR':g);
+    const nombre={TF:'tasa fija',CER:'CER',TAMAR:'TAMAR',DLK:'dollar linked',USD:'hard dollar'};
+    const peor=mesaPeorEpisodio(ST);
+    b.innerHTML=ST.map(e=>{
+      const mov=[...new Set(grupos)].map(g=>{
+        const a=e.curvas[g],[i,l]=MESA_ST_VER[g],n=e.curvas.n[g];
+        return a?`${nombre[g]} ${l} ${a[i]>0?'+':''}${mesaNum(a[i])} pb${n<3&&!(g==='TAMAR'&&e.curvas.tamarDeTf)?` (${n===1?'un solo bono':n+' bonos'})`:''}`:null;
+      }).filter(Boolean);
+      if(pos.some(x=>x.moneda==='ARS')&&e.dM!=null)mov.push(`MEP ${e.dM>0?'+':''}${mesaPct(e.dM)}`);
+      const m=e.filas[0],sd=e.sinDato.length?` · sin dato: ${e.sinDato.join(', ')}`:'';
+      return`<tr${e===peor?' style="background:color-mix(in srgb,var(--danger) 10%,transparent)"':''}><td style="${td};text-align:left;color:var(--text)">${e.l}</td>
+        <td style="${td};text-align:left;color:var(--text3)">${betrF(e.desde).slice(0,5)} → ${betrF(e.hasta)}</td>
+        <td style="${td};text-align:left;white-space:normal;color:var(--text2);font-size:var(--fs11)">${mov.join(' · ')||'—'}${e.curvas.tamarDeTf&&grupos.includes('TAMAR')?' · TAMAR con la curva de tasa fija':''}${sd}</td>
+        <td style="${td}">${e.filas.length?colPnl(e.tot):'—'}</td><td style="${td}">${e.filas.length?mesaPct(e.tot/MESA.capital):'—'}</td>
+        <td style="${td};text-align:left">${m&&m.d<0?`${m.x.ticker} <span style="color:var(--text3)">${cartFmt(m.d,'USD')}</span>`:'—'}</td></tr>`;
+    }).join('');
+  }
+  if(c){
+    const k=R&&R.control,v=mesaControlVeredicto(k);
+    c.innerHTML=!v?(k&&k.tests>0?`<b>Control del VaR</b>: con esta cartera hay ${k.tests} ruedas para probarlo y hacen falta 60. La historia en común arranca el ${betrF(R.desde)}, por el bono con menos historia.`:'')
+      :`<b>Control del VaR</b>, con la cartera de hoy: en las últimas ${k.tests} ruedas, la pérdida pasó el VaR 95% en ${k.e95} (se esperaban ${mesaNum(k.tests*0.05)}) y el 99% en ${k.e99} (se esperaban ${mesaNum(k.tests*0.01,1)}). `
+      +({'en línea':'El VaR está en línea con lo que pasó.','subestima':'<span style="color:var(--danger)">El VaR subestima el riesgo: las pérdidas lo pasaron más veces de lo esperable.</span>','sobreestima':'El VaR sobreestima el riesgo: las pérdidas lo pasaron menos veces de lo esperable.'}[v])
+      +` El VaR de cada rueda sale del año anterior a esa rueda.`;
+  }
 }
 
 async function mesaCopiar(txt,html){
@@ -34501,7 +34737,7 @@ function briefSacarSiNoEquipo(){
 }
 function briefOlvidar(){
   BRIEF_EQUIPO=false;BRIEF_DATA=null;BRIEF_HIST=null;BRIEF_VER=null;BRIEF_POR_FECHA.clear();
-  Object.assign(MESA,{ts:0,pos:[],actualizado:null,por:null});MESA_RES=null;MESA_RIESGO_CACHE=null;
+  Object.assign(MESA,{ts:0,pos:[],actualizado:null,por:null});MESA_RES=null;MESA_RIESGO_CACHE=null;MESA_STRESS_CACHE=null;
   ['ars','usd'].forEach(sec=>{const el=briefPg(sec),box=el&&el.querySelector(':scope>.brief');if(box)box.innerHTML='';});
 }
 
