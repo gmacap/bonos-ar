@@ -24485,7 +24485,7 @@ function cobPref(){
 }
 function cobSet(sec,k,v){
   const P=cobPref();
-  if(k==='inst'){P.inst=v;P.elegida=true;P.vn=null;P.lado=null;P.fam='';}
+  if(k==='inst'){P.inst=v;P.elegida=true;P.vn=null;P.lado=null;}
   else if(k==='vn'){const n=cartParseVn(v);P.vn=n>0?n:null;}
   else if(k==='w')P.w=+v||60;
   else P[k]=v;
@@ -24621,8 +24621,10 @@ function cobTabla(G,inst,W){
   return{A,sa,filas};
 }
 
+// Sin W ruedas de historia un bono no tiene con qué: queda fuera de la matriz.
 function cobMatriz(G,W,fam){
-  const L=G.insts.filter(x=>!fam||x.fam===fam);
+  const L=G.insts.filter(x=>(!fam||x.fam===fam)&&x.dP.size>=W);
+  const fuera=G.insts.filter(x=>(!fam||x.fam===fam)&&x.dP.size<W);
   const V=L.map(()=>new Array(L.length).fill(null));
   for(let i=0;i<L.length;i++){
     V[i][i]={rho:1,delta:1,queda:0,diag:true};
@@ -24635,7 +24637,7 @@ function cobMatriz(G,W,fam){
       V[j][i]={rho:e.rho,delta:e.rho*e.sb/e.sa,queda:e.queda,n:e.n};
     }
   }
-  return{L,V};
+  return{L,V,fuera};
 }
 
 // La posición por defecto: la que más riesgo aporta en la cartera de la mesa;
@@ -24679,7 +24681,7 @@ function cobSeccionHTML(sec,p,st){
         <span style="${st.tit}">Matrices</span>
         <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Matriz</span>
           <select id="${p}-cob-mat" style="${st.sel}" onchange="cobSet('${sec}','mat',this.value)">${Object.entries(COB_MATRICES).map(([k,m])=>`<option value="${k}">${m.l}</option>`).join('')}</select></label>
-        <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Familia</span>
+        <label style="display:flex;flex-direction:column;gap:3px" title="Los bonos de la matriz: de a una moneda, porque un bono en pesos se cubre con pesos y uno en dólares con dólares"><span style="${st.lbl}">Bonos</span>
           <select id="${p}-cob-fam" style="${st.sel}" onchange="cobSet('${sec}','fam',this.value)"></select></label>
         <button class="btn" id="${p}-cob-copiar" style="padding:3px 9px;font-size:var(--fs10)" onclick="cobCopiarMatriz('${sec}')">⧉ Copiar matriz</button>
         <span id="${p}-cob-aviso" style="${st.sub}"></span>
@@ -24715,7 +24717,10 @@ async function cobRender(sec,forzar){
   const vn=P.vn>0?P.vn:cobVnDefecto(A);
   const lado=P.lado||(enMesa&&enMesa.vn<0?'v':'c');
   if(!G.porInst.has(P.inst))return;
-  if(P.fam&&!COB_GRUPOS[mon].includes(P.fam))P.fam='';
+  // La matriz: los bonos que se elijan, de a una moneda; sin elegir, los de la
+  // moneda de la posición.
+  const monM=P.fam==='ARS'||COB_GRUPOS.ARS.includes(P.fam)?'ARS':P.fam==='USD'||COB_GRUPOS.USD.includes(P.fam)?'USD':mon;
+  const famM=CART_FAMS[P.fam]?P.fam:'';
   const firma=JSON.stringify([GG.ARS.clave,GG.USD.clave,P.inst,vn,lado,W,P.mat,P.fam,MESA.pos.map(x=>x.inst).join(',')]);
   if(!forzar&&firma===COB_FIRMA[sec]&&b.innerHTML)return;
   COB_FIRMA[sec]=firma;
@@ -24730,7 +24735,8 @@ async function cobRender(sec,forzar){
     pos.value=P.inst;
   }
   const famSel=document.getElementById(p+'-cob-fam');
-  if(famSel)famSel.innerHTML=`<option value="">Todas (${mon==='USD'?'dólares':'pesos'})</option>`+COB_GRUPOS[mon].map(k=>`<option value="${k}">${CART_FAMS[k].l}</option>`).join('');
+  if(famSel)famSel.innerHTML=`<option value="">Los de la moneda de la posición</option>`
+    +[['ARS','Pesos','pesos'],['USD','Dólares','dólares']].map(([k,l,m])=>`<optgroup label="${l}"><option value="${k}">Todos los de ${m}</option>${COB_GRUPOS[k].map(f=>`<option value="${f}">${CART_FAMS[f].l}</option>`).join('')}</optgroup>`).join('');
   const vnEl=document.getElementById(p+'-cob-vn');if(vnEl&&document.activeElement!==vnEl)vnEl.value=cartVnTxt(vn);
   [['lado',lado],['w',String(W)],['mat',P.mat],['fam',P.fam]].forEach(([k,v])=>{const el=document.getElementById(`${p}-cob-${k}`);if(el)el.value=v;});
   // La tabla de coberturas
@@ -24764,14 +24770,16 @@ async function cobRender(sec,forzar){
     const m=T.filas[0];
     if(r)r.innerHTML=T.sa==null?'':`Sin cubrir, ${cartVnTxt(vn)} VN de <b>${A.ticker}</b>${enMesa?' (en la cartera de la mesa)':''} mueven <b>${cartFmt(T.sa*vn/100,mon)} por día</b> (un desvío, con las últimas ${W} ruedas). `
       +`La cobertura que menos riesgo deja con esta ventana es <b>${m.B.ticker}</b>: ${vende?'vender':'comprar'} ${vnOp(m.delta)} VN deja el ${pct(m.queda)}, ${cartFmt(m.queda*T.sa*vn/100,mon)} por día`
-      +(m.hist!=null?`; en la historia, esa misma cobertura dejó el ${pct(m.hist)}.`:'.');
+      +(m.hist!=null?`; en la historia, esa misma cobertura dejó el ${pct(m.hist)}.`:'.')
+      +`<br><span style="color:var(--text3)">Riesgo que queda: qué parte del movimiento diario de la posición sigue ahí después de cubrirla. 100% es como no cubrir; ${pct(m.queda)} quiere decir que la cobertura saca el ${pct(1-m.queda)}; más de 100%, que la cobertura agrega riesgo.</span>`;
   }
-  cobPintarMatriz(sec,G,W,P);
+  const Mfuera=cobPintarMatriz(sec,GG[monM],W,{...P,fam:famM});
   const n=document.getElementById(p+'-cob-nota');
   if(n)n.innerHTML=`Delta: nominales del cobertor por nominal de la posición. Es la pendiente de las variaciones diarias de precio de las dos (por 100 VN, en la moneda del bono) en la ventana, la cobertura de mínima varianza. `
     +`Riesgo que queda: √(1 − corr²) del desvío sin cubrir, con esa misma ventana. En la historia: desde enero de 2025, cada 20 ruedas se calcula la cobertura con la ventana anterior y se mide el desvío que quedó en las 20 siguientes; con correlaciones altas suele quedar bastante más que lo que dice la fórmula. `
     +`DV01: los nominales que igualan precio × MD, como si las dos TIR se movieran igual; en rojo cuando dejó más riesgo que no cubrir. `
-    +`Sin la rueda de hoy ni las de corte de cupón o amortización. ${G.insts.length} bonos en ${mon==='USD'?'dólares':'pesos'} con historia; última rueda archivada ${betrF(G.fin)}.`;
+    +`Sin la rueda de hoy ni las de corte de cupón o amortización. ${G.insts.length} bonos en ${mon==='USD'?'dólares':'pesos'} con historia; última rueda archivada ${betrF(G.fin)}.`
+    +(Mfuera&&Mfuera.length?` Fuera de la matriz por tener menos de ${W} ruedas de historia: ${Mfuera.map(x=>x.ticker).join(', ')}.`:'');
 }
 
 function cobPintarMatriz(sec,G,W,P){
@@ -24791,6 +24799,7 @@ function cobPintarMatriz(sec,G,W,P){
   tab.innerHTML=`<thead><tr><th style="${cab};left:0;z-index:3;text-align:left;padding-left:8px">${tipo==='delta'?'fila ↓ · columna →':''}</th>${M.L.map(x=>`<th style="${cab};color:${CART_FAMS[x.fam].c}"><span style="writing-mode:vertical-rl;transform:rotate(180deg)">${x.ticker}</span></th>`).join('')}</tr></thead>`
     +`<tbody>${M.L.map((A,i)=>`<tr><th style="${izq};color:${CART_FAMS[A.fam].c}" onclick="cobSet('${sec}','inst','${A.inst}')" title="Ver las coberturas de ${A.ticker}">${A.ticker}</th>${M.V[i].map((c,j)=>
       `<td style="${fondo(c)};padding:3px 5px;text-align:right;min-width:34px;font-variant-numeric:tabular-nums;color:var(--text)" title="${c&&!c.diag?`${A.ticker} con ${M.L[j].ticker}: corr ${cartN(c.rho)} · delta ${cartN(c.delta)} · queda ${Math.round(c.queda*100)}% · ${c.n} ruedas`:''}">${c&&c.diag?'·':fmt(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  return M.fuera;
 }
 
 async function cobCopiarMatriz(sec){

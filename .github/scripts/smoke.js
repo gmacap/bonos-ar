@@ -6600,16 +6600,23 @@ const omitir = (label, motivo) =>
         orden: T.filas.every((f, i) => !i || f.queda >= T.filas[i - 1].queda),
         moneda: T.filas.every(f => CART_FAMS[f.B.fam].moneda === mon) && G.insts.every(q => COB_GRUPOS[mon].includes(q.fam)),
         sinHoy: G.fin < hoyAR(),
-        matriz: Mt.L.length === G.insts.length && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === Mt.L.length && sim < 1e-12 && prod < 1e-9,
+        matriz: Mt.L.length === G.insts.filter(q => q.dP.size >= +P.w).length && Mt.L.length + Mt.fuera.length === G.insts.length
+          && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === Mt.L.length && sim < 1e-12 && prod < 1e-9,
         resumen: document.getElementById(p + '-cob-res').textContent.includes(T.A.ticker) && !!document.getElementById(p + '-cob-copiar'),
       });
       const otro = G.insts.find(q => q.inst !== P.inst);
       await cobSet(sec, 'inst', otro.inst);
       out[sec].elegir = document.getElementById(p + '-cob-pos').value === otro.inst && !document.querySelector('#' + p + '-cob-b tr[data-inst="' + otro.inst + '"]');
-      const fam = COB_GRUPOS[mon][0];
+      // La matriz: una familia, o todos los de la otra moneda sin cambiar la posición.
+      const fam = COB_GRUPOS[mon][0], otra = mon === 'ARS' ? 'USD' : 'ARS';
       await cobSet(sec, 'fam', fam);
-      out[sec].familia = COB_MAT[sec].L.every(q => q.fam === fam) && [...document.getElementById(p + '-cob-fam').options].every(o => !o.value || COB_GRUPOS[mon].includes(o.value));
+      const soloFam = COB_MAT[sec].L.every(q => q.fam === fam);
+      await cobSet(sec, 'fam', otra);
+      const nOtra = COB_CALC[otra].insts.filter(q => q.dP.size >= +cobPref().w).length;
+      const laOtra = nOtra > 0 && COB_MAT[sec].L.length === nOtra && COB_MAT[sec].L.every(q => CART_FAMS[q.fam].moneda === otra)
+        && cobPref().inst === otro.inst && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === nOtra;
       await cobSet(sec, 'fam', '');
+      out[sec].familia = soloFam && laOtra && COB_MAT[sec].L.every(q => CART_FAMS[q.fam].moneda === mon);
     }
     // La cobertura elegida es la misma desde las dos secciones.
     switchSection('pesos'); switchTab('mesa');
@@ -6636,7 +6643,7 @@ const omitir = (label, motivo) =>
     if (q.sinDatos) { omitir('cobertura en ' + sec, 'sin historia de precios'); continue; }
     check(q.cobFilas && q.orden && q.moneda && q.sinHoy, `cobertura en ${sec}: una fila por cobertor de la misma moneda, de menos a más riesgo, sin la rueda de hoy`, JSON.stringify(q));
     check(q.matriz && q.resumen, `cobertura en ${sec}: la matriz es simétrica y delta × delta inverso = corr²`, JSON.stringify(q));
-    check(q.elegir && q.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla y la familia filtra la matriz`, JSON.stringify(q));
+    check(q.elegir && q.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla; la matriz se filtra por familia y muestra la otra moneda`, JSON.stringify(q));
   }
   check(rg.mismaCob && rg.carteraSinCob, 'la cobertura vive en Riesgo, la misma desde las dos secciones, y ya no en Cartera', JSON.stringify(rg));
 
