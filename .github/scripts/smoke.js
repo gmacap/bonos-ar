@@ -5666,6 +5666,19 @@ const omitir = (label, motivo) =>
     resEvDias('ars', 3); out.d3 = n();
     resEvDias('ars', 30); out.d30 = n();
     out.chips = document.querySelectorAll('#res-ev-ars .cal-ev').length;
+    // Soberanos y ONs: los dos, uno solo o ninguno
+    const agenda = ONS_AGENDA, hay = g => { resEvPintar('ars', true); const c = RES_EV_GRUPOS[g].tipos.map(t => CAL_TIPOS[t].color);
+      return [...document.querySelectorAll('#res-ev-ars .cal-ev')].some(x => c.includes(x.style.getPropertyValue('--c'))); };
+    const boton = g => document.querySelector(`#res-ev-ars [onclick*="'${g}'"]`);
+    ONS_AGENDA = { dia: hoyAR(), eventos: [{ fecha: hoyAR(), tipo: 'pago_on', corto: 'Paga PRUEBA', titulo: 'Paga 1 ON' }] };
+    resEvDias('ars', 90);
+    const par = () => +hay('sob') + '' + +hay('ons');
+    out.grupos = [par()];
+    boton('sob').click(); out.grupos.push(par());
+    boton('ons').click(); out.grupos.push(par());
+    boton('sob').click(); out.grupos.push(par());
+    boton('ons').click(); out.grupos.push(par());
+    ONS_AGENDA = agenda; resEvDias('ars', 30);
     resEvPlegar('ars');
     out.plegado = document.getElementById('res-ev-ars').classList.contains('plegado')
       && getComputedStyle(document.querySelector('#res-ev-ars .res-ev-lista')).display === 'none';
@@ -5684,6 +5697,7 @@ const omitir = (label, motivo) =>
   check(rev.d30 >= rev.d3 && rev.d30 > 0 && rev.chips > 0 && rev.usd > 0,
         'el Resumen de pesos y el de dólares muestran los eventos de los próximos días, y con más días no se pierde ninguno',
         JSON.stringify(rev));
+  check(rev.grupos.join() === '11,01,00,10,11', 'los eventos del Resumen se filtran por Soberanos y ONs, los dos a la vez o cada uno', rev.grupos.join());
   check(rev.plegado && rev.ir, 'achicado esconde la lista, y un clic en un día abre el calendario en ese día', JSON.stringify(rev));
 
   // Resumen: cada módulo se achica a su encabezado y el de al lado ocupa el
@@ -9207,11 +9221,19 @@ const omitir = (label, motivo) =>
   await page.evaluate(() => { switchSection('pesos'); switchSection('ons'); });
   const onsAbre = await page.waitForFunction(() => document.body.classList.contains('en-ons'), null, { timeout: 30000 })
     .then(() => true, () => false);
-  check(onsAbre && await page.evaluate(() => location.hash === '#ons' && document.getElementById('nav-ons').style.display === 'flex'
-    && document.getElementById('ons-marco').getBoundingClientRect().top >= document.getElementById('usd-bar').getBoundingClientRect().bottom - 1),
-    'ONs se abre debajo de las barras y queda en la dirección', await page.evaluate(() => location.hash));
+  const onsDonde = await page.evaluate(() => ({ hash: location.hash, nav: document.getElementById('nav-ons').style.display,
+    marco: (document.getElementById('ons-marco') || document.body).getBoundingClientRect().top, barras: document.getElementById('usd-bar').getBoundingClientRect().bottom,
+    letra: document.documentElement.style.getPropertyValue('--esc'), fuente: PRECIOS_FUENTE.fuente }));
+  check(onsAbre && onsDonde.hash === '#ons' && onsDonde.nav === 'flex' && onsDonde.marco >= onsDonde.barras - 1,
+    'ONs se abre debajo de las barras y queda en la dirección', JSON.stringify(onsDonde));
   if (onsAbre) {
     const ons = page.frames().find(f => f.url().startsWith('https://gmacap.github.io/ons/'));
+    // Dos cambios seguidos de letra o de tema: queda el último, en las dos páginas.
+    await page.evaluate(() => { setLetra('grande'); setLetra('normal'); setTheme('light'); setTheme('dark'); });
+    await page.waitForTimeout(1500);
+    const esc = () => [getComputedStyle(document.documentElement).getPropertyValue('--esc').trim(), document.body.classList.contains('theme-light')].join();
+    const apar = [await page.evaluate(esc), await ons.evaluate(esc)];
+    check(apar.every(x => x === '1,false'), 'la letra y el tema quedan iguales en ONs aunque se cambien dos veces seguidas', apar.join(' · '));
     // La barra maneja las vistas de ONs, y las solapas comunes se abren sin salir de la sección.
     await page.evaluate(() => switchOnsTab('fci'));
     const vista = await ons.waitForFunction(() => document.body.classList.contains('fci-mode'), null, { timeout: 20000 }).then(() => true, () => false);

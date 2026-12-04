@@ -157,7 +157,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:va
 .logo-seg:hover:not(.active){color:var(--text2);}
 .logo-sep{color:var(--border2);font-style:normal;font-size:var(--fs13);margin:0 1px;}
 /* ONs: otra página, en un marco debajo de las barras (ver onsCargar) */
-#ons-marco{position:fixed;left:0;top:var(--alto-barras);width:100%;height:calc(100vh - var(--alto-barras));border:0;z-index:210;visibility:hidden;background:var(--bg);}
+#ons-marco{--arriba:calc(var(--alto-barras) + 15px*(var(--esc) - 1));position:fixed;left:0;top:var(--arriba);width:100%;height:calc(100vh - var(--arriba));border:0;z-index:210;visibility:hidden;background:var(--bg);}
 body.en-ons{overflow:hidden;}
 body.en-ons #ons-marco{visibility:visible;}
 #ons-estado{font-size:var(--fs10);color:var(--text3);font-family:var(--mono);white-space:nowrap;align-self:center;margin-left:auto;padding:0 12px;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
@@ -15224,12 +15224,17 @@ function resPlegar(id){
 // Los mismos eventos del calendario, de hoy a N días, en el Resumen de pesos y
 // en el de dólares. Cada sección guarda sus días y si está achicado; lo que se
 // oculta en la leyenda del calendario tampoco va acá. Un clic en un día abre el
-// calendario en ese día.
+// calendario en ese día. Soberanos y ONs se prenden y apagan por separado; los
+// feriados, los datos y los futuros son de las dos cosas y van siempre.
+const RES_EV_GRUPOS={
+  sob:{l:'Soberanos',t:'Licitaciones del Tesoro, pagos y vencimientos de sus bonos',tipos:['licitacion','llamado','liquidacion','pago','vencimiento']},
+  ons:{l:'ONs',t:'Licitaciones del MAE y pagos de las ONs',tipos:['lic_on','pago_on']},
+};
 function resEvEstado(sec){
   let s={};
   try{const o=JSON.parse(localStorage.getItem('bonosAR_res_eventos_v1')||'{}');s=(o&&o[sec])||{};}catch(e){}
   const d=Math.round(+s.dias);
-  return{dias:Number.isFinite(d)&&d>=0?Math.min(d,90):7,plegado:!!s.plegado};
+  return{dias:Number.isFinite(d)&&d>=0?Math.min(d,90):7,plegado:!!s.plegado,sob:s.sob!==false,ons:s.ons!==false};
 }
 function resEvGuardar(sec,cambio){
   let o={};
@@ -15238,6 +15243,7 @@ function resEvGuardar(sec,cambio){
   try{localStorage.setItem('bonosAR_res_eventos_v1',JSON.stringify(o));}catch(e){}
 }
 function resEvDias(sec,v){resEvGuardar(sec,{dias:+v});resEvPintar(sec,true);}
+function resEvGrupo(sec,g){resEvGuardar(sec,{[g]:!resEvEstado(sec)[g]});resEvPintar(sec,true);}
 function resEvPlegar(sec){resEvGuardar(sec,{plegado:!resEvEstado(sec).plegado});resEvPintar(sec,true);}
 function resEvIr(fecha){
   if(fecha){CAL_MES=new Date(+fecha.slice(0,4),+fecha.slice(5,7)-1,1);CAL_SELECTED_DATE=fecha;}
@@ -15263,7 +15269,11 @@ function resEvPintar(sec,forzar){
   const st=resEvEstado(sec),hoy=hoyAR();
   const mas=n=>{const d=parseDate(hoy);d.setDate(d.getDate()+n);return fmtDate(d);};
   const hasta=mas(st.dias),manana=mas(1);
+  // Lo de las ONs lo manda su página: si lo guardado no es de hoy, se carga de fondo.
+  if(st.ons&&!st.plegado&&ONS_AGENDA.dia!==hoy&&!resEvPintar.ons){resEvPintar.ons=true;setTimeout(onsCargar,5000);}
+  const fuera=new Set(Object.keys(RES_EV_GRUPOS).filter(g=>!st[g]).flatMap(g=>RES_EV_GRUPOS[g].tipos));
   const map=calEventosRango(hoy,hasta);
+  Object.keys(map).forEach(f=>{map[f]=map[f].filter(e=>!fuera.has(e.tipo));if(!map[f].length)delete map[f];});
   const dias=Object.keys(map).sort();
   const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const etiqueta=f=>f===hoy?'Hoy':f===manana?'Mañana':CAL_DIAS_ABR[parseDate(f).getDay()]+' '+f.slice(8,10)+'/'+f.slice(5,7);
@@ -15285,7 +15295,8 @@ function resEvPintar(sec,forzar){
   const oc=[...calOcultos()].filter(t=>CAL_TIPOS[t]).map(t=>CAL_TIPOS[t].label.toLowerCase());
   const html=`<div class="res-ev-cab">
       <button type="button" class="res-ev-plegar" onclick="resEvPlegar('${sec}')" aria-expanded="${!st.plegado}" title="${st.plegado?'Mostrar los eventos':'Achicar'}"><span class="res-ev-chev">▾</span>${titulo}</button>
-      ${st.plegado?`<span class="res-ev-nota">${n} ${n===1?'evento':'eventos'} ${plazo}</span>`:''}
+      ${st.plegado?`<span class="res-ev-nota">${n} ${n===1?'evento':'eventos'} ${plazo}</span>`
+        :Object.entries(RES_EV_GRUPOS).map(([g,x])=>`<button type="button" class="btn run-tog${st[g]?' on':''}" style="margin:0;padding:1px 6px;font-size:var(--fs10)" onclick="resEvGrupo('${sec}','${g}')" aria-pressed="${st[g]}" title="${x.t}">${x.l}</button>`).join('')}
       <span style="margin-left:auto;display:flex;gap:5px;align-items:center">
         <select id="res-ev-dias-${sec}" onchange="resEvDias('${sec}',this.value)" title="Cuántos días para adelante" aria-label="Días para adelante">${opciones.map(([v,t])=>`<option value="${v}"${v===st.dias?' selected':''}>${t}</option>`).join('')}</select>
         <button type="button" class="btn" style="margin:0;padding:1px 6px;font-size:var(--fs10)" onclick="resEvIr()" title="Abrir el calendario">calendario</button>
@@ -15641,10 +15652,12 @@ function setLetra(t){
   if(saved!=='dark')setTheme(saved);
 }());
 
-// El tema y la letra también se cambian desde ONs, o desde otra pestaña.
+// El tema y la letra también se cambian desde ONs, o desde otra pestaña. Vale lo que
+// está guardado ahora y no lo que trae el aviso: con dos cambios seguidos, el primero
+// llega viejo y, al guardarlo otra vez, las dos páginas se lo pasaban sin parar.
 window.addEventListener('storage',e=>{
-  if(e.key==='bonosAR_theme')setTheme(e.newValue||'dark');
-  if(e.key==='bonosAR_letra')setLetra(e.newValue||'normal');
+  if(e.key==='bonosAR_theme')setTheme(localStorage.getItem(e.key)||'dark');
+  if(e.key==='bonosAR_letra')setLetra(localStorage.getItem(e.key)||'normal');
 });
 
 // ══════════════════════════════════════════════════════════════ USD BAR
