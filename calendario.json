@@ -1,9 +1,8 @@
 {
- "generado": "2026-11-12T19:55:22+00:00",
+ "generado": "2026-12-04T20:51:43+00:00",
  "fuente": "INDEC (calendario de difusión), Instituto de Estadística de la Ciudad (IPCBA) y Reserva Federal (FOMC)",
  "columnas": ["fecha", "hora", "tipo", "corto", "titulo", "fuente"],
  "eventos": [
-  ["2025-10-29", "15:00", "fomc", "FOMC", "Fed: decisión de tasa del FOMC", "Fed"],
   ["2025-12-10", "15:00", "fomc", "FOMC + proyecc.", "Fed: decisión de tasa del FOMC, con proyecciones económicas", "Fed"],
   ["2026-01-09", "11:00", "ipc_caba", "IPC CABA dic", "IPCBA. Índice de Precios al Consumidor. Diciembre de 2025", "Ciudad"],
   ["2026-01-28", "15:00", "fomc", "FOMC", "Fed: decisión de tasa del FOMC", "Fed"],
