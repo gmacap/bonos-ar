@@ -156,10 +156,11 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:va
 .logo-seg.active{color:var(--accent);}
 .logo-seg:hover:not(.active){color:var(--text2);}
 .logo-sep{color:var(--border2);font-style:normal;font-size:var(--fs13);margin:0 1px;}
-/* ONs: otra página, encima de ésta a pantalla completa (ver onsMostrar) */
-#ons-marco{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9500;visibility:hidden;background:var(--bg);}
+/* ONs: otra página, en un marco debajo de las barras (ver onsCargar) */
+#ons-marco{position:fixed;left:0;top:var(--alto-barras);width:100%;height:calc(100vh - var(--alto-barras));border:0;z-index:210;visibility:hidden;background:var(--bg);}
 body.en-ons{overflow:hidden;}
 body.en-ons #ons-marco{visibility:visible;}
+#ons-estado{font-size:var(--fs10);color:var(--text3);font-family:var(--mono);white-space:nowrap;align-self:center;margin-left:auto;padding:0 12px;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .hdate{font-size:var(--fs11);color:var(--text3);white-space:nowrap;}
 
 .nav{display:flex;border-bottom:1px solid var(--border);padding:0 1.5rem;background:var(--bg);overflow-x:auto;}
@@ -931,8 +932,37 @@ tbody tr.selected .c-ticker{color:var(--accent);}
       <button class="nav-tab" role="menuitem" id="nav-usd-series" onclick="switchUsdTab('usd-series')">Series</button>
     </div>
   </div>
+  <button class="nav-tab" id="nav-usd-proyecciones" onclick="switchUsdTab('usd-proyecciones')">Proyecciones</button>
   <button class="nav-tab nav-equipo" id="nav-usd-mesa" onclick="switchUsdTab('usd-mesa')" style="display:none">Riesgo</button>
   <button class="nav-tab nav-equipo" id="nav-usd-comentario" onclick="switchUsdTab('usd-comentario')" style="display:none">Comentario</button>
+  <div class="nav-grupo" style="margin-left:auto" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
+    <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Calendario<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
+    <div class="nav-menu" role="menu">
+      <button class="nav-tab" role="menuitem" id="nav-usd-calendario" onclick="switchUsdTab('usd-calendario')">Calendario</button>
+      <button class="nav-tab" role="menuitem" id="nav-usd-feriados" onclick="switchUsdTab('usd-feriados')">Feriados</button>
+    </div>
+  </div>
+</nav>
+<nav class="nav" id="nav-ons" style="display:none">
+  <button class="nav-tab active" id="nav-ons-calc" onclick="switchOnsTab('calc')">Calculadoras</button>
+  <button class="nav-tab" id="nav-ons-ops" onclick="switchOnsTab('ops')">Operaciones</button>
+  <button class="nav-tab" id="nav-ons-lic" onclick="switchOnsTab('lic')">Licitaciones</button>
+  <button class="nav-tab" id="nav-ons-byma" onclick="switchOnsTab('byma')">Tasa → Precio</button>
+  <button class="nav-tab" id="nav-ons-spread" onclick="switchOnsTab('spread')" style="display:none">Valor relativo</button>
+  <button class="nav-tab" id="nav-ons-fci" onclick="switchOnsTab('fci')">Fondos</button>
+  <button class="nav-tab" id="nav-ons-proyecciones" onclick="switchOnsTab('proyecciones')">Proyecciones</button>
+  <span id="ons-estado"></span>
+  <div class="nav-grupo" id="ons-herr" style="display:none" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
+    <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Herramientas<span class="nav-grupo-flecha"> ▾</span></button>
+    <div class="nav-menu" role="menu" id="ons-botones"></div>
+  </div>
+  <div class="nav-grupo" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
+    <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Calendario<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
+    <div class="nav-menu" role="menu">
+      <button class="nav-tab" role="menuitem" id="nav-ons-calendario" onclick="switchOnsTab('calendario')">Calendario</button>
+      <button class="nav-tab" role="menuitem" id="nav-ons-feriados" onclick="switchOnsTab('feriados')">Feriados</button>
+    </div>
+  </div>
 </nav>
 <!-- USD sub-bar: currency selector + price status -->
 <div id="usd-subbar" style="display:none;align-items:center;height:36px;padding:0 1rem;gap:10px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0">
@@ -1013,6 +1043,8 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     <span id="usd-rp-fecha" style="margin-left:5px;color:var(--text3);font-size:var(--fs10)"></span>
   </span>
 </div>
+
+<div id="page-ons" style="display:none;padding:2rem 1.5rem;font-size:var(--fs12);color:var(--text3)"></div>
 
 <div class="workspace" id="lecap-workspace">
 <div class="workspace-top">
@@ -2481,7 +2513,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;">
       <div>
         <div style="font-family:var(--serif);font-size:20px;font-weight:300;font-style:italic;color:var(--accent)">Feriados AR</div>
-        <div style="font-size:var(--fs11);color:var(--text3);margin-top:3px">Usados en todos los cálculos de días hábiles. Los que se cargan en ONs aparecen solos; los que se agregan acá valen sólo en esta página.</div>
+        <div style="font-size:var(--fs11);color:var(--text3);margin-top:3px">Una sola lista para los bonos en pesos, en dólares y las ONs. <span id="fer-nota"></span></div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <select id="fer-filtro-año" class="sbar-input" style="width:90px" onchange="ferRender()">
@@ -3551,7 +3583,7 @@ async function supaLoadSharedData(){
     try{if(typeof projRecalc==='function')projRecalc();}catch(e){console.warn('[supa] projRecalc:',e.message);}
     if(currentTab==='breakeven') beInit();
     if(currentTab==='forwards') fwdRecalc();
-    if(currentTab==='calendario') calInit();
+    if(comunVisible('calendario')) calInit();
     // Re-render current USD tab if visible
     try{if(typeof proyRepropagar==='function')proyRepropagar();}catch(e){}
     if(currentTab==='usd'){
@@ -4946,24 +4978,28 @@ function feriadosRebuildSet(){
     ...FERIADOS_ONS,
     ..._FERIADOS_EXTRA.map(f=>f.fecha)
   ]);
+  onsCompartirPronto();
 }
-// Los que se cargan en ONs valen también acá: es la misma lista que usan los
-// reportes de operaciones, y así un feriado nuevo se carga una sola vez. Se guardan
-// para el próximo arranque. Los de antes de 2026 salen de FERIADOS_BASE.
+// Los de la base de ONs, que son también los de los reportes de operaciones. Se guardan
+// para el próximo arranque. Los de antes de 2026 salen de FERIADOS_BASE. A la página de
+// ONs va la lista completa de acá (ver onsCompartir), así las tres secciones usan la misma.
 const ONS_BASE={url:'https://wctnzrceulkskucejwjo.supabase.co',
   key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjdG56cmNldWxrc2t1Y2Vqd2pvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc4NTUwODMsImV4cCI6MjA5MzQzMTA4M30.nCGbSTkSD3EKVmU-JUFqPZIiFcaQ-IQI_FsJkm0tb6o'};   // la clave pública de su página
 const FERIADOS_ONS_LS='bonosAR_feriados_ons_v1';
 var FERIADOS_ONS=(()=>{try{return JSON.parse(localStorage.getItem(FERIADOS_ONS_LS))||[];}catch(e){return[];}})();
+function feriadosOnsGuardar(f){
+  FERIADOS_ONS=f;
+  try{localStorage.setItem(FERIADOS_ONS_LS,JSON.stringify(f));}catch(e){}
+  feriadosRebuildSet();
+  updateSettlement();
+}
 async function feriadosTraerOns(){
   try{
     const r=await fetch(ONS_BASE.url+'/rest/v1/feriados?select=fecha&fecha=gte.2026-01-01&order=fecha',{headers:{apikey:ONS_BASE.key}});
     if(!r.ok)throw new Error('HTTP '+r.status);
     const f=(await r.json()).map(x=>x.fecha);
     if(!f.length||f.join()===FERIADOS_ONS.join())return;
-    FERIADOS_ONS=f;
-    try{localStorage.setItem(FERIADOS_ONS_LS,JSON.stringify(f));}catch(e){}
-    feriadosRebuildSet();
-    updateSettlement();
+    feriadosOnsGuardar(f);
   }catch(e){console.warn('[feriados] los de ONs:',e.message);}
 }
 window.addEventListener('load',feriadosTraerOns);
@@ -5062,6 +5098,7 @@ function updateSettlement(){
   const plazo=parseInt(document.getElementById('g-plazo').value)||0;
   if(!opStr){set('g-liq-display','—');return;}
   G_LIQ=addHabiles(parseDate(opStr),plazo);
+  onsCompartirPronto();
   document.getElementById('g-liq-display').textContent=
     G_LIQ.toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'});
   if(document.getElementById('p-liq-ro'))
@@ -6431,28 +6468,43 @@ function renderChart(){
 let currentTab='lecap';
 let currentSection='pesos';
 let currentUsdTab='usd-resumen';
+let currentOnsTab='calc';
+// Proyecciones, Calendario y Feriados son los mismos en las tres secciones: cada barra
+// tiene sus botones y se abren sin salir de la sección.
+const TABS_COMUNES=['proyecciones','calendario','feriados'];
+function comunAbrir(tab){
+  document.getElementById('page-'+tab).style.display='block';
+  if(tab==='feriados')ferInit();
+  else if(tab==='calendario')calInit();
+  else{projInit();proySubtabGo(projSubtab);}
+}
+const comunVisible=tab=>document.getElementById('page-'+tab).style.display==='block';
 const USD_TABS=['usd-resumen','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-mesa','usd-comentario'];
 
 function hideAllPages(){
   const ids=['lecap-workspace','chart-area','page-cer','page-feriados',
     'page-proyecciones','page-breakeven','page-tamar','page-forwards',
     'page-dlk','page-sintetico','page-calendario','page-curvas-ars','page-series-ars',
-    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor'];
+    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor','page-ons'];
   ids.forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   USD_TABS.forEach(t=>{const p=document.getElementById('page-'+t);if(p)p.style.display='none';});
 }
 
 // ── ONs ──────────────────────────────────────────────────────────────────────
 // Las obligaciones negociables son otra página (repo gmacap/ons), con su propia
-// base y este mismo tema. Se abre en un marco a pantalla completa, encima de
-// ésta, y queda cargada al volver: ir y venir es inmediato y acá no se pierde
-// nada. Por eso currentSection sigue siendo la sección que quedó abajo.
-// Se hablan por mensajes: ella avisa cuándo se la puede mostrar y, al elegir AR
-// o USD en su encabezado, a qué sección ir.
-const ONS_URL='https://gmacap.github.io/ons/';
-let onsMarco=null,onsLista=false,onsPedida=false;
+// base y este mismo tema. Se abre en un marco debajo de las barras de ésta, que
+// son las mismas para las tres secciones, y queda cargada: ir y venir es inmediato.
+// Se hablan por mensajes. De allá para acá: «ya se puede mostrar» (lista), qué vista
+// está abierta y qué herramientas hay (estado), lo que suma al calendario (agenda) y
+// los datos de los bonos. De acá para allá: qué vista abrir, qué botón tocar y lo que
+// es común a las dos (ver onsCompartir).
+const ONS_URL='https://gmacap.github.io/ons/?marco';
+let onsMarco=null,onsLista=false;
+var ONS_ADMIN=false,ONS_TIMER=null;
+const onsDecir=m=>{if(onsLista)onsMarco.contentWindow.postMessage(m,'*');};
 function onsCargar(){
   if(onsMarco)return;
+  document.getElementById('page-ons').textContent='Cargando ONs…';
   onsMarco=document.createElement('iframe');
   onsMarco.id='ons-marco';onsMarco.title='ONs';onsMarco.src=ONS_URL;
   // Terminó de cargar y no avisó: lo que vino no es la página de ONs (un 404, sin
@@ -6460,26 +6512,54 @@ function onsCargar(){
   onsMarco.onload=()=>setTimeout(()=>{
     if(onsLista)return;
     onsMarco.remove();onsMarco=null;
+    document.getElementById('page-ons').textContent='No se pudo abrir ONs. Probá de nuevo en un rato.';
     if(ONS_PIDE){ONS_FALLO=Date.now();cartRepintarTodo();onsCurvaRepintar();}
-    if(onsPedida){switchSection(currentSection);alert('No se pudo abrir ONs. Probá de nuevo en un rato.');}
   },500);
   document.body.appendChild(onsMarco);
 }
-function onsMostrar(ver){
-  onsPedida=ver;
-  if(ver)onsCargar();
-  document.getElementById('logo-ons').classList.toggle('active',ver);
-  if(ver)['logo-ar','logo-usd'].forEach(id=>document.getElementById(id).classList.remove('active'));
-  const abierta=ver&&onsLista;
-  if(abierta===document.body.classList.contains('en-ons'))return;
-  document.body.classList.toggle('en-ons',abierta);
+// Se ve el marco sólo en una vista de ONs, y no en las solapas comunes.
+function onsMostrar(){
+  const ver=currentSection==='ons'&&!TABS_COMUNES.includes(currentOnsTab)&&onsLista;
+  if(ver===document.body.classList.contains('en-ons'))return;
+  document.body.classList.toggle('en-ons',ver);
   // Para que el teclado (bajar la página, buscar) vaya a lo que se está viendo.
-  if(abierta)onsMarco.contentWindow.focus();else window.focus();
+  if(ver)onsMarco.contentWindow.focus();else window.focus();
+}
+function onsMarcarTab(){
+  document.querySelectorAll('#nav-ons .nav-tab').forEach(b=>b.classList.toggle('active',b.id==='nav-ons-'+currentOnsTab));
+  navGruposSync();
+}
+function switchOnsTab(tab){
+  currentOnsTab=tab;
+  navMenuCerrar();hideAllPages();onsMarcarTab();
+  if(TABS_COMUNES.includes(tab))comunAbrir(tab);
+  else{document.getElementById('page-ons').style.display='block';onsCargar();onsDecir({ons:'vista',vista:tab});}
+  onsMostrar();
+}
+function onsBarra(d){
+  ONS_ADMIN=!!d.admin;
+  document.getElementById('nav-ons-spread').style.display=d.admin?'':'none';
+  const est=document.getElementById('ons-estado');est.textContent=est.title=d.texto||'';
+  document.getElementById('ons-herr').style.display=d.botones.length?'':'none';
+  document.getElementById('ons-botones').replaceChildren(...d.botones.map(q=>{
+    const b=document.createElement('button');
+    b.className='nav-tab';b.setAttribute('role','menuitem');b.textContent=q.texto;b.title=q.titulo||'';
+    b.onclick=()=>{navMenuCerrar();if(TABS_COMUNES.includes(currentOnsTab))switchOnsTab(d.vista);onsDecir({ons:'boton',i:q.i});};
+    return b;
+  }));
+  // La vista también cambia desde adentro (un enlace de Operaciones a la calculadora).
+  if(!TABS_COMUNES.includes(currentOnsTab)&&d.vista!==currentOnsTab){currentOnsTab=d.vista;if(currentSection==='ons')onsMarcarTab();}
+  if(comunVisible('feriados'))ferRender();
 }
 window.addEventListener('message',e=>{
   if(!onsMarco||e.source!==onsMarco.contentWindow||!e.data)return;
-  if(e.data.ons==='lista'){onsLista=true;if(onsPedida)onsMostrar(true);onsCompartir();if(ONS_PIDE)onsMarco.contentWindow.postMessage({ons:'datos'},'*');}
-  if(e.data.ons==='ir'&&(e.data.seccion==='pesos'||e.data.seccion==='usd'))switchSection(e.data.seccion);
+  if(e.data.ons==='lista'){
+    onsLista=true;onsMostrar();onsCompartir();
+    if(currentOnsTab!=='calc'&&!TABS_COMUNES.includes(currentOnsTab))onsDecir({ons:'vista',vista:currentOnsTab});
+    if(ONS_PIDE)onsDecir({ons:'datos'});
+  }
+  if(e.data.ons==='estado')onsBarra(e.data);
+  if(e.data.ons==='agenda')onsAgenda(e.data.eventos);
   if(e.data.ons==='datos')onsRecibir(e.data.bonos);
   const q=ONS_PEDIDOS.get(e.data.id);
   if(q){ONS_PEDIDOS.delete(e.data.id);e.data.error?q.mal(new Error(e.data.error)):q.bien(e.data.datos);}
@@ -6496,7 +6576,7 @@ var ONS_MD_MIN=0.25;   // más cortas, la distancia entre puntas son varios punt
 function onsPedirDatos(){
   if(ONS_BONOS||Date.now()-ONS_FALLO<60000)return;
   ONS_PIDE=true;
-  if(onsLista)onsMarco.contentWindow.postMessage({ons:'datos'},'*');else onsCargar();
+  if(onsLista)onsDecir({ons:'datos'});else onsCargar();
 }
 function onsRecibir(lista){
   const primera=!ONS_BONOS;
@@ -6504,9 +6584,11 @@ function onsRecibir(lista){
   // Después, los precios nuevos entran con el refresco de los demás.
   if(primera){cartRepintarTodo();MESA_SEC&&['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo();onsCurvaRepintar();}
 }
-// Lo que la página de ONs toma de acá: el A3500 y los bonos del Tesoro que no tiene
-// en su lista —las letras y los Bonares nuevos, que se cargan una sola vez—. Van los
-// de tasa fija sin amortizaciones y los dollar linked sin cupón.
+// Lo que la página de ONs toma de acá: el A3500, la fecha de liquidación, los feriados,
+// el dólar de Proyecciones y los bonos del Tesoro que no tiene en su lista —las letras
+// y los Bonares nuevos, que se cargan una sola vez—. Van los de tasa fija sin
+// amortizaciones y los dollar linked sin cupón.
+// La fecha de operación que nadie tocó es la de hoy, aunque la página siga abierta desde ayer.
 var ONS_PER={mensual:1,trimestral:3,semestral:6,anual:12};
 function onsCompartir(){
   if(!onsLista)return;
@@ -6515,9 +6597,14 @@ function onsCompartir(){
       .map(b=>({ticker:b.ticker,dl:true,emision:b.emision,vto:b.vcto})),
     ...[[BON_BONDS,false],[GLO_BONDS,true]].flatMap(([xs,ny])=>xs.filter(b=>b.tipoCupon==='fijo'&&!b.amortiza&&ONS_PER[b.periodicidad])
       .map(b=>({ticker:b.ticker,ny,emision:b.emision,vto:b.vencimiento,cupon:b.tasa,meses:ONS_PER[b.periodicidad],primero:b.inicioInteres||null})))];
-  const valor=dlkTCHoy();
-  onsMarco.contentWindow.postMessage({ons:'comun',a3500:valor?{valor,fuente:dlkTCFuente().etiqueta}:null,soberanos},'*');
+  const valor=dlkTCHoy(),op=document.getElementById('g-fecha-op').value;
+  onsDecir({ons:'comun',a3500:valor?{valor,fuente:dlkTCFuente().etiqueta}:null,soberanos,
+    liq:fmtDate(addHabiles(parseDate(!op||op===fmtDate(TODAY)?hoyAR():op),parseInt(document.getElementById('g-plazo').value)||0)),
+    feriados:[...FERIADOS_FECHA].filter(f=>f>='2026').sort(),
+    dolar:dlkSendero().puntos.map(p=>[p.fecha,p.v])});
 }
+// Cuando cambia algo de eso, una sola vez por tanda de cambios.
+function onsCompartirPronto(){clearTimeout(ONS_TIMER);ONS_TIMER=setTimeout(()=>{if(onsLista)onsCompartir();},300);}
 // Un pedido a la página de ONs y su respuesta.
 function onsPreguntar(pedido){
   return new Promise((bien,mal)=>{
@@ -6525,7 +6612,7 @@ function onsPreguntar(pedido){
     const id=Date.now()+Math.random();
     ONS_PEDIDOS.set(id,{bien,mal});
     setTimeout(()=>{if(ONS_PEDIDOS.delete(id))mal(new Error('la página de ONs no contestó'));},45000);
-    onsMarco.contentWindow.postMessage({...pedido,id},'*');
+    onsDecir({...pedido,id});
   });
 }
 // Los precios de cada rueda de unas ONs: Map ticker → [[fecha, precio]]. Salen de
@@ -6581,20 +6668,24 @@ function seccionEnDireccion(s){
 
 function switchSection(s){
   seccionEnDireccion(s);
-  onsMostrar(s==='ons');
-  if(s==='ons')return;
   currentSection=s;
   hideAllPages();
-  document.getElementById('nav-pesos').style.display=s==='pesos'?'flex':'none';
-  document.getElementById('nav-usd').style.display=s==='usd'?'flex':'none';
-  const sb=document.getElementById('usd-subbar');
-  if(sb)sb.style.display=s==='usd'?'flex':'none';
-  const arEl=document.getElementById('logo-ar');
-  const usdEl=document.getElementById('logo-usd');
-  if(arEl)  arEl.classList.toggle('active', s==='pesos');
-  if(usdEl) usdEl.classList.toggle('active', s==='usd');
-  if(s==='pesos') switchTab(currentTab);
-  else            switchUsdTab(currentUsdTab);
+  [['pesos','ar'],['usd','usd'],['ons','ons']].forEach(([x,logo])=>{
+    document.getElementById('nav-'+x).style.display=s===x?'flex':'none';
+    document.getElementById('logo-'+logo).classList.toggle('active',s===x);
+  });
+  document.getElementById('usd-subbar').style.display=s==='usd'?'flex':'none';
+  if(s==='ons')switchOnsTab(currentOnsTab);
+  else{
+    onsMostrar();
+    if(s==='pesos')switchTab(currentTab);else switchUsdTab(currentUsdTab);
+  }
+}
+// Una solapa común, sin salir de la sección abierta.
+function comunIr(tab){
+  if(currentSection==='usd')switchUsdTab('usd-'+tab);
+  else if(currentSection==='ons')switchOnsTab(tab);
+  else switchTab(tab);
 }
 
 // ── Grupos de solapas ────────────────────────────────────────────────────────
@@ -6645,13 +6736,17 @@ function switchUsdTab(tab){
   navMenuCerrar();
   setTimeout(()=>{try{calcMontar(tab);}catch(e){console.warn('[calculadoras]',e);}},0);
   setTimeout(ajustarAltos,0);   // después de que la página se muestre
-  USD_TABS.forEach(t=>{
+  const comun=TABS_COMUNES.find(t=>tab==='usd-'+t);
+  TABS_COMUNES.forEach(t=>{document.getElementById('page-'+t).style.display='none';});
+  [...USD_TABS,...TABS_COMUNES.map(t=>'usd-'+t)].forEach(t=>{
     const b=document.getElementById('nav-'+t);
     if(b) b.classList.toggle('active', t===tab);
     const p=document.getElementById('page-'+t);
     if(p) p.style.display=t===tab?'block':'none';
   });
   navGruposSync();
+  document.getElementById('usd-subbar').style.display=comun?'none':'flex';   // la moneda no les cambia nada
+  if(comun)comunAbrir(comun);
   if(tab==='usd-resumen') usdResumenRender();
   if(tab==='usd-bopreales') bopInit();
   if(tab==='usd-globales') gloInit();
@@ -6687,7 +6782,6 @@ function switchTab(tab){
   const lecapWorkspace=document.getElementById('lecap-workspace');
   const chartArea=document.getElementById('chart-area');
   const cerPage=document.getElementById('page-cer');
-  const ferPage=document.getElementById('page-feriados');
 
   if(tab==='lecap'){
     lecapWorkspace.style.display='flex';
@@ -6702,13 +6796,8 @@ function switchTab(tab){
     // refrescar precios automáticamente al abrir la tab
     cerFetchPrices();
     cerRenderTabChart();
-  } else if(tab==='feriados'){
-    ferPage.style.display='block';
-    ferInit();
-  } else if(tab==='proyecciones'){
-    document.getElementById('page-proyecciones').style.display='block';
-    projInit();
-    proySubtabGo(projSubtab);
+  } else if(TABS_COMUNES.includes(tab)){
+    comunAbrir(tab);
   } else if(tab==='forwards'){
     document.getElementById('page-forwards').style.display='block';
     fwdRecalc();
@@ -6782,9 +6871,6 @@ function switchTab(tab){
     document.getElementById('page-sintetico').style.display='flex';
     updateIndexBanners();
     sintInit();
-  } else if(tab==='calendario'){
-    document.getElementById('page-calendario').style.display='block';
-    calInit();
   } else if(tab==='curvas-ars'){
     document.getElementById('page-curvas-ars').style.display='flex';
     curvasArsInit();
@@ -8536,7 +8622,7 @@ async function cerFetchIndex(force=false){
     else projRellenarMeses();
     projDetectarPublicados();
     projCalcularCER();
-    if(currentTab==='proyecciones'){projRenderSummary();projRenderTabla();projRenderChart();}
+    if(comunVisible('proyecciones')){projRenderSummary();projRenderTabla();projRenderChart();}
     if(CER_BONDS.length) cerRenderTable();
     // re-render forwards y gráfico CER si están abiertos
     if(currentTab==='forwards') fwdRecalc();
@@ -8668,9 +8754,12 @@ function ferInit(){
   }
 
   ferRender();
+  if(localStorage.getItem('sb-wctnzrceulkskucejwjo-auth-token'))onsCargar();   // la sesión de administrador de ONs (ver ferEnOns)
 }
 
 function ferRender(){
+  set('fer-nota',ONS_ADMIN?'Lo que agregues va también a los reportes de operaciones.'
+    :'Para que lo que agregues vaya también a los reportes de operaciones, entrá como administrador en ONs.');
   const año=document.getElementById('fer-filtro-año').value;
   const todos=ferGetTodos(año||null);
 
@@ -8686,14 +8775,14 @@ function ferRender(){
     const fechaDisp=f.fecha.split('-').reverse().join('/');
     const esExtra=f.tipo==='extra';
     const esFijo=f.tipo==='fijo';
-    const tipoBadge=f.tipo==='ons'
-      ?'<span style="font-size:var(--fs10);color:#f472b6;background:rgba(244,114,182,.12);padding:2px 6px;border-radius:3px">ONs</span>'
+    const tipoBadge=FERIADOS_ONS.includes(f.fecha)&&(esExtra||f.tipo==='ons')
+      ?'<span title="También en los reportes de operaciones" style="font-size:var(--fs10);color:#f472b6;background:rgba(244,114,182,.12);padding:2px 6px;border-radius:3px">cargado</span>'
       :esExtra
-      ?'<span style="font-size:var(--fs10);color:var(--warn);background:rgba(212,169,106,.12);padding:2px 6px;border-radius:3px">manual</span>'
+      ?'<span title="No está en los reportes de operaciones" style="font-size:var(--fs10);color:var(--warn);background:rgba(212,169,106,.12);padding:2px 6px;border-radius:3px">manual</span>'
       :esFijo
         ?'<span style="font-size:var(--fs10);color:var(--info);background:rgba(122,179,212,.10);padding:2px 6px;border-radius:3px">fijo</span>'
         :'<span style="font-size:var(--fs10);color:var(--text3);background:var(--surface2);padding:2px 6px;border-radius:3px">base</span>';
-    const delBtn=esExtra
+    const delBtn=esExtra||f.tipo==='ons'&&ONS_ADMIN
       ?`<button onclick="ferEliminar('${f.fecha}')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs13);padding:2px 6px" title="Eliminar">✕</button>`
       :'';
     return`<tr class="bb">
@@ -8716,7 +8805,17 @@ function ferOpenModal(){
 }
 function ferCloseModal(){document.getElementById('fer-modal').classList.remove('open');}
 
-function ferSaveModal(){
+// Los reportes leen la lista de la base de ONs. Con la sesión de administrador de ONs
+// abierta, lo que se agrega o se saca acá se guarda también ahí.
+async function ferEnOns(fecha,alta){
+  if(!ONS_ADMIN||FERIADOS_ONS.includes(fecha)===alta)return true;
+  try{
+    await onsPreguntar({ons:'feriado',fecha,alta});
+    feriadosOnsGuardar(alta?[...FERIADOS_ONS,fecha].sort():FERIADOS_ONS.filter(f=>f!==fecha));
+    return true;
+  }catch(e){alert('No se pudo guardar el cambio en la base de ONs: '+e.message);return false;}
+}
+async function ferSaveModal(){
   const fecha=document.getElementById('fer-m-fecha').value;
   const desc=(document.getElementById('fer-m-desc').value||'').trim();
   if(!fecha){alert('Ingresá una fecha.');return;}
@@ -8729,6 +8828,7 @@ function ferSaveModal(){
     return FERIADOS_FIJOS.some(f=>f.mm_dd===mm_dd);
   })();
   if(yaBase||yaExtra||yaFijo){alert('Esa fecha ya está registrada como feriado.');return;}
+  if(!await ferEnOns(fecha,true))return;
   _FERIADOS_EXTRA.push({fecha,desc:desc||'Feriado manual'});
   feriadosSaveExtra(_FERIADOS_EXTRA);
   feriadosRebuildSet();
@@ -8736,8 +8836,9 @@ function ferSaveModal(){
   ferInit();
 }
 
-function ferEliminar(fecha){
+async function ferEliminar(fecha){
   if(!confirm(`¿Eliminar el feriado del ${fecha.split('-').reverse().join('/')}?`))return;
+  if(!await ferEnOns(fecha,false))return;
   _FERIADOS_EXTRA=_FERIADOS_EXTRA.filter(f=>f.fecha!==fecha);
   feriadosSaveExtra(_FERIADOS_EXTRA);
   feriadosRebuildSet();
@@ -8842,7 +8943,7 @@ let _proySendero={tamar:null,tcn:null};
 // llama desde el arranque, así que la declaración tiene que verse antes.
 let _proyInflMes=null;
 let _projHistStart=null;
-function proyInvalidar(){_proySendero={tamar:null,tcn:null};_proyInflMes=null;_projHistStart=null;try{CANT_MEMO={};}catch(e){}tabProgramar();}
+function proyInvalidar(){onsCompartirPronto();_proySendero={tamar:null,tcn:null};_proyInflMes=null;_projHistStart=null;try{CANT_MEMO={};}catch(e){}tabProgramar();}
 
 function proyMesAdd(mesStr,n){
   const[y,m]=mesStr.split('-').map(Number);
@@ -9604,9 +9705,9 @@ function proyRepropagar(){
       if(currentTab==='tamar'){tamarRenderTable();if(typeof tamarRenderTabChart==='function')tamarRenderTabChart();if(tamarSelectedTicker)tamarOpenPanel(tamarSelectedTicker);}
       else if(currentTab==='cer'){cerRenderTable();if(cerSelectedTicker)cerRecalcPanel();}
       else if(currentTab==='dlk'){dlkRenderTable();if(dlkSelectedTicker)dlkRecalcPanel();}
-      else if(currentTab==='proyecciones'&&typeof projRecalc==='function')projRecalc();
       else if(currentTab==='forwards'&&typeof fwdRecalc==='function')fwdRecalc();
     }
+    if(comunVisible('proyecciones'))projRecalc();
   }catch(e){console.warn('[proy] repropagar:',e.message);}
   try{if(typeof beRefreshIfVisible==='function')beRefreshIfVisible();}catch(e){}
 }
@@ -10582,7 +10683,7 @@ function projRecalc(){
   proyPintarSello();
   // Los paneles nuevos sólo se dibujan cuando están a la vista: projRecalc() lo
   // llaman también cerFetchIndex y el arranque, con la solapa cerrada.
-  if(typeof currentTab!=='undefined'&&currentTab==='proyecciones'){
+  if(comunVisible('proyecciones')){
     if(projSubtab==='tamar'){proyRenderTablaTamar();proyRenderChart('tamar');}
     else if(projSubtab==='tcn'){proyRenderTablaTcn();proyRenderChart('tcn');}
   }
@@ -14854,9 +14955,11 @@ const CAL_TIPOS={
   pago:       {label:'Pago de bonos',    color:'#eab308'},
   vencimiento:{label:'Vencimiento',      color:'#14b8a6'},
   futuro:     {label:'Futuro de dólar',  color:'#f97316'},
+  lic_on:     {label:'Licitación MAE',   color:'#f472b6'},
+  pago_on:    {label:'Pago de ONs',      color:'#c4a7e7'},
   custom:     {label:'Otro',             color:'#6b7280'},
 };
-const CAL_TIPO_PRIO={feriado:0,licitacion:1,llamado:2,liquidacion:3,ipc_nacion:4,ipc_caba:5,indec:6,fomc:7,pago:8,vencimiento:9,futuro:10,custom:11};
+const CAL_TIPO_PRIO={feriado:0,licitacion:1,llamado:2,liquidacion:3,ipc_nacion:4,ipc_caba:5,indec:6,fomc:7,pago:8,vencimiento:9,lic_on:10,pago_on:11,futuro:12,custom:13};
 // Las fechas oficiales que baja el workflow (calendario.json): INDEC, la Ciudad
 // y la Fed. El cronograma de licitaciones sale de licitaciones.json, y los
 // vencimientos y pagos, de los bonos de las calculadoras.
@@ -14871,6 +14974,17 @@ async function calCargar(){
     return CAL_DATA;
   })();
   return CAL_PROMESA;
+}
+// Lo que suman las ONs: un evento por día con las que se licitan y otro con las que
+// pagan. Los arma la página de ONs; el último envío queda guardado, así están también
+// en los próximos eventos del Resumen sin tener que abrirla.
+const ONS_AGENDA_LS='bonosAR_ons_agenda_v1';
+var ONS_AGENDA=(()=>{try{const v=JSON.parse(localStorage.getItem(ONS_AGENDA_LS));if(Array.isArray(v.eventos))return v;}catch(e){}return{dia:null,eventos:[]};})();
+function onsAgenda(eventos){
+  ONS_AGENDA={dia:hoyAR(),eventos};
+  try{localStorage.setItem(ONS_AGENDA_LS,JSON.stringify(ONS_AGENDA));}catch(e){}
+  if(comunVisible('calendario'))calRender();
+  resEvPintar('ars');resEvPintar('usd');
 }
 const CAL_OCULTOS_LS='bonosAR_cal_ocultos_v1';
 function calOcultos(){try{const v=JSON.parse(localStorage.getItem(CAL_OCULTOS_LS)||'[]');return new Set(Array.isArray(v)?v:[]);}catch(e){return new Set();}}
@@ -14994,6 +15108,7 @@ function calAutoEventos(){
       });
     }));
   }catch(e){console.warn('[calendario] bonos en dólares:',e.message);}
+  ONS_AGENDA.eventos.forEach(e=>ev.push({...e,id:`${e.tipo}_${e.fecha}`,auto:true}));
   // El futuro de dólar de A3 vence el último día hábil de cada mes.
   for(let y=y0;y<=y1;y++)for(let m=0;m<12;m++){
     const f=calUltHabil(y,m);
@@ -15127,8 +15242,7 @@ function resEvPlegar(sec){resEvGuardar(sec,{plegado:!resEvEstado(sec).plegado});
 function resEvIr(fecha){
   if(fecha){CAL_MES=new Date(+fecha.slice(0,4),+fecha.slice(5,7)-1,1);CAL_SELECTED_DATE=fecha;}
   else{CAL_MES=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);CAL_SELECTED_DATE=null;}
-  if(currentSection!=='pesos'){currentTab='calendario';switchSection('pesos');}
-  else switchTab('calendario');
+  comunIr('calendario');
 }
 function resEvPintar(sec,forzar){
   const el=document.getElementById('res-ev-'+sec);
@@ -15196,7 +15310,8 @@ function calInit(){
   // Las fechas oficiales y el cronograma de licitaciones llegan después.
   const pend=[calCargar()];
   if(typeof licCargar==='function'&&!(typeof LIC_DATA!=='undefined'&&LIC_DATA))pend.push(licCargar());
-  Promise.all(pend).then(()=>{if(currentTab==='calendario')calRender();}).catch(()=>{});
+  Promise.all(pend).then(()=>{if(comunVisible('calendario'))calRender();}).catch(()=>{});
+  if(ONS_AGENDA.dia!==hoyAR())onsCargar();
 }
 
 function calPrevMes(){
@@ -15664,7 +15779,7 @@ window.updateSettlement=function(){
 
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){
-    if(currentTab==='feriados'){
+    if(comunVisible('feriados')){
       if(document.getElementById('fer-modal').classList.contains('open')){ferCloseModal();return;}
     } else if(currentTab==='cer'){
       if(cerEditingCell){cerEditingCell=null;cerRenderTable();return;}
@@ -19920,6 +20035,7 @@ function dlkOnA3500Change(val){
 // del MAE: por eso el pintado va por a3500Pintar y no escribe la etiqueta acá.
 function dlkResetA3500(){
   dlkTCOverride=null;
+  proyInvalidar(); // el sendero del dólar arranca en el spot
   a3500Pintar();
   const tc=dlkTCHoy();
   if(currentTab==='dlk'){

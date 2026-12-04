@@ -5655,7 +5655,7 @@ const omitir = (label, motivo) =>
 
   // Resumen: los eventos del calendario de hoy a N días, en pesos y en dólares.
   // Más días traen al menos los mismos; achicado no muestra la lista; un clic
-  // en un día abre el calendario en ese día.
+  // en un día abre el calendario en ese día, sin salir de la sección.
   const rev = await page.evaluate(async () => {
     const espera = ms => new Promise(r => setTimeout(r, ms));
     const guardado = localStorage.getItem('bonosAR_res_eventos_v1');
@@ -5676,9 +5676,9 @@ const omitir = (label, motivo) =>
     const dia = document.querySelector('#res-ev-usd .res-ev-dia');
     const f = dia && dia.getAttribute('onclick').match(/\d{4}-\d{2}-\d{2}/)[0];
     if (dia) dia.click();
-    out.ir = currentSection === 'pesos' && currentTab === 'calendario' && CAL_SELECTED_DATE === f;
+    out.ir = currentSection === 'usd' && currentUsdTab === 'usd-calendario' && comunVisible('calendario') && CAL_SELECTED_DATE === f;
     if (guardado == null) localStorage.removeItem('bonosAR_res_eventos_v1'); else localStorage.setItem('bonosAR_res_eventos_v1', guardado);
-    switchTab('breakeven');
+    switchUsdTab('usd-resumen'); switchSection('pesos'); switchTab('breakeven');
     return out;
   });
   check(rev.d30 >= rev.d3 && rev.d30 > 0 && rev.chips > 0 && rev.usd > 0,
@@ -7202,7 +7202,7 @@ const omitir = (label, motivo) =>
   }
 
   // La barra de solapas, agrupada: Resumen, Análisis, Calculadoras, Gráficos,
-  // Proyecciones, Riesgo y Comentario en pesos; lo mismo en dólares sin Proyecciones.
+  // Proyecciones, Riesgo y Comentario. Proyecciones y Calendario, también en ONs.
   console.log('\nBarra de solapas agrupada');
   const nav = await page.evaluate(async () => {
     const out = {};
@@ -7210,8 +7210,9 @@ const omitir = (label, motivo) =>
     const tope = id => [...document.querySelectorAll(`#${id} > .nav-tab, #${id} > .nav-grupo > .nav-grupo-btn`)].map(nombre);
     out.pesos = tope('nav-pesos').join('|');
     out.usd = tope('nav-usd').join('|');
+    out.ons = tope('nav-ons').join('|');
     out.menus = [...document.querySelectorAll('.nav-grupo')].map(g => g.closest('nav').id + ':' + nombre(g.querySelector('.nav-grupo-btn')) + '='
-      + [...g.querySelectorAll('.nav-menu .nav-tab')].map(b => b.id.replace('nav-', '')).join(','));
+      + [...g.querySelectorAll('.nav-menu .nav-tab[id]')].map(b => b.id.replace('nav-', '')).join(','));
     switchSection('pesos'); switchTab('breakeven');
     const g = document.getElementById('nav-retornos').closest('.nav-grupo'), btn = g.querySelector('.nav-grupo-btn');
     navMenuCerrar(); NAV_MENU_TS = 0;
@@ -7238,12 +7239,13 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Proyecciones|Riesgo|Comentario|Calendario'
-        && nav.usd === 'Resumen|Análisis|Calculadoras|Gráficos|Riesgo|Comentario',
-        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd}`);
+        && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Tasa → Precio|Valor relativo|Fondos|Proyecciones|Herramientas|Calendario',
+        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
   check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
         'nav-usd:Análisis=usd-forwards,usd-retornos,usd-cartera,usd-spreadleg,usd-licitaciones,usd-futuros,usd-liquidez,usd-riesgo', 'nav-usd:Calculadoras=usd-bonares,usd-globales,usd-bopreales,usd-equiv,usd-sintusd,usd-descuento,usd-fx',
-        'nav-usd:Gráficos=usd-curvas,usd-series'].join(' '),
+        'nav-usd:Gráficos=usd-curvas,usd-series', 'nav-usd:Calendario=usd-calendario,usd-feriados',
+        'nav-ons:Herramientas=', 'nav-ons:Calendario=ons-calendario,ons-feriados'].join(' '),
         'cada lista desplegable tiene sus solapas', nav.menus.join(' · '));
   check(nav.abre && nav.navega && nav.escape && nav.afuera,
         'la lista se abre sin que la barra la corte, elegir navega y la cierra, y Escape o un clic afuera también', JSON.stringify(nav));
@@ -9195,13 +9197,25 @@ const omitir = (label, motivo) =>
   await page.evaluate(() => { switchSection('pesos'); switchSection('ons'); });
   const onsAbre = await page.waitForFunction(() => document.body.classList.contains('en-ons'), null, { timeout: 30000 })
     .then(() => true, () => false);
-  check(onsAbre, 'ONs se abre encima y queda en la dirección', await page.evaluate(() => location.hash));
+  check(onsAbre && await page.evaluate(() => location.hash === '#ons' && document.getElementById('nav-ons').style.display === 'flex'
+    && document.getElementById('ons-marco').getBoundingClientRect().top >= document.getElementById('usd-bar').getBoundingClientRect().bottom - 1),
+    'ONs se abre debajo de las barras y queda en la dirección', await page.evaluate(() => location.hash));
   if (onsAbre) {
     const ons = page.frames().find(f => f.url().startsWith('https://gmacap.github.io/ons/'));
-    await ons.click('.logo a:has-text("USD")');
-    const vuelve = await page.waitForFunction(() => currentSection === 'usd' && !document.body.classList.contains('en-ons')
-      && location.hash === '#usd', null, { timeout: 10000 }).then(() => true, () => false);
-    check(vuelve, 'desde el encabezado de ONs se vuelve a USD');
+    // La barra maneja las vistas de ONs, y las solapas comunes se abren sin salir de la sección.
+    await page.evaluate(() => switchOnsTab('fci'));
+    const vista = await ons.waitForFunction(() => document.body.classList.contains('fci-mode'), null, { timeout: 20000 }).then(() => true, () => false);
+    const comunes = await page.evaluate(() => {
+      const out = {}, ver = t => document.getElementById('page-' + t).getBoundingClientRect().height > 0;
+      comunIr('proyecciones');
+      out.ons = ver('proyecciones') && currentSection === 'ons' && !document.body.classList.contains('en-ons');
+      switchSection('usd'); comunIr('calendario');
+      out.usd = ver('calendario') && !ver('proyecciones') && currentUsdTab === 'usd-calendario' && document.getElementById('nav-usd-calendario').classList.contains('active');
+      switchUsdTab('usd-resumen');
+      out.sale = !ver('calendario') && location.hash === '#usd';
+      return out;
+    });
+    check(vista && comunes.ons && comunes.usd && comunes.sale, 'la barra maneja ONs; Proyecciones y Calendario se abren sin salir de la sección', JSON.stringify({ vista, ...comunes }));
     // Los datos que se pasan las dos páginas.
     const datos = await page.evaluate(async () => {
       const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -9214,6 +9228,23 @@ const omitir = (label, motivo) =>
     const a3500 = await ons.waitForFunction(v => DE_BONOSAR.a3500 && Math.abs(DE_BONOSAR.a3500.valor - v) < 1e-6 && DE_BONOSAR.soberanos.length > 0, tc, { timeout: 5000 })
       .then(() => true, () => false);
     check(a3500, 'ONs recibe el A3500 y los bonos del Tesoro de acá');
+    // Lo demás que es común: la liquidación, los feriados y el dólar de Proyecciones.
+    const comun = await page.evaluate(() => {
+      document.getElementById('g-plazo').value = 2; updateSettlement();
+      _FERIADOS_EXTRA.push({ fecha: '2027-03-10', desc: 'Prueba' }); feriadosRebuildSet();
+      onsCompartir();
+      return { liq: fmtDate(G_LIQ), dolar: dlkTCProy('2027-05-10') };
+    });
+    const llega = await ons.waitForFunction(c => dkey(liquidacion()) === c.liq && isHoliday(new Date('2027-03-10T12:00:00'))
+      && Math.abs(dolarProy('2027-05-10') - c.dolar) < 1e-6, comun, { timeout: 5000 }).then(() => true, () => false);
+    check(llega, 'ONs usa la liquidación, los feriados y el dólar proyectado de acá', JSON.stringify(comun));
+    await page.evaluate(() => {
+      document.getElementById('g-plazo').value = 1; updateSettlement();
+      _FERIADOS_EXTRA = _FERIADOS_EXTRA.filter(f => f.fecha !== '2027-03-10'); feriadosRebuildSet();
+    });
+    const agenda = await page.waitForFunction(() => ONS_AGENDA.eventos.length > 50 && calAutoEventos().some(e => e.tipo === 'pago_on'), null, { timeout: 30000 })
+      .then(() => true, () => false);
+    check(agenda, 'los pagos y las licitaciones de ONs están en el calendario');
     const uso = await page.evaluate(async () => {
       const out = {}, real = ONS_BONOS, liq = fmtDate(addHabiles(parseDate(hoyAR()), 1));
       const en = a => fmtDate(new Date(parseDate(liq).getTime() + a * 365 * 86400000));
