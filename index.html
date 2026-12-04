@@ -354,7 +354,7 @@ tr.run-fuera>td{opacity:.38;}
 .fx-aviso{font-size:var(--fs11);color:var(--warn);font-family:var(--mono);}
 /* Las tasas de cada punta: calculadas, no se editan; las ve quien arma el run. */
 .run-cuerpo.con-tasas{grid-template-columns:repeat(auto-fill,minmax(min(600px,100%),1fr));}
-.run-tabla td.run-tasa{padding:4px 8px;text-align:right;color:var(--info);font-size:var(--fs11);white-space:nowrap;}
+.run-tabla td.run-tasa{padding:4px 8px 4px 2px;text-align:right;color:var(--info);font-size:var(--fs11);white-space:nowrap;}
 .run-tasa-tipo{font-size:var(--fs9);color:var(--info);font-family:var(--mono);text-transform:none;letter-spacing:0;font-weight:400;}
 .run-tasas{display:inline-flex;gap:6px;flex-wrap:wrap;}
 .run-tog.on{color:var(--accent);border-color:var(--accent);}
@@ -5267,7 +5267,7 @@ function tfcPrecios(map){
 // familia, va en la calculadora de tasa fija con sus tasas de LECAP, en la
 // tabla, en el gráfico y en los forwards, como ya iba en la curva del Resumen.
 // El precio se edita desde acá y es el de su familia. El RUN y Px Cierre lo
-// dejan en su tabla de siempre.
+// dejan en su tabla de siempre; el RUN, con la tasa de acá.
 function tfFijBonos(){try{return fijBonos();}catch(e){return[];}}
 function tfFijFam(b){
   try{
@@ -17689,7 +17689,7 @@ function runRender(forzar){
       </span>
       <span class="run-aviso" id="run-aviso" role="status" aria-live="polite"></span>
     </div>
-    <div class="run-nota" style="padding:0 16px">Todo se edita: clic en la celda; Tab va al precio siguiente, Enter baja y Escape deja lo que había. Los bonos destildados se saltean y no salen al exportar; los que ocultás en "Bonos" de cada tabla no se ven. Las cantidades son las de la mesa, como las escribas (3B, 500M), y quedan guardadas. Un precio en ámbar es distinto del que se trajo de BYMA. Arriba se exportan las tablas tildadas; con los botones de cada tabla, sólo esa. Con «Ver tasas», al lado de cada precio va la tasa que implica, en celeste: tasa fija en la tasa elegida en su gráfico, CER en TIR real, TAMAR y duales en margen, DLK en TIR. Las ves vos; a la copia van sólo con «Copiar con tasas».</div>
+    <div class="run-nota" style="padding:0 16px">Todo se edita: clic en la celda; Tab va al precio siguiente, Enter baja y Escape deja lo que había. Los bonos destildados se saltean y no salen al exportar; los que ocultás en "Bonos" de cada tabla no se ven. Las cantidades son las de la mesa, como las escribas (3B, 500M), y quedan guardadas. Un precio en ámbar es distinto del que se trajo de BYMA. Arriba se exportan las tablas tildadas; con los botones de cada tabla, sólo esa. Con «Ver tasas», al lado de cada precio va la tasa que implica, en celeste: tasa fija en la tasa elegida en su gráfico, CER en TIR real, TAMAR y duales en margen, DLK en TIR; los que ya fijaron, en la misma que en tasa fija. Las ves vos; a la copia van sólo con «Copiar con tasas».</div>
     <div class="run-cuerpo"></div>`);
     cuerpo=pg.querySelector('.run-cuerpo');
     runMontar(pg);
@@ -17732,7 +17732,8 @@ function runRender(forzar){
 // La tasa que implica cada punta del run, con la cuenta de su calculadora:
 // tasa fija en la tasa elegida en su gráfico (TNA, TIR o TEM; el TY30P, al
 // put mientras se pueda avisar), CER en TIR real, TAMAR y los duales en margen
-// sobre TAMAR, DLK en TIR, en dólares o en pesos como su solapa. Se ven con
+// sobre TAMAR, DLK en TIR, en dólares o en pesos como su solapa. Un indexado que
+// ya fijó (ver FIJADOS) va con la misma tasa que en tasa fija. Se ven con
 // «Ver tasas» y van a la copia sólo con «Copiar con tasas»: por defecto, las
 // ve sólo quien arma el run.
 function runTasaTipo(tipo){
@@ -17743,12 +17744,23 @@ function runTasaTipo(tipo){
   if(tipo==='DLK')return'TIR';
   return'Tasa';
 }
+function runModoTF(){return chartMode==='tir'||chartMode==='tem'?chartMode:'tna';}
+function runFijada(tipo,b,px){
+  if(tipo==='TASA FIJA'||!b||!(px>0))return null;
+  let f=null;try{f=fijTasas({...b,precio:px});}catch(e){}
+  return f?f[runModoTF()]:null;
+}
+// Como se muestra: la de un fijado dice cuál es, porque no es la de su tabla.
+function runTasaTxt(tipo,b,px){
+  const f=runFijada(tipo,b,px);
+  return f!=null?`${runTasaTipo('TASA FIJA')} ${runTasaFmt(f)}`:runTasaFmt(runTasa(tipo,b,px));
+}
 function runTasa(tipo,b,px){
   if(!b||!(px>0))return null;
   let v=null;
   try{
     if(tipo==='TASA FIJA'){
-      const m=chartMode==='tir'||chartMode==='tem'?chartMode:'tna';
+      const m=runModoTF();
       if(typeof TF_CUPON!=='undefined'&&TF_CUPON.includes(b)){
         const c=tfcCalc({...b,precio:px},G_LIQ||addHabiles(TODAY,1)),x=c&&(c.put||c.vto);
         if(x&&isFinite(x.tir))v=m==='tir'?x.tir:m==='tem'?calcTEM(x.tir):tfcTnaSem(x.tir,b.freq);
@@ -17783,7 +17795,7 @@ function runTasasFila(tr,E){
   const sec=tr.closest('section[data-g]'),inc=tr.querySelector('input.run-incl');
   if(!sec||!inc)return;
   const tipo=sec.dataset.g,t=inc.dataset.t,g=runGrupos().find(x=>x[0]===tipo),b=g&&g[1].find(x=>x.ticker===t),p=E.px[t]||{};
-  tr.querySelectorAll('td.run-tasa').forEach(td=>{td.textContent=runTasaFmt(runTasa(tipo,b,p[td.dataset.c]));});
+  tr.querySelectorAll('td.run-tasa').forEach(td=>{td.textContent=runTasaTxt(tipo,b,p[td.dataset.c]);});
 }
 // Una fila del run: la casilla y el ticker, y las cuatro celdas que se editan;
 // con «Ver tasas», la tasa de cada precio al lado de cada uno.
@@ -17792,7 +17804,7 @@ function runFilaHTML(b,E,tipo){
   const t=b.ticker,p=E.px[t]||{},q=E.q[t]||{},m=E.byma[t]||{},vivo=runVivo(b),dec=runDec([p]);
   const tip=c=>`Se trajo de BYMA: ${runPx(m[c])||'—'} · pantalla ahora: ${runPx(vivo[c])||'—'}`;
   const inp=(c,val,cls,tit,ph)=>`<input class="run-in${cls?' '+cls:''}" data-t="${e(t)}" data-c="${c}" value="${e(val)}"${tit?` title="${e(tit)}"`:''}${ph?` placeholder="${ph}"`:''} aria-label="${e(t)} ${({qb:'Bid Size',bid:'Bid Px',ask:'Offer Px',qa:'Offer Size'})[c]}" spellcheck="false" autocomplete="off">`;
-  const tasa=c=>E.tasas?`<td class="run-tasa" data-c="${c}" title="${e(runTasaTipo(tipo))} que implica el ${c==='bid'?'Bid':'Offer'} Px">${runTasaFmt(runTasa(tipo,b,p[c]))}</td>`:'';
+  const tasa=c=>E.tasas?`<td class="run-tasa" data-c="${c}" title="${runFijada(tipo,b,p[c])!=null?'Ya fijó: la misma tasa que en tasa fija, la':e(runTasaTipo(tipo))} que implica el ${c==='bid'?'Bid':'Offer'} Px">${runTasaTxt(tipo,b,p[c])}</td>`:'';
   return`<tr${fuera?' class="run-fuera"':''}><td><label class="run-tk" title="Vence el ${e(f(b.vcto))}"><input type="checkbox" class="run-incl" data-t="${e(t)}"${fuera?'':' checked'} aria-label="Incluir ${e(t)} en el run">${e(t)}</label></td>`
     +`<td>${inp('qb',q.bid||'','run-q','','—')}</td>`+tasa('bid')
     +`<td>${inp('bid',runPx(p.bid,dec),runEditado(E,t,'bid')?'run-ed':'',tip('bid'),'—')}</td>`
@@ -17977,7 +17989,7 @@ function runFilasExport(g){
     const inc=bs.filter(b=>!fuera.has(b.ticker));
     return[ct?`${tipo} · ${runTasaTipo(tipo)}`:tipo,inc.map(b=>{
       const p=E.px[b.ticker]||{},q=E.q[b.ticker]||{},dec=runDec([p]);
-      return ct?[b.ticker,q.bid||'',runTasaFmt(runTasa(tipo,b,p.bid)),runPx(p.bid,dec),runPx(p.ask,dec),runTasaFmt(runTasa(tipo,b,p.ask)),q.ask||'']
+      return ct?[b.ticker,q.bid||'',runTasaTxt(tipo,b,p.bid),runPx(p.bid,dec),runPx(p.ask,dec),runTasaTxt(tipo,b,p.ask),q.ask||'']
         :[b.ticker,q.bid||'',runPx(p.bid,dec),runPx(p.ask,dec),q.ask||''];
     })];
   }).filter(x=>x[1].length);

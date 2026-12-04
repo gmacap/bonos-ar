@@ -8751,7 +8751,7 @@ const omitir = (label, motivo) =>
         && btn('run-tasas-copia').getAttribute('aria-pressed') === 'false';
       // Ver tasas: al lado de cada precio, con la cuenta de su calculadora
       runTasasVer(); await espera(100);
-      const G = runGrupos(), cer = (G.find(g => g[0] === 'CER') || [null, []])[1].find(b => (runEstado().px[b.ticker] || {}).bid > 0);
+      const G = runGrupos(), cer = (G.find(g => g[0] === 'CER') || [null, []])[1].find(b => (runEstado().px[b.ticker] || {}).bid > 0 && !fijTasas({ ...b, precio: 100 }));
       out.ver = cab('CER') === 'Ticker|Bid Size|Tasa|Bid Px|Offer Px|Tasa|Offer Size' && runEstado().tasas === true && btn('run-tasas-ver').getAttribute('aria-pressed') === 'true';
       if (cer) {
         const tr = document.querySelector(`#page-run input.run-incl[data-t="${cer.ticker}"]`).closest('tr');
@@ -8771,6 +8771,14 @@ const omitir = (label, motivo) =>
         out.copiaCon = /^Ticker +Bid Size +Bid Tasa +Bid Px +Offer Px +Offer Tasa +Offer Size$/.test(txt[0]) && txt.includes('CER · TIR real')
           && /colspan="7"/.test(html) && /Offer Tasa/.test(html) && runImagen().width > ancho0 && runEstado().tasasCopia === true;
       }
+      // Un indexado que ya fijó va con la misma tasa que en tasa fija, aunque siga en su tabla
+      const fij = tfFijFilas().find(f => document.querySelector(`#page-run input.run-incl[data-t="${f.ticker}"]`));
+      if (fij) {
+        const E = runEstado(), tipo = G.find(g => g[1].some(b => b.ticker === fij.ticker))[0];
+        E.px[fij.ticker] = { bid: fij.precio, ask: null }; runGuardar(E); chartMode = 'tna'; runRender(true);
+        const tr = document.querySelector(`#page-run input.run-incl[data-t="${fij.ticker}"]`).closest('tr');
+        out.fij = tipo !== 'TASA FIJA' && tr.querySelector('td.run-tasa[data-c="bid"]').textContent === 'TNA ' + runTasaFmt(fij.tna);
+      }
       // Tasa fija sigue la tasa elegida en su gráfico
       chartMode = 'tem'; runRender(true);
       const tf = [...document.querySelectorAll('#page-run section[data-g]')].find(x => x.dataset.g === 'TASA FIJA');
@@ -8789,6 +8797,8 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(rt.inicio && rt.ver && rt.tf && rt.apaga, 'RUN: «Ver tasas» pone la tasa al lado de cada precio (tasa fija en la de su gráfico) y apagado vuelve a lo de siempre', JSON.stringify(rt));
+  if (rt.fij === undefined) omitir('RUN: la tasa de los fijados', 'hoy no hay indexados fijados en el run');
+  else check(rt.fij, 'RUN: un indexado que ya fijó va con la misma tasa que en tasa fija', JSON.stringify(rt));
   if (!rt.cer) omitir('RUN: la tasa de cada precio', 'ningún CER con precio en el run');
   else {
     check(rt.cuenta && rt.edita, 'RUN: la tasa es la de su calculadora para ese precio, y se mueve al editarlo', JSON.stringify(rt));
