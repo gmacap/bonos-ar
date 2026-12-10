@@ -8049,12 +8049,15 @@ const omitir = (label, motivo) =>
     };
     const out = {}, e = escala3([1, 2, 3]);
     out.f = { rojo: escala3Estilo(1, e), amarillo: escala3Estilo(2, e), verde: escala3Estilo(3, e), fuera: escala3Estilo(9, e), nada: escala3Estilo(null, e) };
+    // La columna por su título, no por su lugar: así una columna nueva no corre la prueba.
+    const iCol = (tb, nombre) => [...document.getElementById(tb).closest('table').querySelectorAll('thead th')]
+      .findIndex(th => { const t = th.textContent.replace(/[↑↓▲▼]/g, '').trim(); return nombre instanceof RegExp ? nombre.test(t) : t === nombre; });
     switchSection('pesos');
-    for (const [tab, tb, i] of [['lecap', 'table-body', 10], ['cer', 'cer-table-body', 9], ['tamar', 'tamar-table-body', 9], ['dlk', 'dlk-table-body', 8]]) {
-      switchTab(tab); await espera(1200); out[tab] = col(tb, i);
+    for (const [tab, tb, i] of [['lecap', 'table-body', 10], ['cer', 'cer-table-body', 'TIR real'], ['tamar', 'tamar-table-body', 'TIR'], ['dlk', 'dlk-table-body', /^TIR( |$)/]]) {
+      switchTab(tab); await espera(1200); out[tab] = col(tb, typeof i === 'number' ? i : iCol(tb, i));
       if (tab === 'tamar') {
         const f1 = document.querySelector('#tamar-table-body tr');
-        out.tamarDec = !!f1 && [8, 9, 10, 11].every(j => /^-?\d+\.\d\d%$/.test(f1.children[j].textContent.trim()));
+        out.tamarDec = !!f1 && ['Margen TNA', 'TIR', 'TNA', 'TEM'].map(n => iCol(tb, n)).every(j => j >= 0 && /^-?\d+\.\d\d%$/.test(f1.children[j].textContent.trim()));
       }
     }
     switchSection('usd'); switchUsdTab('usd-bonares'); await espera(1500); out.bon = col('bon-summary-tbody', 8);
@@ -8872,6 +8875,38 @@ const omitir = (label, motivo) =>
   // Una emisión posterior al vencimiento es un error de carga: la marca lo dice
   // y los formularios de alta no la dejan pasar. Y en el tema claro, el dato de
   // las calculadoras va en negro, como el Px equiv.
+  // La fecha de fixing al lado del vencimiento: CER y TAMAR, 10 hábiles antes;
+  // dollar linked, 3 hábiles antes (la misma regla que FIJADOS).
+  console.log('\nCalculadoras: fecha de fixing');
+  const fixC = await page.evaluate(async () => {
+    const out = {};
+    out.regla = calcFechaFixing('cer', '2027-06-30') === fmtDate(restarHabiles(parseDate('2027-06-30'), 10))
+      && calcFechaFixing('tamar', '2027-06-30') === fmtDate(restarHabiles(parseDate('2027-06-30'), 10))
+      && calcFechaFixing('dlk', '2027-06-30') === fmtDate(restarHabiles(parseDate('2027-06-30'), 3)) && calcFechaFixing('cer', null) === null;
+    for (const [fam, tab] of [['cer', 'cer'], ['tamar', 'tamar'], ['dlk', 'dlk']]) {
+      switchSection('pesos'); switchTab(tab);
+      await new Promise(r => setTimeout(r, 900));
+      const tb = document.getElementById(fam + '-table-body'), t = tb.closest('table');
+      const cab = [...t.querySelectorAll('thead th')].map(th => th.textContent.replace(/[↑↓▲▼]/g, '').trim());
+      const iv = cab.indexOf('Vto'), ifx = cab.indexOf('Fecha fixing');
+      const fila = [...tb.querySelectorAll('tr')].find(tr => tr.children.length === cab.length);
+      let celda = null, esperado = null;
+      if (fila) {
+        const vto = fila.children[iv].textContent.trim().split('/').reverse().join('-');
+        esperado = betrF(calcFechaFixing(fam, vto));
+        celda = fila.children[ifx].textContent.trim();
+      }
+      out[fam] = { junto: iv >= 0 && ifx === iv + 1, celda, esperado, ok: !fila || celda === esperado, filas: !!fila };
+    }
+    return out;
+  });
+  check(fixC.regla, 'fecha de fixing: CER y TAMAR 10 hábiles antes del vencimiento, dollar linked 3', JSON.stringify(fixC));
+  for (const fam of ['cer', 'tamar', 'dlk']) {
+    const x = fixC[fam] || {};
+    if (!x.filas) omitir(`fecha de fixing en ${fam}`, 'sin bonos en la tabla');
+    else check(x.junto && x.ok, `${fam}: la columna Fecha fixing va al lado del vencimiento y sigue la regla`, JSON.stringify(x));
+  }
+
   console.log('\nCalculadoras: fechas de alta y tema claro');
   const calF = await page.evaluate(async () => {
     const espera = ms => new Promise(r => setTimeout(r, ms));
