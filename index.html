@@ -757,6 +757,42 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 .status-bar{position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);padding:4px 1.5rem;display:flex;align-items:center;gap:1.5rem;font-size:var(--fs11);color:var(--text3);z-index:200;}
 .status-dot{width:5px;height:5px;border-radius:50%;background:var(--accent);display:inline-block;margin-right:5px;}
 .no-rows{padding:3rem;text-align:center;color:var(--text3);font-size:var(--fs12);}
+/* Crédito $: bonos en pesos de provincias, municipios y empresas (ver cpRender) */
+.cp-chips{display:flex;gap:3px;flex-wrap:wrap;}
+.cp-chip{background:none;border:1px solid var(--border2);border-radius:3px;padding:2px 8px;font-family:var(--mono);font-size:var(--fs11);color:var(--text3);cursor:pointer;}
+.cp-chip:hover{color:var(--text2);}
+.cp-chip:focus-visible{outline:1px solid var(--accent2);outline-offset:1px;}
+.cp-chip.on{color:var(--accent);border-color:var(--accent2);}
+.cp-chip .n{margin-left:5px;font-size:var(--fs10);color:var(--text3);}
+.cp-sel{background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:3px 6px;font-family:var(--mono);font-size:var(--fs11);color:var(--text);outline:none;cursor:pointer;}
+.cp-indices{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;padding:6px 1.5rem;border-bottom:1px solid var(--border);font-size:var(--fs11);color:var(--text3);flex-shrink:0;}
+.cp-indices b{color:var(--text);font-weight:500;font-family:var(--mono);font-variant-numeric:tabular-nums;}
+#page-credito tr.cp-grupo td{background:var(--surface2);text-align:left;padding:7px 10px;height:auto;font-size:var(--fs11);color:var(--accent);letter-spacing:.05em;text-transform:uppercase;}
+#page-credito tr.cp-grupo td span{color:var(--text3);text-transform:none;letter-spacing:0;margin-left:10px;}
+#page-credito tr.cp-grupo:hover td{background:var(--surface2);}
+#page-credito td .cv{font-variant-numeric:tabular-nums;}
+.cp-emisor{color:var(--text2);font-size:var(--fs12);white-space:nowrap;}
+.cp-tipo{color:var(--text3);font-size:var(--fs10);margin-left:6px;white-space:nowrap;}
+.cp-sup{color:var(--warn);margin-left:5px;font-size:var(--fs9);cursor:help;}
+.cp-proy{color:var(--text3);font-size:var(--fs9);margin-left:4px;}
+#page-credito tr.cp-det{background:var(--surface)!important;}
+#page-credito tr.cp-det>td{height:auto;text-align:left;padding:12px 1.5rem 16px;font-size:var(--fs12);}
+.cp-det-grid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.6fr);gap:24px;align-items:start;}
+@media (max-width:900px){.cp-det-grid{grid-template-columns:1fr;}}
+.cp-cond{margin:0;font-size:var(--fs11);color:var(--text2);line-height:1.75;}
+.cp-cond dt{color:var(--text3);float:left;width:118px;clear:left;}
+.cp-cond dd{margin:0 0 0 126px;}
+.cp-calc{margin-top:10px;font-size:var(--fs11);color:var(--text3);display:flex;align-items:center;gap:6px;}
+.cp-calc b{color:var(--accent);font-family:var(--mono);font-weight:500;}
+.cp-nota{margin-top:8px;font-size:var(--fs11);color:var(--text3);line-height:1.55;max-width:70ch;}
+.cp-nota.sup{color:var(--warn);}
+.cp-det-tit{font-size:var(--fs10);color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;}
+table.cp-flujos{width:auto;min-width:0;border-collapse:collapse;font-family:var(--mono);}
+.cp-flujos thead tr{position:static;background:none;}
+.cp-flujos th{padding:3px 10px;font-size:var(--fs9);cursor:default;}
+.cp-flujos td{height:auto;padding:2px 10px;font-size:var(--fs11);font-variant-numeric:tabular-nums;}
+.cp-flujos tbody tr:nth-child(even){background:none;}
+.cp-pie{display:flex;flex-wrap:wrap;gap:6px 18px;padding:6px 1.5rem;border-top:1px solid var(--border);font-size:var(--fs10);color:var(--text3);flex-shrink:0;}
 
 .cer-workspace{display:flex;flex:1;min-height:0;overflow:hidden;}
 
@@ -784,7 +820,9 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     <span class="logo-sep">·</span>
     <span class="logo-seg"        id="logo-usd" onclick="switchSection('usd')">USD</span>
     <span class="logo-sep">·</span>
-    <span class="logo-seg"        id="logo-ons" onclick="switchSection('ons')" onmouseenter="onsCargar()">ONs</span>
+    <span class="logo-seg"        id="logo-ons" onclick="switchSection('ons')" onmouseenter="onsCargar()">Crédito USD</span>
+    <span class="logo-sep">·</span>
+    <span class="logo-seg"        id="logo-credito" onclick="switchSection('credito')">Crédito $</span>
   </div>
   <div style="display:flex;align-items:center;gap:10px;">
     <!-- Refrescar un índice o mover el portafolio se hace cada tanto: agrupado
@@ -964,6 +1002,17 @@ tbody tr.selected .c-ticker{color:var(--accent);}
     </div>
   </div>
 </nav>
+<nav class="nav" id="nav-credito" style="display:none">
+  <button class="nav-tab active" id="nav-credito-calc" onclick="switchCreditoTab('calc')">Calculadora</button>
+  <button class="nav-tab" id="nav-credito-proyecciones" onclick="switchCreditoTab('proyecciones')">Proyecciones</button>
+  <div class="nav-grupo" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
+    <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Calendario<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
+    <div class="nav-menu" role="menu">
+      <button class="nav-tab" role="menuitem" id="nav-credito-calendario" onclick="switchCreditoTab('calendario')">Calendario</button>
+      <button class="nav-tab" role="menuitem" id="nav-credito-feriados" onclick="switchCreditoTab('feriados')">Feriados</button>
+    </div>
+  </div>
+</nav>
 <!-- USD sub-bar: currency selector + price status -->
 <div id="usd-subbar" style="display:none;align-items:center;height:36px;padding:0 1rem;gap:10px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0">
   <span style="font-size:var(--fs11);color:var(--text3);font-family:var(--mono)">MONEDA</span>
@@ -1045,6 +1094,33 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 </div>
 
 <div id="page-ons" style="display:none;padding:2rem 1.5rem;font-size:var(--fs12);color:var(--text3)"></div>
+<!-- Crédito $: bonos en pesos de provincias, municipios y empresas (ver cpRender) -->
+<div id="page-credito" style="display:none;height:calc(100vh - var(--alto-barras));overflow:hidden;flex-direction:column;">
+  <div class="pane-toolbar" style="flex-wrap:wrap">
+    <span class="pane-title" style="margin-right:6px">Crédito $</span>
+    <div class="cp-chips" id="cp-chips"></div>
+    <select id="cp-tipo" class="cp-sel" onchange="cpRender()" aria-label="Tipo de emisor">
+      <option value="todos">Todos los emisores</option>
+      <option value="Provincia">Provincias</option>
+      <option value="Muni">Ciudad y municipios</option>
+      <option value="Corporativo">Empresas</option>
+    </select>
+    <input type="text" id="cp-buscar" class="search-box" placeholder="Ticker o emisor…" oninput="cpRender()" aria-label="Buscar ticker o emisor">
+    <label class="chk"><input type="checkbox" id="cp-con-precio" onchange="cpRender()"> sólo con precio</label>
+    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+      <span class="api-status" id="cp-estado"></span>
+      <button class="btn" onclick="cpPrecios(true)">↻ Precios</button>
+    </div>
+  </div>
+  <div class="cp-indices" id="cp-indices"></div>
+  <div class="table-scroll">
+    <table>
+      <thead id="cp-thead"></thead>
+      <tbody id="cp-tbody"><tr><td class="no-rows">Cargando…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="cp-pie" id="cp-pie"></div>
+</div>
 
 <div class="workspace" id="lecap-workspace">
 <div class="workspace-top">
@@ -6472,6 +6548,7 @@ let currentTab='lecap';
 let currentSection='pesos';
 let currentUsdTab='usd-resumen';
 let currentOnsTab='calc';
+let currentCreditoTab='calc';
 // Proyecciones, Calendario y Feriados son los mismos en las tres secciones: cada barra
 // tiene sus botones y se abren sin salir de la sección.
 const TABS_COMUNES=['proyecciones','calendario','feriados'];
@@ -6488,7 +6565,7 @@ function hideAllPages(){
   const ids=['lecap-workspace','chart-area','page-cer','page-feriados',
     'page-proyecciones','page-breakeven','page-tamar','page-forwards',
     'page-dlk','page-sintetico','page-calendario','page-curvas-ars','page-series-ars',
-    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor','page-ons'];
+    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor','page-ons','page-credito'];
   ids.forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   USD_TABS.forEach(t=>{const p=document.getElementById('page-'+t);if(p)p.style.display='none';});
 }
@@ -6507,15 +6584,15 @@ var ONS_ADMIN=false,ONS_TIMER=null;
 const onsDecir=m=>{if(onsLista)onsMarco.contentWindow.postMessage(m,'*');};
 function onsCargar(){
   if(onsMarco)return;
-  document.getElementById('page-ons').textContent='Cargando ONs…';
+  document.getElementById('page-ons').textContent='Cargando Crédito USD…';
   onsMarco=document.createElement('iframe');
-  onsMarco.id='ons-marco';onsMarco.title='ONs';onsMarco.src=ONS_URL;
+  onsMarco.id='ons-marco';onsMarco.title='Crédito USD';onsMarco.src=ONS_URL;
   // Terminó de cargar y no avisó: lo que vino no es la página de ONs (un 404, sin
   // conexión). Se descarta, así el próximo clic vuelve a intentar.
   onsMarco.onload=()=>setTimeout(()=>{
     if(onsLista)return;
     onsMarco.remove();onsMarco=null;
-    document.getElementById('page-ons').textContent='No se pudo abrir ONs. Probá de nuevo en un rato.';
+    document.getElementById('page-ons').textContent='No se pudo abrir Crédito USD. Probá de nuevo en un rato.';
     if(ONS_PIDE){ONS_FALLO=Date.now();cartRepintarTodo();onsCurvaRepintar();}
   },500);
   document.body.appendChild(onsMarco);
@@ -6663,7 +6740,7 @@ function onsSerie(o,hist,cal){
   }
   return out;
 }
-// La sección queda en la dirección (#usd, #ons): recargar o compartir el enlace
+// La sección queda en la dirección (#usd, #ons, #credito): recargar o compartir el enlace
 // vuelve a la misma.
 function seccionEnDireccion(s){
   try{history.replaceState(null,'',location.pathname+location.search+(s==='pesos'?'':'#'+s));}catch(e){}
@@ -6673,7 +6750,7 @@ function switchSection(s){
   seccionEnDireccion(s);
   currentSection=s;
   hideAllPages();
-  [['pesos','ar'],['usd','usd'],['ons','ons']].forEach(([x,logo])=>{
+  [['pesos','ar'],['usd','usd'],['ons','ons'],['credito','credito']].forEach(([x,logo])=>{
     document.getElementById('nav-'+x).style.display=s===x?'flex':'none';
     document.getElementById('logo-'+logo).classList.toggle('active',s===x);
   });
@@ -6681,13 +6758,14 @@ function switchSection(s){
   if(s==='ons')switchOnsTab(currentOnsTab);
   else{
     onsMostrar();
-    if(s==='pesos')switchTab(currentTab);else switchUsdTab(currentUsdTab);
+    if(s==='pesos')switchTab(currentTab);else if(s==='credito')switchCreditoTab(currentCreditoTab);else switchUsdTab(currentUsdTab);
   }
 }
 // Una solapa común, sin salir de la sección abierta.
 function comunIr(tab){
   if(currentSection==='usd')switchUsdTab('usd-'+tab);
   else if(currentSection==='ons')switchOnsTab(tab);
+  else if(currentSection==='credito')switchCreditoTab(tab);
   else switchTab(tab);
 }
 
@@ -9712,6 +9790,7 @@ function proyRepropagar(){
       else if(currentTab==='forwards'&&typeof fwdRecalc==='function')fwdRecalc();
     }
     if(comunVisible('proyecciones'))projRecalc();
+    if(cpVisible())cpRender();
   }catch(e){console.warn('[proy] repropagar:',e.message);}
   try{if(typeof beRefreshIfVisible==='function')beRefreshIfVisible();}catch(e){}
 }
@@ -36101,8 +36180,529 @@ function comCopiarTexto(txt){
   }catch(e){alFallar();}
 }
 
+// ══════════════════════════════════════════════════════════════ CRÉDITO $
+// Bonos en pesos de provincias, municipios, la Ciudad y empresas: tasa fija, CER, UVA, TAMAR
+// y BADLAR. Las condiciones están en credito_pesos.json (ficha de BYMA y documentos del MAE,
+// revisadas a mano) y se calculan acá, con los índices que la app ya baja (CER y TAMAR) más
+// la UVA y la BADLAR del BCRA. No van al Resumen ni a la Cartera.
+//
+// Las convenciones son las de las calculadoras de pesos:
+//  · Liquida en la fecha de la app (t+1 por defecto) y cada flujo se cobra el hábil siguiente.
+//  · Precio cada 100 de valor nominal original: en los amortizables, sobre el original.
+//  · TIR efectiva anual; TNA = 12 × TEM, como en CER y TAMAR.
+//  · CER: el precio dividido el coeficiente CER desde la emisión, con el rezago del bono
+//    (10 hábiles): TIR real.
+//  · UVA: los títulos están nominados en UVA y cotizan en pesos cada 100 UVA, así que el
+//    precio dividido la UVA del día de liquidación es el precio en UVA. TIR real.
+//  · TAMAR y BADLAR: cada cupón es el promedio del índice desde `rezago` hábiles antes del
+//    inicio del período hasta `rezago` hábiles antes del pago, más el margen. Lo publicado es
+//    real; lo que falta es la TAMAR del sendero de Proyecciones (la fuente elegida), y la
+//    BADLAR, ese sendero menos la distancia de los últimos 5 días entre las dos.
+//  · Margen: TNA del bono menos la del índice de hoy (promedio de 5 días), las dos en 12 × TEM.
+//  · Spread contra el soberano: TIR menos la de la curva soberana a la misma duration
+//    modificada, interpolada entre los dos bonos vecinos: LECAP/BONCAP para fija, TAMAR y
+//    BADLAR, y CER para CER y UVA. Fuera del tramo se toma el extremo y queda marcado.
+var CP_URL='credito_pesos.json',CP_LS_PX='bonosAR_credito_px_v1';
+var CP_GRUPOS=['Fija','CER','UVA','TAMAR','BADLAR'];
+var CP_NOMBRE={Fija:'Tasa fija',CER:'CER',UVA:'UVA',TAMAR:'TAMAR',BADLAR:'BADLAR'};
+var CP_DOC=null,CP_PROMESA=null,CP_DATA=[];
+var CP_UVA=new Map(),CP_BADLAR=new Map();        // fecha → valor
+var CP_PX=new Map(),CP_PX_TS=0,CP_PX_CARGANDO=false;  // ticker → {precio,bid,ask,pct,fuente}
+var CP_MANUAL={};
+try{CP_MANUAL=JSON.parse(localStorage.getItem(CP_LS_PX)||'{}')||{};}catch(e){CP_MANUAL={};}
+var CP_FILTRO='todos',CP_ORDEN={col:'vto',asc:true},CP_ABIERTO=null,CP_EDITA=null,CP_TIMER=null;
+
+function cpVisible(){return currentSection==='credito'&&currentCreditoTab==='calc';}
+function cpMarcarTab(){
+  document.querySelectorAll('#nav-credito .nav-tab').forEach(b=>b.classList.toggle('active',b.id==='nav-credito-'+currentCreditoTab));
+  navGruposSync();
+}
+function switchCreditoTab(tab){
+  currentCreditoTab=tab;
+  navMenuCerrar();hideAllPages();cpMarcarTab();
+  if(TABS_COMUNES.includes(tab)){comunAbrir(tab);return;}
+  document.getElementById('page-credito').style.display='flex';
+  cpAbrir();
+}
+function cpEstado(txt,cls){
+  const el=document.getElementById('cp-estado');
+  if(el){el.textContent=txt;el.className='api-status'+(cls?' '+cls:'');}
+}
+
+// ── Datos ────────────────────────────────────────────────────────────────────
+function cpCargar(){
+  if(CP_PROMESA)return CP_PROMESA;
+  CP_PROMESA=(async()=>{
+    const r=await fetch(CP_URL+'?_='+Date.now(),{cache:'no-store'});
+    if(!r.ok)throw new Error('credito_pesos.json HTTP '+r.status);
+    const doc=await r.json();
+    const desde=fmtDate(new Date(TODAY.getTime()-400*864e5));
+    const[uva,badlar]=await Promise.all([bcraSerieDiaria(31,desde),bcraSerieDiaria(7,desde)]);
+    CP_UVA=uva;CP_BADLAR=badlar;
+    if(!CER_INDEX.length){try{await cerFetchIndex();}catch(e){}}
+    if(!TAMAR_INDEX.length){try{await tamarFetchIndex();}catch(e){}}
+    CP_DOC=doc;
+  })();
+  CP_PROMESA.catch(()=>{CP_PROMESA=null;});
+  return CP_PROMESA;
+}
+async function cpAbrir(){
+  if(!CP_DOC){
+    cpEstado('cargando condiciones e índices…','loading');
+    try{await cpCargar();}
+    catch(e){cpEstado('No se pudo cargar: '+e.message,'err');return;}
+  }
+  cpRender();
+  cpPrecios(false);
+  if(!CP_TIMER)CP_TIMER=setInterval(()=>{
+    if(cpVisible())cpPrecios(false);else{clearInterval(CP_TIMER);CP_TIMER=null;}
+  },120000);
+}
+
+// ── Series de índices ────────────────────────────────────────────────────────
+// Las fechas ordenadas de una serie (Map fecha → valor), guardadas en la misma serie.
+function cpFechas(m){
+  if(!m._f||m._n!==m.size){m._f=[...m.keys()].sort();m._n=m.size;}
+  return m._f;
+}
+function cpUltima(m){const f=cpFechas(m);return f.length?f[f.length-1]:null;}
+// El valor de una fecha, o el último publicado antes.
+function cpValorEn(m,f){
+  if(m.has(f))return m.get(f);
+  const fs=cpFechas(m);
+  let lo=0,hi=fs.length-1,k=-1;
+  while(lo<=hi){const mid=(lo+hi)>>1;if(fs[mid]<=f){k=mid;lo=mid+1;}else hi=mid-1;}
+  return k<0?null:m.get(fs[k]);
+}
+function cpProm5(m){
+  const f=cpFechas(m).slice(-5);
+  return f.length?f.reduce((s,k)=>s+m.get(k),0)/f.length:null;
+}
+var _cpTam=null;
+function cpTamarMapa(){
+  const n=TAMAR_INDEX.length,u=n?TAMAR_INDEX[n-1].fecha:'';
+  if(!_cpTam||_cpTam.n!==n||_cpTam.u!==u){
+    const m=new Map();TAMAR_INDEX.forEach(t=>m.set(t.fecha,t.valor));
+    _cpTam={n,u,m};
+  }
+  return _cpTam.m;
+}
+function cpTamarProy(f,ctx){
+  try{if(typeof tamarTNAProy==='function')return tamarTNAProy(f);}catch(e){}
+  return cpValorEn(ctx.tam,ctx.ultTam);
+}
+// TAMAR menos BADLAR, en promedio, en las últimas 5 fechas que tienen las dos.
+function cpDistBadlar(tam){
+  const f=cpFechas(CP_BADLAR).filter(x=>tam.has(x)).slice(-5);
+  return f.length?f.reduce((s,x)=>s+tam.get(x)-CP_BADLAR.get(x),0)/f.length:null;
+}
+function cpIndiceDia(ind,f,ctx){
+  const m=ind==='TAMAR'?ctx.tam:CP_BADLAR,ult=ind==='TAMAR'?ctx.ultTam:ctx.ultBad;
+  if(!ult)return{v:null};
+  if(f<=ult)return{v:cpValorEn(m,f),proy:false};
+  const t=cpTamarProy(f,ctx);
+  if(ind==='TAMAR')return{v:t,proy:true};
+  return{v:ctx.dist!=null&&t!=null?t-ctx.dist:cpValorEn(m,ult),proy:true};
+}
+// Promedio de los días hábiles de [desde, hasta).
+function cpPromedio(ind,desde,hasta,ctx){
+  let s=0,n=0,proy=false;
+  for(const d=new Date(desde);d<hasta;d.setDate(d.getDate()+1)){
+    if(!esHabil(d))continue;
+    const x=cpIndiceDia(ind,fmtDate(d),ctx);
+    if(x.v==null)return{v:null};
+    s+=x.v;n++;if(x.proy)proy=true;
+  }
+  return n?{v:s/n,proy}:cpIndiceDia(ind,fmtDate(desde),ctx);
+}
+function cpContexto(){
+  const tam=cpTamarMapa();
+  const ctx={liq:G_LIQ||addHabiles(TODAY,1),tam,ultTam:cpUltima(tam),ultBad:cpUltima(CP_BADLAR)};
+  ctx.dist=cpDistBadlar(tam);
+  ctx.refTam=cpProm5(tam);ctx.refBad=cpProm5(CP_BADLAR);
+  let bonte=[];try{bonte=tfcVariantes(ctx.liq).filter(v=>v.enCurva||!v.ticker.endsWith(' put'));}catch(e){}
+  ctx.curvaTf=cpCurva([...(typeof DATA!=='undefined'?DATA:[]),...bonte]);
+  ctx.curvaCer=cpCurva(typeof CER_DATA!=='undefined'?CER_DATA:[]);
+  return ctx;
+}
+
+// ── Flujos ───────────────────────────────────────────────────────────────────
+// Cada 100 de valor nominal original. En CER y UVA, en unidades sin ajustar.
+function cpFrac(b,ini,fin){return b.base==='30360'?dias360(ini,fin)/360:diasACT(ini,fin)/365;}
+function cpFlujos(b,ctx){
+  const liq=ctx.liq,liqS=fmtDate(liq),em=parseDate(b.emision),vto=parseDate(b.vto);
+  const am=(b.amort||[]).map(([f,p])=>({f,p:+p})).sort((x,y)=>x.f.localeCompare(y.f));
+  const resid=f=>Math.max(0,100-am.filter(a=>a.f<=f).reduce((s,a)=>s+a.p,0));
+  const por=new Map();
+  const en=f=>{if(!por.has(f))por.set(f,{f,interes:0,amort:0,tasa:null,proy:false});return por.get(f);};
+  let cc=0;
+  if(b.capitaliza){
+    // Capitaliza la TEM hasta el vencimiento y paga todo junto, como una LECAP.
+    if(b.vto>liqS)en(b.vto).interes=100*Math.pow(1+b.capitaliza/100,dias360(em,vto)/30)-100;
+    if(liq>em&&liq<vto)cc=100*Math.pow(1+b.capitaliza/100,dias360(em,liq)/30)-100;
+  }else{
+    const pagos=b.pagos||[];
+    for(let i=0;i<pagos.length;i++){
+      const iniS=i?pagos[i-1]:b.emision,finS=pagos[i];
+      if(finS<=liqS)continue;
+      const ini=parseDate(iniS),fin=parseDate(finS),cap=resid(iniS);
+      let tasa=+b.tasa||0,proy=false;
+      if(b.indice==='TAMAR'||b.indice==='BADLAR'){
+        const r=b.rezago||0,p=cpPromedio(b.indice,restarHabiles(ini,r),restarHabiles(fin,r),ctx);
+        if(p.v==null)return null;
+        tasa=p.v+(+b.tasa||0);proy=p.proy;
+        if(b.piso!=null)tasa=Math.max(tasa,b.piso);
+      }
+      const x=en(finS);
+      x.interes+=cap*tasa/100*cpFrac(b,ini,fin);x.tasa=tasa;x.proy=proy;
+      if(iniS<=liqS)cc=cap*tasa/100*cpFrac(b,ini,liq);
+    }
+  }
+  am.forEach(a=>{if(a.f>liqS)en(a.f).amort+=a.p;});
+  const flujos=[...por.values()].sort((x,y)=>x.f.localeCompare(y.f));
+  let r=resid(liqS);
+  flujos.forEach(x=>{x.pago=siguienteHabil(parseDate(x.f));x.total=x.interes+x.amort;r-=x.amort;x.resid=Math.max(0,r);});
+  return{flujos,residual:resid(liqS),cc};
+}
+// Cuántos pesos vale una unidad de los flujos el día de liquidación.
+function cpUnidad(b,liq){
+  if(b.indice==='CER'){
+    const r=b.rezago||10;
+    const a=cerIndexGet(fmtDate(restarHabiles(liq,r))),e=cerIndexGet(fmtDate(restarHabiles(parseDate(b.emision),r)));
+    return a&&e?a/e:null;
+  }
+  if(b.indice==='UVA')return cpValorEn(CP_UVA,fmtDate(liq));
+  return 1;
+}
+
+// ── Curva soberana ───────────────────────────────────────────────────────────
+function cpCurva(src){
+  return(src||[]).filter(r=>r&&r.dias>0&&r.precio>0&&isFinite(r.tir)&&isFinite(r.modDuration)&&r.modDuration>0.02)
+    .map(r=>[r.modDuration,r.tir]).sort((a,b)=>a[0]-b[0]);
+}
+function cpInterp(pts,x){
+  if(pts.length<2)return null;
+  if(x<=pts[0][0])return{v:pts[0][1],fuera:true};
+  const n=pts.length-1;
+  if(x>=pts[n][0])return{v:pts[n][1],fuera:true};
+  for(let i=1;i<=n;i++)if(x<=pts[i][0]){
+    const[a,ya]=pts[i-1],[c,yc]=pts[i];
+    return{v:c===a?ya:ya+(yc-ya)*(x-a)/(c-a),fuera:false};
+  }
+  return null;
+}
+
+// ── Cálculo ──────────────────────────────────────────────────────────────────
+function cpPrecio(b){
+  const man=+CP_MANUAL[b.ticker];
+  if(man>0)return{precio:man,fuente:'manual',bid:null,ask:null,pct:null};
+  const p=CP_PX.get(b.ticker);
+  return p?{...p}:{precio:null,fuente:null,bid:null,ask:null,pct:null};
+}
+function cpCalcular(b,ctx){
+  const liq=ctx.liq,o={...b,dias:Math.max(0,diasAlPago(liq,parseDate(b.vto)))};
+  Object.assign(o,cpPrecio(b));
+  if(o.dias<=0)return o;
+  const fl=cpFlujos(b,ctx);
+  if(!fl){o.sinIndice=true;return o;}
+  Object.assign(o,fl);
+  o.prox=fl.flujos[0]||null;
+  const u=cpUnidad(b,liq);o.unidad=u;
+  o.vt=fl.residual+fl.cc;
+  if(!(o.precio>0)||!u||!fl.flujos.length)return o;
+  let pu=o.precio/u;
+  if(b.indice==='UVA'&&pu<2)pu*=100;          // cotizado cada 1 UVA y no cada 100
+  o.precioU=pu;o.paridad=o.vt>0?pu/o.vt*100:null;
+  const tir=xirr([{fecha:new Date(liq),monto:-pu},...fl.flujos.map(x=>({fecha:x.pago,monto:x.total}))]);
+  if(!isFinite(tir)||tir<-99)return o;
+  o.tir=tir;o.tem=(Math.pow(1+tir/100,1/12)-1)*100;o.tna=o.tem*12;
+  let sPV=0,sT=0;
+  fl.flujos.forEach(x=>{const t=diasACT(liq,x.pago)/365,pv=x.total/Math.pow(1+tir/100,t);sPV+=pv;sT+=t*pv;});
+  o.dur=sPV>0?sT/sPV:NaN;o.md=o.dur/(1+tir/100);
+  if(b.indice==='TAMAR'||b.indice==='BADLAR'){
+    const ref=b.indice==='TAMAR'?ctx.refTam:ctx.refBad;
+    if(ref!=null)o.margen=(o.tem-tamarTEM(ref))*12;
+  }
+  if(isFinite(o.md)){
+    const real=b.indice==='CER'||b.indice==='UVA',s=cpInterp(real?ctx.curvaCer:ctx.curvaTf,o.md);
+    if(s){o.spread=(tir-s.v)*100;o.spreadFuera=s.fuera;o.spreadContra=real?'la curva CER':'la curva de LECAP y BONCAP';}
+  }
+  return o;
+}
+// El precio en pesos para una TIR: los flujos descontados, llevados a pesos.
+function cpPrecioDeTir(r,tir){
+  const liq=G_LIQ||addHabiles(TODAY,1);
+  if(!r||!r.flujos||!r.unidad||!isFinite(tir))return null;
+  return r.flujos.reduce((s,x)=>s+x.total/Math.pow(1+tir/100,diasACT(liq,x.pago)/365),0)*r.unidad;
+}
+
+// ── Precios ──────────────────────────────────────────────────────────────────
+// data912 primero (bonos, letras y ONs) y, para lo que no esté, BYMA, con unos 20 minutos de
+// demora. Las ONs no pasan por fetchData912: si data912 no contesta, su respaldo arma bonos y
+// letras con BYMA, y el aviso de arriba diría que toda la app está con BYMA.
+function cpDeApi(it,fuente){
+  return{precio:apiBestPrice(it),bid:it.px_bid>0?+it.px_bid:null,ask:it.px_ask>0?+it.px_ask:null,
+    pct:it.pct_change??null,ops:it.q_op>0?+it.q_op:null,fuente};
+}
+async function cpCorp(){
+  const r=await fetch('https://data912.com/live/arg_corp?_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(PRECIOS_TIMEOUT_MS)});
+  if(!r.ok)throw new Error('data912 arg_corp HTTP '+r.status);
+  const d=await r.json();
+  return Array.isArray(d)?d:[];
+}
+// El panel de ONs no pasa por el Worker, que sólo abre bonos públicos y letras: directo.
+async function cpBymaDirecto(ep){
+  const r=await fetch('https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free/'+ep,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({page_size:3000}),signal:AbortSignal.timeout(PRECIOS_TIMEOUT_MS)});
+  if(!r.ok)throw new Error('BYMA '+ep+' HTTP '+r.status);
+  const j=await r.json();
+  return Array.isArray(j)?j:((j&&j.data)||[]);
+}
+var _cpByma=null;
+function cpByma(){
+  if(_cpByma&&Date.now()-_cpByma.ts<120000)return _cpByma.p;
+  const p=(async()=>{
+    const r=await Promise.allSettled([cpBymaDirecto('negociable-obligations'),bymaPanel('public-bonds'),bymaPanel('lebacs')]);
+    return new Map(bymaComoData912(r.filter(x=>x.status==='fulfilled').flatMap(x=>x.value)).map(x=>[x.symbol,x]));
+  })().catch(e=>{console.warn('[crédito $] BYMA:',e.message);_cpByma=null;return new Map();});
+  _cpByma={ts:Date.now(),p};
+  return p;
+}
+async function cpPrecios(forzar){
+  if(!CP_DOC||CP_PX_CARGANDO)return;
+  if(!forzar&&Date.now()-CP_PX_TS<60000)return;
+  CP_PX_CARGANDO=true;cpEstado('buscando precios…','loading');
+  let deByma=0;
+  try{
+    const r=await Promise.allSettled([fetchData912('arg_bonds',forzar),fetchData912('arg_notes',forzar),cpCorp()]);
+    const m=new Map();
+    r.forEach(x=>{if(x.status==='fulfilled')x.value.forEach(it=>{if(it&&it.symbol&&!m.has(it.symbol))m.set(it.symbol,it);});});
+    const nuevo=new Map(),falta=[];
+    const vivo=CP_DOC.bonos.filter(b=>b.vto>hoyAR());
+    for(const b of vivo){
+      const it=b.simbolos.map(s=>m.get(s)).find(x=>x&&apiBestPrice(x)>0);
+      if(it)nuevo.set(b.ticker,cpDeApi(it,it._fuente||'data912'));else falta.push(b);
+    }
+    if(falta.length){
+      const by=await cpByma();
+      for(const b of falta){
+        const it=b.simbolos.map(s=>by.get(s)).find(x=>x&&apiBestPrice(x)>0);
+        if(it){nuevo.set(b.ticker,cpDeApi(it,'byma'));deByma++;}
+      }
+    }
+    CP_PX=nuevo;CP_PX_TS=Date.now();
+  }catch(e){console.warn('[crédito $] precios:',e.message);}
+  finally{CP_PX_CARGANDO=false;}
+  if(cpVisible())cpRender();
+  const vivos=CP_DATA.filter(r=>r.dias>0),con=vivos.filter(r=>r.precio>0).length;
+  const hora=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
+  cpEstado(`${con} de ${vivos.length} con precio${deByma?` · ${deByma} de BYMA`:''} · ${hora}`,con?'ok':'err');
+}
+function cpEditar(e,tk){
+  e.stopPropagation();
+  CP_EDITA=tk;cpRender();
+  const i=document.getElementById('cp-px-in');if(i){i.focus();i.select();}
+}
+function cpTecla(e){
+  if(e.key==='Enter'){e.preventDefault();cpFijar();}
+  else if(e.key==='Escape'){CP_EDITA=null;cpRender();}
+}
+function cpFijar(){
+  const i=document.getElementById('cp-px-in');
+  if(!i||!CP_EDITA)return;
+  const tk=CP_EDITA,v=parseFloat(String(i.value).replace(/\./g,'').replace(',','.'));
+  CP_EDITA=null;
+  if(v>0)CP_MANUAL[tk]=v;else delete CP_MANUAL[tk];
+  try{localStorage.setItem(CP_LS_PX,JSON.stringify(CP_MANUAL));}catch(e){}
+  cpRender();
+}
+
+// ── Pantalla ─────────────────────────────────────────────────────────────────
+function cpEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+const cpF=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4):'—';
+const cpN=(v,d=2)=>v!=null&&isFinite(v)?v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
+function cpCond(b){
+  if(b.capitaliza)return`TEM ${cpN(b.capitaliza)}%`;
+  if(b.indice==='Fija')return b.tasa?`${cpN(b.tasa)}%`:'a descuento';
+  if(b.indice==='CER'||b.indice==='UVA')return b.tasa?`${b.indice} + ${cpN(b.tasa)}%`:`${b.indice} sin cupón`;
+  return`${b.indice}${b.tasa?' + '+cpN(b.tasa)+'%':' sin margen'}${b.piso!=null?` · piso ${cpN(b.piso)}%`:''}`;
+}
+function cpFrecuencia(b){
+  const p=b.pagos||[];
+  if(b.capitaliza||p.length===1)return'al vencimiento';
+  if(!p.length)return'no paga interés';
+  const g=p.slice(1).map((f,i)=>diasACT(parseDate(p[i]),parseDate(f))).sort((a,b)=>a-b)[Math.floor((p.length-1)/2)];
+  return g<45?'mensual':g<120?'trimestral':g<240?'semestral':'anual';
+}
+function cpTipoOk(r,t){
+  return t==='todos'||(t==='Muni'?(r.tipo==='Ciudad'||r.tipo==='Municipio'):r.tipo===t);
+}
+function cpOrdenar(col){
+  CP_ORDEN=CP_ORDEN.col===col?{col,asc:!CP_ORDEN.asc}:{col,asc:true};
+  cpRender();
+}
+function cpFiltrar(f){CP_FILTRO=f;CP_ABIERTO=null;cpRender();}
+function cpAbrirFila(e,tk){
+  if(e.target.closest('input,button,.editable'))return;
+  CP_ABIERTO=CP_ABIERTO===tk?null:tk;cpRender();
+}
+var CP_COLS=[
+  ['ticker','Ticker','left'],['emisor','Emisor','left'],['cond','Condición','left'],['vto','Vto'],
+  ['residual','Residual','','Lo que queda del valor nominal, en % del original'],
+  ['precio','Precio $','','Cada 100 de valor nominal original. Clic para escribir uno a mano'],
+  ['tir','TIR','','Efectiva anual. Real en CER y UVA; en TAMAR y BADLAR, con el índice proyectado'],
+  ['tna','TNA','','12 × TEM, como en CER y TAMAR'],
+  ['md','MD','','Duration modificada, en años'],
+  ['margen','Margen','','TAMAR y BADLAR: TNA del bono menos la del índice de hoy (promedio de 5 días), las dos en 12 × TEM'],
+  ['spread','Spread sob.','','TIR menos la de la curva soberana a la misma duration: LECAP y BONCAP para fija, TAMAR y BADLAR; CER para CER y UVA'],
+  ['prox','Próx. pago'],
+];
+function cpValorOrden(r,c){
+  if(c==='cond')return r.tasa||0;
+  if(c==='prox')return r.prox?r.prox.f:'9999';
+  return r[c];
+}
+function cpRender(){
+  if(!CP_DOC)return;
+  const ctx=cpContexto();
+  CP_DATA=CP_DOC.bonos.map(b=>{
+    try{return cpCalcular(b,ctx);}
+    catch(e){console.warn('[crédito $]',b.ticker,e.message);return{...b,dias:1,error:e.message};}
+  });
+  cpPintarIndices(ctx);
+  const q=(document.getElementById('cp-buscar')?.value||'').trim().toLowerCase();
+  const tipo=document.getElementById('cp-tipo')?.value||'todos';
+  const soloPx=document.getElementById('cp-con-precio')?.checked;
+  const vivos=CP_DATA.filter(r=>r.dias>0&&cpTipoOk(r,tipo)
+    &&(!q||r.ticker.toLowerCase().includes(q)||String(r.emisor).toLowerCase().includes(q)));
+  // Las cantidades de cada índice, con el tipo de emisor y la búsqueda de ahora.
+  const cuenta=g=>vivos.filter(r=>g==='todos'||r.indice===g).length;
+  document.getElementById('cp-chips').innerHTML=['todos',...CP_GRUPOS].map(g=>
+    `<button type="button" class="cp-chip${CP_FILTRO===g?' on':''}" onclick="cpFiltrar('${g}')">${g==='todos'?'Todos':CP_NOMBRE[g]}<span class="n">${cuenta(g)}</span></button>`).join('');
+  const filas=vivos.filter(r=>(CP_FILTRO==='todos'||r.indice===CP_FILTRO)&&(!soloPx||r.precio>0));
+  const{col,asc}=CP_ORDEN;
+  filas.sort((a,b)=>{
+    let x=cpValorOrden(a,col),y=cpValorOrden(b,col);
+    if(typeof x==='string'||typeof y==='string'){x=x||'';y=y||'';return asc?String(x).localeCompare(y):String(y).localeCompare(x);}
+    const nx=x==null||!isFinite(x),ny=y==null||!isFinite(y);
+    if(nx||ny)return nx&&ny?0:nx?1:-1;
+    return asc?x-y:y-x;
+  });
+  document.getElementById('cp-thead').innerHTML='<tr>'+CP_COLS.map(([k,t,al,ti])=>
+    `<th onclick="cpOrdenar('${k}')" class="${k===col?'sorted':''}" style="${al==='left'?'text-align:left':''}"${ti?` title="${cpEsc(ti)}"`:''}>${t}${k===col?(asc?' ↑':' ↓'):''}</th>`).join('')+'</tr>';
+  const N=CP_COLS.length;
+  let html='';
+  for(const g of CP_GRUPOS){
+    const del=filas.filter(r=>r.indice===g);
+    if(!del.length)continue;
+    html+=`<tr class="cp-grupo"><td colspan="${N}">${CP_NOMBRE[g]}<span>${del.length} bono${del.length>1?'s':''} · ${cpGrupoNota(g,ctx)}</span></td></tr>`;
+    html+=del.map(r=>cpFila(r)+(CP_ABIERTO===r.ticker?`<tr class="cp-det"><td colspan="${N}">${cpDetalle(r,ctx)}</td></tr>`:'')).join('');
+  }
+  document.getElementById('cp-tbody').innerHTML=html||`<tr><td colspan="${N}" class="no-rows">Ningún bono con esos filtros.</td></tr>`;
+  const liq=ctx.liq.toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit'});
+  document.getElementById('cp-pie').innerHTML=`<span>${filas.length} bonos · liquida el ${liq}</span>`
+    +`<span>Condiciones al ${cpF(CP_DOC.actualizado)}: ${cpEsc(CP_DOC.fuente)}</span>`
+    +`<span>Datos informativos. No constituye asesoramiento de inversión.</span>`;
+  if(typeof proyPintarSelectores==='function')proyPintarSelectores();
+}
+function cpGrupoNota(g,ctx){
+  if(g==='Fija')return'precio cada 100 de VN';
+  if(g==='CER')return'TIR real: precio dividido el coeficiente CER desde la emisión';
+  if(g==='UVA')return`TIR real: nominados en UVA, cotizan en pesos cada 100 UVA (UVA ${cpN(cpValorEn(CP_UVA,fmtDate(ctx.liq)))})`;
+  if(g==='TAMAR')return'cupones con la TAMAR publicada y, lo que falta, la del sendero de Proyecciones';
+  return`lo que falta, el sendero de la TAMAR menos ${cpN(ctx.dist)} pp, la distancia de los últimos 5 días`;
+}
+function cpPintarIndices(ctx){
+  const el=document.getElementById('cp-indices');
+  if(!el)return;
+  const cerL=cpUltimaCer(),liqS=fmtDate(ctx.liq),uva=cpValorEn(CP_UVA,liqS);
+  const it=(n,v,f,t)=>`<span${t?` title="${cpEsc(t)}"`:''}>${n} <b>${v}</b>${f?` <span class="c-muted">${cpF(f)}</span>`:''}</span>`;
+  el.innerHTML=[
+    it('CER',cerL?cpN(cerL.valor,4):'—',cerL&&cerL.fecha),
+    it('UVA',uva?cpN(uva):'—',uva&&liqS,'La del día de liquidación'),
+    it('TAMAR',ctx.ultTam?cpN(ctx.tam.get(ctx.ultTam))+'%':'—',ctx.ultTam,`Promedio de 5 días: ${cpN(ctx.refTam)}%`),
+    it('BADLAR',ctx.ultBad?cpN(CP_BADLAR.get(ctx.ultBad))+'%':'—',ctx.ultBad,`Promedio de 5 días: ${cpN(ctx.refBad)}%`),
+    `<span>TAMAR proyectada <span data-proy-sel="tamar"></span></span>`,
+  ].join('');
+}
+function cpUltimaCer(){
+  const h=hoyAR();let u=null;
+  for(const r of CER_INDEX)if(r.fecha<=h&&(!u||r.fecha>u.fecha))u=r;
+  return u;
+}
+function cpFila(r){
+  const pxEd=CP_EDITA===r.ticker;
+  // Con un precio viejo o una punta suelta la TIR no tiene sentido: se marca para revisarlo.
+  const dudosa=r.precio>0&&!r.sinIndice&&(r.tir==null||!isFinite(r.tir)||r.tir<0||r.tir>150||(r.spread!=null&&Math.abs(r.spread)>2500));
+  const sinOp=r.precio>0&&r.fuente!=='manual'&&!(r.ops>0);
+  const marca=r.fuente==='manual'?' <span class="fuente-marca" title="Precio escrito a mano: borralo para volver al de mercado">a mano</span>'
+    :r.fuente==='byma'?' <span class="fuente-marca fuente-byma" title="Precio de BYMA, con unos 20 minutos de demora: data912 no lo lista">BYMA</span>'
+    :r.fuente==='archivo'?fuenteMarca('archivo'):'';
+  const px=pxEd
+    ?`<input class="cell-input" id="cp-px-in" type="text" inputmode="decimal" value="${r.fuente==='manual'&&r.precio?String(r.precio).replace('.',','):''}" placeholder="${r.precio?cpN(r.precio):''}" onblur="cpFijar()" onkeydown="cpTecla(event)">`
+    :`<div class="cv editable ${r.fuente==='manual'?'c-amber':r.precio>0&&!sinOp?'c-green':'c-muted'}" onclick="cpEditar(event,'${r.ticker}')" title="${sinOp?'Sin operaciones hoy: es el último precio. ':''}${r.bid||r.ask?`Compra ${cpN(r.bid)} · venta ${cpN(r.ask)}. `:''}Clic para escribir uno a mano">${r.precio>0?cpN(r.precio):'—'}${marca}</div>`;
+  const sup=r.supuestos?`<span class="cp-sup" title="${cpEsc(r.supuestos)}">◆</span>`:'';
+  const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
+  const sp=r.spread!=null&&isFinite(r.spread)
+    ?`<span title="Contra ${r.spreadContra}${r.spreadFuera?', fuera de su tramo: contra el bono del extremo':''}">${r.spread>=0?'+':''}${Math.round(r.spread)} pb${r.spreadFuera?'*':''}</span>`:'—';
+  const prox=r.prox?`<span title="${r.prox.interes?`Interés ${cpN(r.prox.interes,4)}`:''}${r.prox.amort?` · amortiza ${cpN(r.prox.amort)}`:''}${r.prox.proy?' · con índice proyectado':''}">${cpF(r.prox.f)}${r.prox.amort?' <span class="cp-proy">A</span>':''}</span>`:'—';
+  const err=r.sinIndice?' title="Falta el índice para calcular: probá de nuevo en un rato"':'';
+  return`<tr onclick="cpAbrirFila(event,'${r.ticker}')" style="cursor:pointer"${CP_ABIERTO===r.ticker?' class="selected"':''}${err}>
+    <td class="ticker-cell"><div class="cv left no-edit"><span class="c-ticker">${r.ticker}</span>${sup}</div></td>
+    <td><div class="cv left no-edit"><span class="cp-emisor">${cpEsc(r.emisor)}</span><span class="cp-tipo">${cpEsc(r.tipo)}</span></div></td>
+    <td><div class="cv left no-edit c-muted">${cpEsc(cpCond(r))}</div></td>
+    <td><div class="cv no-edit c-date">${cpF(r.vto)}</div></td>
+    <td><div class="cv no-edit ${r.residual<100?'':'c-muted'}">${r.residual!=null?cpN(r.residual)+'%':'—'}</div></td>
+    <td>${px}</td>
+    <td><div class="cv no-edit c-amber"${dudosa?' title="Revisá el precio: con éste la TIR no tiene sentido. Puede ser viejo o una punta suelta."':''}>${dudosa?'<span class="cp-sup" style="margin:0 5px 0 0">!</span>':''}${pct(r.tir)}</div></td>
+    <td><div class="cv no-edit c-muted">${pct(r.tna)}</div></td>
+    <td><div class="cv no-edit c-muted">${r.md!=null&&isFinite(r.md)?cpN(r.md):'—'}</div></td>
+    <td><div class="cv no-edit">${pct(r.margen)}</div></td>
+    <td><div class="cv no-edit">${sp}</div></td>
+    <td><div class="cv no-edit c-date">${prox}</div></td>
+  </tr>`;
+}
+function cpDetalle(r,ctx){
+  const real=r.indice==='CER'||r.indice==='UVA',flot=r.indice==='TAMAR'||r.indice==='BADLAR';
+  const am=(r.amort||[]);
+  const amTxt=am.length===1?'al vencimiento':am.map(([f,p])=>`${cpN(+p,p%1?2:0)}% el ${cpF(f)}`).join(' · ');
+  const dd=(t,v)=>`<dt>${t}</dt><dd>${v}</dd>`;
+  const coef=r.indice==='CER'?dd('Coeficiente CER',`${cpN(r.unidad,4)} <span class="c-muted">desde la emisión, ${r.rezago||10} hábiles de rezago</span>`)
+    :r.indice==='UVA'?dd('UVA',`${cpN(r.unidad)} <span class="c-muted">del día de liquidación</span>`):'';
+  const vt=r.vt!=null&&r.unidad?dd('Valor técnico',`$ ${cpN(r.vt*r.unidad)}${r.paridad?` · paridad ${cpN(r.paridad)}%`:''}`):'';
+  const cond=`<dl class="cp-cond">
+    ${dd('Emisor',`${cpEsc(r.emisor)} <span class="c-muted">${cpEsc(r.tipo)}</span>`)}
+    ${dd('Emisión',cpF(r.emision))}${dd('Vencimiento',cpF(r.vto))}
+    ${dd('Tasa',cpEsc(cpCond(r))+(flot?` <span class="c-muted">· promedio de ${r.rezago} hábiles antes del inicio a ${r.rezago} antes del pago</span>`:''))}
+    ${dd('Intereses',cpFrecuencia(r)+(r.base==='30360'?' · 30/360':' · días reales/365'))}
+    ${dd('Amortización',amTxt)}
+    ${coef}${vt}
+    ${dd('Precio',r.precio>0?`$ ${cpN(r.precio)} <span class="c-muted">${{manual:'a mano',byma:'BYMA',data912:'data912',archivo:'archivo'}[r.fuente]||''}</span>`:'sin precio: clic en la celda para escribir uno')}
+  </dl>
+  <div class="cp-calc">Precio para una TIR de <input type="text" inputmode="decimal" id="cp-tir-in" class="cell-input" style="width:70px" placeholder="${r.tir!=null?cpN(r.tir):''}" oninput="cpTirAPrecio('${r.ticker}')" onclick="event.stopPropagation()"> % <b id="cp-tir-out">—</b></div>
+  ${r.supuestos?`<div class="cp-nota sup">Supuesto: ${cpEsc(r.supuestos)}</div>`:''}
+  ${r.nota&&r.nota!==r.supuestos?`<div class="cp-nota">${cpEsc(r.nota)}</div>`:''}`;
+  const fl=(r.flujos||[]).map(x=>`<tr>
+      <td style="text-align:left">${cpF(x.f)}</td><td>${fmtDate(x.pago)!==x.f?cpF(fmtDate(x.pago)):''}</td>
+      <td>${x.tasa!=null?cpN(x.tasa)+'%':''}${x.proy?'<span class="cp-proy" title="Con el índice proyectado">proy.</span>':''}</td>
+      <td>${x.interes?cpN(x.interes,4):''}</td><td>${x.amort?cpN(x.amort,4):''}</td><td>${cpN(x.total,4)}</td><td>${cpN(x.resid)}</td></tr>`).join('');
+  const tit=real?`Flujos cada 100 de VN, en ${r.indice==='CER'?'pesos de la emisión (se ajustan por CER)':'UVA'}`:'Flujos cada 100 de VN, en pesos';
+  return`<div class="cp-det-grid"><div>${cond}</div><div>
+    <div class="cp-det-tit">${tit}${r.cc?` · corrido ${cpN(r.cc,4)}`:''}</div>
+    ${fl?`<div style="overflow-x:auto"><table class="cp-flujos"><thead><tr><th style="text-align:left">Fecha</th><th>Se cobra</th><th>Tasa</th><th>Interés</th><th>Amort.</th><th>Total</th><th>Residual</th></tr></thead><tbody>${fl}</tbody></table></div>`
+       :`<div class="cp-nota">${r.sinIndice?'Falta el índice para proyectar los cupones.':'No le quedan flujos.'}</div>`}
+  </div></div>`;
+}
+function cpTirAPrecio(tk){
+  const r=CP_DATA.find(x=>x.ticker===tk),i=document.getElementById('cp-tir-in'),o=document.getElementById('cp-tir-out');
+  if(!i||!o)return;
+  const t=parseFloat(String(i.value).replace(',','.'));
+  const p=cpPrecioDeTir(r,t);
+  o.textContent=p!=null&&isFinite(p)?'$ '+cpN(p):'—';
+}
+
 // La sección que pide la dirección. Va al final: necesita toda la app declarada.
-if(['#usd','#ons'].includes(location.hash))switchSection(location.hash.slice(1));
+if(['#usd','#ons','#credito'].includes(location.hash))switchSection(location.hash.slice(1));
 </script>
 </body>
 </html>
