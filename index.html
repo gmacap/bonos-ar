@@ -826,7 +826,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 .cr-menu-clr:hover{color:var(--danger);}
 #page-credito table.cr-tabla{min-width:980px;}
 #page-credito table.cr-tabla thead th{position:sticky;top:0;z-index:3;background:var(--surface2);box-shadow:inset 0 -1px 0 var(--border2);}
-#page-credito table.cr-tabla td .cv{font-variant-numeric:tabular-nums;}
+#page-credito table.cr-tabla td .cv{font-variant-numeric:tabular-nums;white-space:nowrap;}
 .cp-emisor{color:var(--text2);font-size:var(--fs12);white-space:nowrap;}
 .cp-tipo{color:var(--text3);font-size:var(--fs10);margin-left:6px;white-space:nowrap;}
 .cp-sup{color:var(--warn);margin-left:5px;font-size:var(--fs9);cursor:help;}
@@ -1228,6 +1228,8 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
         </div>
       </div>
     </div>
+    <div class="cr-frow" id="cr-fr-sector"><span class="cr-fl">Sector</span><span class="cr-ops"></span></div>
+    <div class="cr-frow" id="cr-fr-rating"><span class="cr-fl">Rating</span><span class="cr-ops"></span></div>
     <div class="cr-frow" id="cr-fr-ind"><span class="cr-fl">Índice</span><span class="cr-ops"></span></div>
     <div class="cr-frow" id="cr-fr-sub"><span class="cr-fl">Emisor tipo</span><span class="cr-ops"></span></div>
     <div class="cr-frow" id="cr-fr-anio"><span class="cr-fl">Vencimiento</span><span class="cr-ops"></span></div>
@@ -36463,6 +36465,7 @@ function cpCargar(){
     if(!CER_INDEX.length){try{await cerFetchIndex();}catch(e){}}
     if(!TAMAR_INDEX.length){try{await tamarFetchIndex();}catch(e){}}
     CP_DOC=doc;
+    crAplicarRatings();
   })();
   CP_PROMESA.catch(()=>{CP_PROMESA=null;});
   return CP_PROMESA;
@@ -36473,6 +36476,7 @@ async function cpAbrir(){
     try{await cpCargar();}
     catch(e){cpEstado('No se pudo cargar: '+e.message,'err');return;}
   }
+  crCargarRatings();
   cpRender();
   cpPrecios(false);
   if(!CP_TIMER)CP_TIMER=setInterval(()=>{
@@ -36746,11 +36750,15 @@ function cpFijar(){
 var CR_LS='bonosAR_credito_vista_v1';
 var CR_TIPOS=[['PROV','PROV · Provincias','Provincias, Ciudad de Buenos Aires y municipios'],['ON','ON · Obligaciones negociables','Empresas']];
 var CR_FAMS=[['Fija','Tasa fija',['Fija']],['CER','CER / UVA',['CER','UVA']],['TAMAR','TAMAR / BADLAR',['TAMAR','BADLAR']]];
-var CR={tipo:'PROV',fam:'TAMAR',emis:[],ind:'todos',sub:'todos',anio:'todos',amort:'todos',px:'todos',
-  dim:'',sob:true,plegado:false,fPlegados:false,ocultas:['var','paridad','vt']};
+var CR={tipos:null,fam:'TAMAR',emis:[],sector:'todos',rating:'todos',ind:'todos',sub:'todos',anio:'todos',amort:'todos',px:'todos',
+  dim:'',sob:true,plegado:false,fPlegados:false,ocultas:['var','paridad','vt','sector'],cols2:true};
 try{const g=JSON.parse(localStorage.getItem(CR_LS)||'{}');if(g&&typeof g==='object')Object.assign(CR,g);}catch(e){}
 if(!Array.isArray(CR.emis))CR.emis=[];
 if(!Array.isArray(CR.ocultas))CR.ocultas=[];
+// Lo guardado antes de que PROV y ON se pudieran elegir juntos, y antes de la columna Sector.
+if(!Array.isArray(CR.tipos)||!CR.tipos.length)CR.tipos=[CR.tipo==='ON'?'ON':'PROV'];
+delete CR.tipo;
+if(!CR.cols2){CR.ocultas.push('sector');CR.cols2=true;}
 function crGuardar(){try{localStorage.setItem(CR_LS,JSON.stringify(CR));}catch(e){}}
 var CR_CHART=null,CP_ESTADO={txt:'',cls:''};
 
@@ -36776,15 +36784,63 @@ function crDudosa(r){
   return r.precio>0&&!r.sinIndice&&(r.tir==null||!isFinite(r.tir)||r.tir<0||r.tir>150||(r.spread!=null&&Math.abs(r.spread)>2500));
 }
 
+// ── Sector y rating ──────────────────────────────────────────────────────────
+// Los mismos de Crédito USD: la tabla issuer_ratings de su base, que se edita con el botón
+// Ratings de esa página (que también lista los emisores de acá). El emisor se busca con la
+// misma clave que arma allá normEmisor; CR_ALIAS suma los nombres que acá se escriben
+// distinto (Banco Nación es BNA allá). Las provincias y los municipios van con sector
+// "Provincias" y sin rating, como en la pestaña PROV de Crédito USD.
+var CR_RAT_LS='bonosAR_credito_ratings_v1',CR_RAT_PROMESA=null;
+var CR_RATINGS=(()=>{try{return JSON.parse(localStorage.getItem(CR_RAT_LS))||null;}catch(e){return null;}})();
+const CR_RATING_ORDEN=['AAA(arg)','AA+(arg)','AA(arg)','AA-(arg)','A+(arg)','A(arg)','A-(arg)','BBB+(arg)','BBB(arg)','BBB-(arg)','BB+(arg)','B+(arg)','B-(arg)','CC(arg)','C(arg)','D(arg)'];
+const CR_SECTOR_ORDEN=['Energía','Finanzas','Infraestructura','Consumo','Provincias'];
+const CR_ALIAS={pampaenergia:'pampa',vistaenergyargentina:'vista',telecomargentina:'telecom',aa200:'aa2000',
+  banconacion:'bna',icbc:'bancoicbc',naranja:'tarjetanaranja',credicuotas:'credicuotasconsumo'};
+function crEmisorBase(e){
+  return String(e||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/\bs\.?a\.?(c\.?i\.?f.*)?\b/g,'').replace(/\bsucursal argentina\b/g,'').replace(/[^a-z0-9]/g,'');
+}
+function crAplicarRatings(){
+  if(!CP_DOC)return;
+  const alias={...CR_ALIAS},map={};
+  ((CR_RATINGS&&CR_RATINGS.filas)||[]).forEach(r=>{
+    const b=crEmisorBase(r.issuer_label);
+    if(b&&b!==r.issuer_key&&!(b in alias))alias[b]=r.issuer_key;
+    map[r.issuer_key]=r;
+  });
+  CP_DOC.bonos.forEach(b=>{
+    const k=crEmisorBase(b.emisor),r=map[alias[k]||k]||{};
+    b.sector=r.sector||(b.tipo!=='Corporativo'?'Provincias':'');
+    b.rating=r.rating||'';
+  });
+}
+function crCargarRatings(){
+  if(CR_RAT_PROMESA)return CR_RAT_PROMESA;
+  CR_RAT_PROMESA=fetch(ONS_BASE.url+'/rest/v1/issuer_ratings?select=issuer_key,issuer_label,sector,rating',
+    {headers:{apikey:ONS_BASE.key,Authorization:'Bearer '+ONS_BASE.key}})
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(filas=>{
+      CR_RATINGS={filas,ts:Date.now()};
+      try{localStorage.setItem(CR_RAT_LS,JSON.stringify(CR_RATINGS));}catch(e){}
+      crAplicarRatings();
+      if(cpVisible())cpRender();
+    })
+    .catch(e=>{console.warn('[crédito $] sector y rating:',e.message);CR_RAT_PROMESA=null;});
+  return CR_RAT_PROMESA;
+}
+
 // ── Tipo, familia y filtros ──────────────────────────────────────────────────
 const crFam=f=>(CR_FAMS.find(x=>x[0]===f)||CR_FAMS[2])[2];
 const crEsProv=r=>r.tipo!=='Corporativo';
+const crTipoOk=r=>CR.tipos.includes(crEsProv(r)?'PROV':'ON');
 const crAnio=r=>{const y=+String(r.vto).slice(0,4);return y>=2030?'2030+':String(y);};
 const crAmort=r=>(r.amort||[]).length>1?'cuotas':'bullet';
 var CR_FILTROS=[
+  {k:'sector',l:'Sector',v:r=>r.sector||'',orden:[...CR_SECTOR_ORDEN,''],txt:v=>v||'Sin sector'},
+  {k:'rating',l:'Rating',v:r=>r.rating||'',orden:[...CR_RATING_ORDEN,''],txt:v=>v||'Sin rating'},
   {k:'ind',l:'Índice',v:r=>r.indice,ver:()=>crFam(CR.fam).length>1,txt:v=>CP_NOMBRE[v]||v,orden:CP_GRUPOS},
-  {k:'sub',l:'Emisor tipo',v:r=>r.tipo,ver:()=>CR.tipo==='PROV',orden:['Provincia','Ciudad','Municipio'],
-    txt:v=>({Provincia:'Provincias',Ciudad:'Ciudad de Buenos Aires',Municipio:'Municipios'})[v]||v},
+  {k:'sub',l:'Emisor tipo',v:r=>r.tipo,ver:()=>CR.tipos.includes('PROV'),orden:['Provincia','Ciudad','Municipio','Corporativo'],
+    txt:v=>({Provincia:'Provincias',Ciudad:'Ciudad de Buenos Aires',Municipio:'Municipios',Corporativo:'ONs'})[v]||v},
   {k:'anio',l:'Vencimiento',v:crAnio},
   {k:'amort',l:'Amortización',v:crAmort,orden:['bullet','cuotas'],txt:v=>v==='bullet'?'Al vencimiento':'En cuotas'},
   {k:'px',l:'Precio',v:r=>r.precio>0?'con':'sin',orden:['con','sin'],txt:v=>v==='con'?'Con precio':'Sin precio'},
@@ -36798,9 +36854,21 @@ function crPasa(r,salvo){
 // Los vivos del tipo y la familia elegidos.
 function crBase(){
   const inds=crFam(CR.fam);
-  return CP_DATA.filter(r=>r.dias>0&&(CR.tipo==='PROV')===crEsProv(r)&&inds.includes(r.indice));
+  return CP_DATA.filter(r=>r.dias>0&&crTipoOk(r)&&inds.includes(r.indice));
 }
-function crSetTipo(t){if(CR.tipo===t)return;CR.tipo=t;CR.emis=[];CR.sub='todos';CP_ABIERTO=null;crGuardar();cpRender();}
+// PROV y ON se prenden y apagan por separado; siempre queda uno. Si la familia elegida se queda
+// sin bonos, pasa a la primera que tenga.
+function crSetTipo(t){
+  const on=CR.tipos.includes(t);
+  if(on&&CR.tipos.length===1)return;
+  CR.tipos=CR_TIPOS.map(x=>x[0]).filter(x=>x===t?!on:CR.tipos.includes(x));
+  if(!CR.tipos.includes('PROV'))CR.sub='todos';
+  if(!crBase().length){
+    const f=CR_FAMS.find(([,,inds])=>CP_DATA.some(r=>r.dias>0&&crTipoOk(r)&&inds.includes(r.indice)));
+    if(f){CR.fam=f[0];CR.ind='todos';}
+  }
+  CP_ABIERTO=null;crGuardar();cpRender();
+}
 function crSetFam(f){if(CR.fam===f)return;CR.fam=f;CR.ind='todos';CP_ABIERTO=null;crGuardar();cpRender();}
 function crFiltro(k,v){CR[k]=v;crGuardar();cpRender();}
 function crLimpiar(){CR.emis=[];CR_FILTROS.forEach(f=>{CR[f.k]='todos';});const q=document.getElementById('cp-buscar');if(q)q.value='';crGuardar();cpRender();}
@@ -36813,11 +36881,11 @@ function crQuitar(k,v){
 function crPlegarFiltros(){CR.fPlegados=!CR.fPlegados;crGuardar();cpRender();}
 function crPintarTiras(){
   document.getElementById('cr-tipos').innerHTML=CR_TIPOS.map(([k,t,ti])=>
-    `<button type="button" class="cr-b${CR.tipo===k?' on':''}" onclick="crSetTipo('${k}')" title="${cpEsc(ti)}">${t}</button>`).join('');
-  const vivos=CP_DATA.filter(r=>r.dias>0&&(CR.tipo==='PROV')===crEsProv(r));
+    `<button type="button" class="cr-b${CR.tipos.includes(k)?' on':''}" aria-pressed="${CR.tipos.includes(k)}" onclick="crSetTipo('${k}')" title="${cpEsc(ti)}. Se pueden elegir los dos">${t}</button>`).join('');
+  const vivos=CP_DATA.filter(r=>r.dias>0&&crTipoOk(r));
   document.getElementById('cr-familias').innerHTML=CR_FAMS.map(([k,t,inds])=>{
     const n=vivos.filter(r=>inds.includes(r.indice)).length;
-    return`<button type="button" class="cr-b${CR.fam===k?' on':''}" onclick="crSetFam('${k}')"${n?'':' disabled title="Sin bonos de este tipo"'}>${t}<span class="n">${n}</span></button>`;
+    return`<button type="button" class="cr-b${CR.fam===k?' on':''}" onclick="crSetFam('${k}')"${n?'':' disabled title="Sin bonos de este tipo"'}>${t}</button>`;
   }).join('');
 }
 function crPintarFiltros(base,q){
@@ -36828,23 +36896,20 @@ function crPintarFiltros(base,q){
     row.hidden=!vis;
     if(!vis)continue;
     const vals=[...new Set(base.map(f.v))];
-    vals.sort((a,b)=>f.orden?f.orden.indexOf(a)-f.orden.indexOf(b):String(a).localeCompare(String(b)));
+    const ix=v=>{const i=f.orden.indexOf(v);return i<0?f.orden.length-1.5:i;};
+    vals.sort((a,b)=>f.orden?ix(a)-ix(b)||String(a).localeCompare(String(b)):String(a).localeCompare(String(b)));
     if(CR[f.k]!=='todos'&&!vals.includes(CR[f.k]))CR[f.k]='todos';
-    const n={};
-    base.filter(r=>crBusca(r,q)&&crPasa(r,f.k)).forEach(r=>{const v=f.v(r);n[v]=(n[v]||0)+1;});
     row.querySelector('.cr-ops').innerHTML=[['todos','Todos'],...vals.map(v=>[v,f.txt?f.txt(v):v])].map(([v,t])=>
-      `<button type="button" class="cr-b${CR[f.k]===v?' on':''}" onclick="crFiltro('${f.k}','${v}')">${cpEsc(t)}${v!=='todos'?`<span class="n">${n[v]||0}</span>`:''}</button>`).join('');
+      `<button type="button" class="cr-b${CR[f.k]===v?' on':''}" onclick="crFiltro('${f.k}',this.dataset.v)" data-v="${cpEsc(v)}">${cpEsc(t)}</button>`).join('');
   }
   const todos=[...new Set(base.map(r=>r.emisor))].sort((a,b)=>a.localeCompare(b,'es'));
   CR.emis=CR.emis.filter(e=>todos.includes(e));
-  const ne={};
-  base.filter(r=>crBusca(r,q)&&crPasa(r,'emis')).forEach(r=>{ne[r.emisor]=(ne[r.emisor]||0)+1;});
   const btn=document.getElementById('cr-emi-btn');
   btn.querySelector('span').textContent=!CR.emis.length?'Todos':CR.emis.length===1?CR.emis[0]:CR.emis.length+' emisores';
   btn.classList.toggle('sel',CR.emis.length>0);
   const t=(document.getElementById('cr-emi-q').value||'').trim().toLowerCase();
   document.getElementById('cr-emi-ops').innerHTML=todos.filter(e=>!t||e.toLowerCase().includes(t)).map(e=>
-    `<label class="cr-opt"><input type="checkbox" value="${cpEsc(e)}"${CR.emis.includes(e)?' checked':''} onchange="crEmisor(this.value,this.checked)">${cpEsc(e)}<span class="n">${ne[e]||0}</span></label>`).join('')
+    `<label class="cr-opt"><input type="checkbox" value="${cpEsc(e)}"${CR.emis.includes(e)?' checked':''} onchange="crEmisor(this.value,this.checked)">${cpEsc(e)}</label>`).join('')
     ||'<div class="cr-opt">Ninguno</div>';
   // Los filtros activos, como en Crédito USD: cada uno se saca con la cruz.
   const ch=[];
@@ -36880,6 +36945,8 @@ document.addEventListener('click',e=>{
 var CP_COLS=[
   {k:'ticker',t:'Ticker',al:'left',fijo:true},
   {k:'emisor',t:'Emisor',al:'left'},
+  {k:'sector',t:'Sector',al:'left',ti:'El de Crédito USD, que se edita con su botón Ratings'},
+  {k:'rating',t:'Rating',al:'left',ti:'Calificación del emisor en escala nacional, la de Crédito USD'},
   {k:'cond',t:'Condición',al:'left'},
   {k:'vto',t:'Vto'},
   {k:'residual',t:'Residual',ti:'Lo que queda del valor nominal, en % del original'},
@@ -36913,6 +36980,8 @@ function cpValorOrden(r,c){
   if(c==='prox')return r.prox?r.prox.f:'9999';
   if(c==='var')return r.pct;
   if(c==='vt')return r.vt!=null&&r.unidad?r.vt*r.unidad:null;
+  if(c==='rating'){const i=CR_RATING_ORDEN.indexOf(r.rating);return i<0?null:i;}
+  if(c==='sector')return r.sector||null;
   return r[c];
 }
 
@@ -36995,6 +37064,8 @@ function cpCelda(r,k){
   }
   if(k==='emisor')return`<td><div class="cv left no-edit"><span class="cp-emisor">${cpEsc(r.emisor)}</span><span class="cp-tipo">${cpEsc(r.tipo)}</span></div></td>`;
   if(k==='cond')return`<td><div class="cv left no-edit c-muted">${cpEsc(cpCond(r))}</div></td>`;
+  if(k==='sector')return`<td><div class="cv left no-edit c-muted">${cpEsc(r.sector||'—')}</div></td>`;
+  if(k==='rating')return`<td><div class="cv left no-edit${r.rating?'':' c-muted'}">${cpEsc(r.rating||'—')}</div></td>`;
   if(k==='vto')return`<td><div class="cv no-edit c-date">${cpF(r.vto)}</div></td>`;
   if(k==='residual')return`<td><div class="cv no-edit ${r.residual<100?'':'c-muted'}">${r.residual!=null?cpN(r.residual)+'%':'—'}</div></td>`;
   if(k==='precio'){
@@ -37056,7 +37127,7 @@ function crPintarLado(ctx){
   const val=prev&&el.dataset.tk===r.ticker?prev.value:'';
   el.dataset.tk=r.ticker;
   document.getElementById('cr-lado-tit').textContent=r.ticker;
-  document.getElementById('cr-lado-sub').textContent=`${r.emisor} · ${r.tipo} · ${cpCond(r)} · vence ${cpF(r.vto)}`;
+  document.getElementById('cr-lado-sub').textContent=`${r.emisor}${r.rating?' · '+r.rating:''} · ${r.tipo} · ${cpCond(r)} · vence ${cpF(r.vto)}`;
   const k=(l,v,t)=>`<div class="cr-kpi"${t?` title="${cpEsc(t)}"`:''}><div class="l">${l}</div><div class="v">${v}</div></div>`;
   const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
   const flot=r.indice==='TAMAR'||r.indice==='BADLAR';
@@ -37127,7 +37198,7 @@ function crGrafico(filas,ctx){
   const pl=document.getElementById('cr-plegar');
   pl.textContent=CR.plegado?'▸':'▾';pl.setAttribute('aria-expanded',CR.plegado?'false':'true');
   const real=CR.fam==='CER';
-  const dims=CR_DIMS.filter(([d])=>d!=='indice'||crFam(CR.fam).length>1).filter(([d])=>d!=='sub'||CR.tipo==='PROV');
+  const dims=CR_DIMS.filter(([d])=>d!=='indice'||crFam(CR.fam).length>1).filter(([d])=>d!=='sub'||CR.tipos.includes('PROV'));
   if(!dims.some(([d])=>d===CR.dim))CR.dim='';
   document.getElementById('cr-dims').innerHTML='<span class="cr-l">Curvas por</span>'+dims.map(([d,t])=>
     `<button type="button" class="cr-b${CR.dim===d?' on':''}" onclick="crSetDim('${d}')">${t}</button>`).join('');
@@ -37202,7 +37273,7 @@ function crPng(){
   x.fillStyle=getComputedStyle(document.body).getPropertyValue('--surface').trim()||'#141715';
   x.fillRect(0,0,t.width,t.height);x.drawImage(c,0,0);
   const a=document.createElement('a');
-  a.href=t.toDataURL('image/png');a.download=`credito_pesos_${CR.tipo}_${CR.fam}_${hoyAR()}.png`.toLowerCase();
+  a.href=t.toDataURL('image/png');a.download=`credito_pesos_${CR.tipos.join('-')}_${CR.fam}_${hoyAR()}.png`.toLowerCase();
   document.body.appendChild(a);a.click();a.remove();
 }
 
@@ -37228,13 +37299,14 @@ async function crExcel(){
     if(k==='prox')return r.prox?r.prox.f:'';
     if(k==='emisor')return r.emisor;
     if(k==='ticker')return r.ticker;
+    if(k==='sector'||k==='rating')return r[k]||'';
     const v=cpValorOrden(r,k);
     return v!=null&&isFinite(v)?+(+v).toFixed(k==='precio'||k==='vt'?2:4):'';
   };
   const aoa=[cols.map(c=>c.t),...CR_FILAS.map(r=>cols.map(c=>val(r,c.k)))];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Crédito $');
-  XLSX.writeFile(wb,`credito_pesos_${CR.tipo}_${CR.fam}_${hoyAR()}.xlsx`.toLowerCase());
+  XLSX.writeFile(wb,`credito_pesos_${CR.tipos.join('-')}_${CR.fam}_${hoyAR()}.xlsx`.toLowerCase());
 }
 
 // ── Operaciones ──────────────────────────────────────────────────────────────
