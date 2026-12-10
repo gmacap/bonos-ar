@@ -1281,7 +1281,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
         <div class="cro-bar">
           <span class="cro-et">Fuente</span>
           <button type="button" class="cr-b on" disabled>BYMA Mercado</button>
-          <span class="cro-nota">Una fila por bono y rueda: el cierre y el monto del día. El bilateral y el MAE no publican estos bonos en pesos. BYMA ajusta los precios viejos por cada pago de cupón y amortización: acá se deshace ese ajuste, y las ruedas de los 4 días previos a cada pago no se usan.</span>
+          <span class="cro-nota">Una fila por bono y rueda: el cierre y el monto del día, de BYMA; la rueda de hoy, con los precios en vivo. El bilateral y el MAE no publican estos bonos en pesos. BYMA ajusta sus precios viejos por cada pago de cupón y amortización: acá se deshace ese ajuste, y las ruedas de los 4 días previos a cada pago no se usan.</span>
         </div>
         <h2 class="cro-h2">Serie de tiempo de la tasa</h2>
         <div class="cro-bar">
@@ -36668,7 +36668,7 @@ function cpPrecioDeTir(r,tir){
 // letras con BYMA, y el aviso de arriba diría que toda la app está con BYMA.
 function cpDeApi(it,fuente){
   return{precio:apiBestPrice(it),bid:it.px_bid>0?+it.px_bid:null,ask:it.px_ask>0?+it.px_ask:null,
-    pct:it.pct_change??null,ops:it.q_op>0?+it.q_op:null,fuente};
+    pct:it.pct_change??null,ops:it.q_op>0?+it.q_op:null,vn:it.v>0?+it.v:null,fuente};
 }
 async function cpCorp(){
   const r=await fetch('https://data912.com/live/arg_corp?_='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(PRECIOS_TIMEOUT_MS)});
@@ -36720,6 +36720,8 @@ async function cpPrecios(forzar){
   }catch(e){console.warn('[crédito $] precios:',e.message);}
   finally{CP_PX_CARGANDO=false;}
   if(cpVisible())cpRender();
+  // Operaciones, si lee el archivo, suma la rueda de hoy con estos precios.
+  if(CRO_ORIGEN==='archivo'&&CRO_DB){try{croArmarArchivo();if(croVisible())croRender();}catch(e){}}
   const vivos=CP_DATA.filter(r=>r.dias>0),con=vivos.filter(r=>r.precio>0).length;
   const hora=new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
   cpEstado(`${con} de ${vivos.length} con precio${deByma?` · ${deByma} de BYMA`:''} · ${hora}`,con?'ok':'err');
@@ -37416,25 +37418,31 @@ function croDesajustar(b,serie,base){
     return[fe,cl/F2,v];
   });
 }
-function croArmar(series){
-  const hoy=hoyAR(),bonos=CP_DOC.bonos.filter(b=>b.vto>hoy);
+// La TIR, la TNA y la duration de un cierre, con la liquidación de esa rueda.
+function croValuar(b,fecha,c,base){
+  let o=null;
+  try{o=cpCalcular(b,{...base,liq:addHabiles(parseDate(fecha),1)},{precio:c,fuente:'byma',bid:null,ask:null,pct:null});}catch(e){}
+  const ok=v=>v!=null&&isFinite(v)?v:null;
+  return{tir:ok(o&&o.tir),tna:ok(o&&o.tna),md:ok(o&&o.md)};
+}
+// series: {ticker: [[fecha, cierre, nominales, fuente]]}. Las de BYMA vienen ajustadas por
+// pagos y se corrigen acá; las del archivo ya se guardaron corregidas.
+function croArmar(series,deArchivo){
+  const hoy=hoyAR(),bonos=deArchivo?CP_DOC.bonos:CP_DOC.bonos.filter(b=>b.vto>hoy);
   const base=cpContexto(),filas=[];
   for(const b of bonos){
     let serie=series[b.ticker]||[];
-    try{serie=croDesajustar(b,serie,base);}catch(e){console.warn('[crédito $] ajuste',b.ticker,e.message);}
-    for(const[fecha,c,v]of serie){
+    if(!deArchivo)try{serie=croDesajustar(b,serie,base);}catch(e){console.warn('[crédito $] ajuste',b.ticker,e.message);}
+    for(const[fecha,c,v,fuente]of serie){
       if(!(c>0&&v>0))continue;
-      const ctx={...base,liq:addHabiles(parseDate(fecha),1)};
-      let o=null;
-      try{o=cpCalcular(b,ctx,{precio:c,fuente:'byma',bid:null,ask:null,pct:null});}catch(e){}
-      const tir=o&&o.tir!=null&&isFinite(o.tir)?o.tir:null;
+      const{tir,tna,md}=croValuar(b,fecha,c,base);
       filas.push({fecha,ticker:b.ticker,emisor:b.emisor,tipo:b.tipo,sub:croSub(b),indice:b.indice,vto:b.vto,
-        anio:String(b.vto).slice(0,4),precio:c,vn:v,monto:v*c/100,tir,tna:o&&isFinite(o.tna)?o.tna:null,
-        md:o&&isFinite(o.md)?o.md:null,outlier:tir==null||tir<0||tir>150,fuente:'BYMA Mercado'});
+        anio:String(b.vto).slice(0,4),precio:c,vn:v,monto:v*c/100,tir,tna,md,
+        outlier:tir==null||tir<0||tir>150,fuente:fuente||'BYMA Mercado'});
     }
   }
   filas.sort((a,b)=>a.fecha.localeCompare(b.fecha)||a.ticker.localeCompare(b.ticker));
-  if(!filas.length)throw new Error('BYMA no devolvió ninguna rueda');
+  if(!filas.length)throw new Error('no hay ninguna rueda');
   CRO_FILAS=filas;
   const fs=[...new Set(filas.map(f=>f.fecha))].sort(),ult=fs[fs.length-1];
   if(!CRO.hasta||CRO.hasta>ult||CRO.hasta===CRO._ult)CRO.hasta=ult;
@@ -37443,10 +37451,80 @@ function croArmar(series){
   if(!CRO.sDesde)CRO.sDesde=fs[0];
   CRO._ult=ult;
 }
-// Lo guardado se muestra enseguida; si no es de hoy (o se pide), se vuelve a leer BYMA.
+// ── Archivo diario (Supabase) ────────────────────────────────────────────────
+// Las ruedas cerradas quedan en credito_ruedas (supabase/credito.sql): el cierre ya sin el
+// ajuste de BYMA, los nominales y la TIR de ese día. Las agrega croArchivar todos los días
+// hábiles (.github/workflows/credito-ruedas.yml), y la rueda de hoy sale de los precios en
+// vivo. Así Operaciones abre con una consulta. Si el archivo no responde o está vacío, se lee
+// BYMA bono por bono, como antes. Al leer, la TIR se recalcula con las condiciones de hoy: la
+// guardada es la que se vio ese día.
+var CRO_TABLA='credito_ruedas',CRO_ORIGEN='',CRO_DB=null;
+async function croDbLeer(campos){
+  if(typeof supa==='undefined'||!supa)throw new Error('sin Supabase');
+  return seriesFetchPag(()=>supa.from(CRO_TABLA).select(campos||'fecha,ticker,precio,vn').order('fecha').order('ticker'));
+}
+// La rueda de hoy, de los precios en vivo de Calculadoras: los bonos que operaron.
+function croHoy(){
+  const hoy=hoyAR(),s={};
+  if(!esHabil(parseDate(hoy)))return s;
+  CP_DOC.bonos.forEach(b=>{
+    const p=CP_PX.get(b.ticker);
+    if(p&&p.fuente!=='manual'&&p.precio>0&&p.vn>0&&p.ops>0)s[b.ticker]=[[hoy,p.precio,p.vn,'BYMA en vivo']];
+  });
+  return s;
+}
+function croArmarArchivo(){
+  const series={},hoy=croHoy();
+  CRO_DB.forEach(r=>{(series[r.ticker]=series[r.ticker]||[]).push([r.fecha,+r.precio,+r.vn,'']);});
+  Object.entries(hoy).forEach(([tk,x])=>{(series[tk]=series[tk]||[]).push(...x);});
+  croArmar(series,true);
+}
+// Completa el archivo con las ruedas cerradas que falten, hasta ayer. Lee BYMA bono por bono
+// (un minuto) y sólo inserta lo que no está: lo guardado no se pisa, porque BYMA después
+// ajusta esos precios. Un bono con un pago en los próximos días espera: BYMA puede tomarlo
+// ex cupón antes de la fecha de pago, y sus ruedas se guardan cuando el pago ya pasó,
+// corregidas. Escribe la cuenta del bot o un admin con sesión; con {seco:true} sólo cuenta.
+async function croArchivar(op){
+  op=op||{};
+  await cpCargar();
+  const hoy=hoyAR(),ya=new Set((await croDbLeer('fecha,ticker')).map(r=>r.fecha+'|'+r.ticker));
+  const bonos=CP_DOC.bonos.filter(b=>b.vto>hoy);
+  const series=await croLeerByma(bonos,null);
+  const base=cpContexto(),nuevas=[],esperan=[];
+  const limite=fmtDate(new Date(parseDate(hoy).getTime()+(CRO_VENTANA+3)*864e5));
+  for(const b of bonos){
+    const pagoCerca=[...(b.pagos||[]),...(b.amort||[]).map(a=>a[0])].some(f=>f>hoy&&f<=limite);
+    let serie=series[b.ticker]||[],espera=0;
+    try{serie=croDesajustar(b,serie,base);}catch(e){console.warn('[crédito $] ajuste',b.ticker,e.message);continue;}
+    for(const[fecha,c,v]of serie){
+      if(fecha>=hoy||!(c>0&&v>0)||ya.has(fecha+'|'+b.ticker))continue;
+      if(pagoCerca){espera++;continue;}
+      const x=croValuar(b,fecha,c,base);
+      nuevas.push({fecha,ticker:b.ticker,precio:+c.toFixed(6),vn:v,monto:+(v*c/100).toFixed(2),tir:x.tir,tna:x.tna,md:x.md});
+    }
+    if(espera)esperan.push(b.ticker);
+  }
+  if(!op.seco)for(let i=0;i<nuevas.length;i+=500){
+    const{error}=await supa.from(CRO_TABLA).upsert(nuevas.slice(i,i+500),{onConflict:'fecha,ticker',ignoreDuplicates:true});
+    if(error)throw new Error(error.message);
+  }
+  if(!op.seco)CRO_PROMESA=null;
+  return{nuevas:nuevas.length,ruedas:[...new Set(nuevas.map(r=>r.fecha))].sort(),conTir:nuevas.filter(r=>r.tir!=null).length,
+    esperan,fallas:CRO_FALLAS,bonos:bonos.length,guardadas:ya.size,filas:op.seco?nuevas:undefined};
+}
+// El archivo primero; si no está, lo guardado en el navegador y BYMA bono por bono.
 function croCargar(forzar){
   if(CRO_PROMESA&&!forzar)return CRO_PROMESA;
   CRO_PROMESA=(async()=>{
+    try{CRO_DB=await croDbLeer();}catch(e){CRO_DB=null;console.warn('[crédito $] archivo de ruedas:',e.message||e);}
+    if(CRO_DB&&CRO_DB.length){
+      CRO_ORIGEN='archivo';
+      croArmarArchivo();
+      if(croVisible())croRender();
+      cpPrecios(!!forzar);   // la rueda de hoy se suma cuando llegan (ver cpPrecios)
+      return;
+    }
+    CRO_ORIGEN='byma';
     const hoy=hoyAR(),g=croGuardadas();
     if(g&&!CRO_FILAS){try{croArmar(g.series);}catch(e){}}
     if(g&&g.dia===hoy&&!forzar)return;
@@ -37467,9 +37545,11 @@ function croActualizar(){if(!CRO_LEYENDO){CRO_PROMESA=null;croCargar(true);croEs
 function croEstadoPintar(){
   const est=document.getElementById('cro-estado');
   if(!est)return;
-  if(!CRO_FILAS){est.textContent=CRO_AVANCE||'Leyendo el histórico de BYMA…';return;}
+  if(!CRO_FILAS){est.textContent=CRO_AVANCE||(CRO_ORIGEN==='byma'?'Leyendo el histórico de BYMA…':'Leyendo el archivo…');return;}
   const fs=[...new Set(CRO_FILAS.map(f=>f.fecha))].sort();
-  est.innerHTML=`BYMA, ${fs.length} ruedas: del ${cpF(fs[0])} al ${cpF(fs[fs.length-1])}`
+  const enVivo=CRO_ORIGEN==='archivo'&&CRO_FILAS.some(f=>f.fuente==='BYMA en vivo');
+  est.innerHTML=(CRO_ORIGEN==='archivo'?`Archivo diario, ${fs.length} ruedas: del ${cpF(fs[0])} al ${cpF(fs[fs.length-1])}${enVivo?' (hoy, en vivo)':''}`
+    :`BYMA, ${fs.length} ruedas: del ${cpF(fs[0])} al ${cpF(fs[fs.length-1])}`)
     +(CRO_LEYENDO?` · <span class="api-status loading">${cpEsc(CRO_AVANCE||'actualizando…')}</span>`
       :` · <button type="button" class="cr-btn cr-btn-chico" onclick="croActualizar()">↻ Actualizar</button>`)
     +(CRO_FALLAS&&!CRO_LEYENDO?` · <span class="api-status err">${CRO_FALLAS} bono${CRO_FALLAS>1?'s':''} sin respuesta: probá ↻ en un rato</span>`:'');
