@@ -7308,6 +7308,54 @@ const omitir = (label, motivo) =>
   check(cr.fondos.join(' ') === 'fci|ARS fci|ARS fci|USD fci|USD' && cr.lic === 'lic|ARS' && cr.sale === '-',
         'Fondos es la misma solapa desde las cuatro secciones; Licitaciones de Crédito $ va en pesos', JSON.stringify(cr));
 
+  // Crédito $ · TAMAR y BADLAR se miden por el margen (con el índice constante) contra
+  // los TAMAR soberanos sin duales, y la calculadora del costado tiene el formato de la
+  // de ONs: lo que se escribe ahí es un "qué pasa si" que no cambia la tabla.
+  const crt = await page.evaluate(async () => {
+    const out = {};
+    const th = () => [...document.querySelectorAll('#cp-thead th')].map(t => t.textContent.replace(/[↑↓]/g, '').trim());
+    switchSection('credito'); switchCreditoTab('calc');
+    for (let k = 0; k < 80 && !CP_PX.size; k++) await new Promise(r => setTimeout(r, 250));
+    CR.tipos = ['PROV', 'ON']; crLimpiar(); crSetFam('TAMAR');
+    out.th = th();
+    out.tit = document.getElementById('cr-tit').textContent;
+    const ctx = cpContexto(), du = dualCombos('TAMAR');
+    out.sob = ctx.curvaTam.length;
+    out.sobDuales = ctx.curvaTam.filter(p => du.has(p[2])).length;
+    out.tamarConPrecio = TAMAR_BONDS.filter(b => b.precio > 0 && !du.has(b.ticker)).length;
+    const r = CR_FILAS.find(x => x.precio > 0 && x.margen != null && isFinite(x.margen) && !crDudosa(x));
+    out.conMargen = !!r;
+    if (r) {
+      out.tk = r.ticker;
+      out.idaMargen = Math.abs(cpPrecioDeMargen(r, r.margen) - r.precio);
+      out.idaTir = Math.abs(cpPrecioDeTir(r, r.tir) - r.precio);
+      crAbrir(r.ticker);
+      out.secs = [...document.querySelectorAll('#crc-pane-calc .crc-st')].map(x => x.textContent).join('|');
+      out.res = document.querySelectorAll('#crc-res .crc-ri').length;
+      out.campos = ['crc-precio', 'crc-margen', 'crc-tir', 'crc-tna'].every(id => document.getElementById(id));
+      document.getElementById('crc-margen').value = String((r.margen + 1).toFixed(2)).replace('.', ',');
+      crcEditar('crc-margen');
+      out.whatIf = CRC.precio != null && CRC.precio < r.precio && CP_DATA.find(x => x.ticker === r.ticker).precio === r.precio;
+      crcMercado(); crcTab('fer');
+      out.feriados = document.querySelectorAll('#crc-pane-fer .crc-fer span').length;
+      crcTab('calc'); crCerrarLado();
+    }
+    crSetFam('Fija');
+    out.thFija = th().includes('TIR') && !th().includes('Margen');
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  check(crt.th.indexOf('Margen') >= 0 && crt.th.indexOf('TIR proy.') > crt.th.indexOf('Margen')
+        && crt.tit.startsWith('Curva de márgenes') && crt.thFija,
+        'Crédito $: TAMAR y BADLAR se miden por el margen, con la TIR proyectada después; tasa fija sigue en TIR', JSON.stringify(crt));
+  check(crt.sobDuales === 0 && (crt.tamarConPrecio < 3 || crt.sob >= 3),
+        'Crédito $: el spread de TAMAR y BADLAR es contra los TAMAR soberanos, sin los duales', JSON.stringify(crt));
+  check(!crt.conMargen || (crt.idaMargen < 0.01 && crt.idaTir < 0.01 && crt.whatIf),
+        'Crédito $: margen y TIR vuelven al precio, y la calculadora no cambia la tabla', JSON.stringify(crt));
+  check(!crt.conMargen || (crt.secs === 'Precio y tasa|Datos del bono|Cupón e intereses|Amortizaciones|Resultados|Flujos de caja'
+        && crt.res === 10 && crt.campos && crt.feriados > 5),
+        'Crédito $: la calculadora del costado tiene el formato de la de ONs, con feriados', JSON.stringify(crt));
+
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.
   console.log('\nValor relativo');
