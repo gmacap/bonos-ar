@@ -1258,6 +1258,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
             <th onclick="cerSortBy('ticker')" id="cer-th-ticker" style="text-align:left">Ticker</th>
             <th onclick="cerSortBy('tipo')"   id="cer-th-tipo">Tipo</th>
             <th onclick="cerSortBy('vcto')"   id="cer-th-vcto" class="sorted">Vto ↑</th>
+            <th style="cursor:default" title="El CER que fija el último pago: el de 10 días hábiles antes del vencimiento">Fecha fixing</th>
             <th onclick="cerSortBy('dias')"   id="cer-th-dias">Días</th>
             <th onclick="cerSortBy('modDuration')" id="cer-th-modDuration">MD</th>
             <th onclick="cerSortBy('precio')" id="cer-th-precio">Precio $</th>
@@ -1540,6 +1541,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
           <thead><tr>
             <th onclick="tamarSortBy('ticker')" id="tamar-th-ticker" style="text-align:left">Ticker</th>
             <th onclick="tamarSortBy('vcto')"   id="tamar-th-vcto" class="sorted">Vto ↑</th>
+            <th style="cursor:default" title="La última TAMAR del promedio que fija el pago: la de 10 días hábiles antes del vencimiento">Fecha fixing</th>
             <th onclick="tamarSortBy('dias')"   id="tamar-th-dias">Días</th>
             <th onclick="tamarSortBy('modDuration')" id="tamar-th-modDuration">MD</th>
             <th onclick="tamarSortBy('precio')" id="tamar-th-precio">Precio $</th>
@@ -1720,6 +1722,7 @@ tbody tr.selected .c-ticker{color:var(--accent);}
           <thead><tr>
             <th style="text-align:left">Ticker</th>
             <th>Vto</th>
+            <th style="cursor:default" title="El A3500 que fija el último pago: el de 3 días hábiles antes del vencimiento">Fecha fixing</th>
             <th>Días</th>
             <th>Precio $</th>
             <th title="Variación del día">Var%</th>
@@ -7453,7 +7456,7 @@ function cerRenderTable(){
   });
   const tbody=document.getElementById('cer-table-body');
   const hasProy=CER_PROJ.size>0;
-  if(!rows.length){tbody.innerHTML=`<tr><td colspan="16" class="no-rows">Agregá bonos CER con + Nueva y actualizá precios.</td></tr>`;set('st-count','0 bonos');return;}
+  if(!rows.length){tbody.innerHTML=`<tr><td colspan="17" class="no-rows">Agregá bonos CER con + Nueva y actualizá precios.</td></tr>`;set('st-count','0 bonos');return;}
 
   tbody.innerHTML=rows.map(r=>{
     const v=r.dias<=0;
@@ -7497,6 +7500,7 @@ function cerRenderTable(){
       <td class="ticker-cell"><div class="cv left no-edit">${calcCasilla('cer',r.ticker)}<span class="c-ticker">${r.ticker}</span>${fijMarca(r)}${altasMarca(r.emision,r.vcto)}</div></td>
       <td><div class="cv no-edit" style="justify-content:center">${tipoBadge}</div></td>
       <td><div class="cv no-edit c-date">${vctoStr}</div></td>
+      ${calcFixingTd('cer',r.vcto)}
       <td><div class="cv no-edit c-muted">${v?'<span style="color:var(--text3)">vencida</span>':r.dias}</div></td>
       <td><div class="cv no-edit c-muted">${isNaN(r.modDuration)?'—':r.modDuration.toFixed(2)}</div></td>
       <td>${cerc('precio')}</td>
@@ -11365,7 +11369,7 @@ function tamarRenderTable(){
   });
   const tbody=document.getElementById('tamar-table-body');
   if(!rows.length){
-    tbody.innerHTML=`<tr><td colspan="16" class="no-rows">Agregá bonos TAMAR con + Nueva y actualizá precios.</td></tr>`;
+    tbody.innerHTML=`<tr><td colspan="17" class="no-rows">Agregá bonos TAMAR con + Nueva y actualizá precios.</td></tr>`;
     document.getElementById('tamar-st-count').textContent='0 bonos';return;
   }
   const E=escala3Cols(TAMAR_DATA.filter(r=>r.dias>0),['margenTNA','tir','tna','tem']);
@@ -11385,6 +11389,7 @@ function tamarRenderTable(){
     return`<tr class="${calcFilaCls('tamar',r.ticker)}" onclick="tamarRowClick(event,'${r.ticker}')" style="cursor:pointer">
       <td class="ticker-cell"><div class="cv left no-edit">${calcCasilla('tamar',r.ticker)}<span class="c-ticker">${r.ticker}</span>${fijMarca(r)}${altasMarca(r.emision,r.vcto)}</div></td>
       <td><div class="cv no-edit c-date">${vctoStr}</div></td>
+      ${calcFixingTd('tamar',r.vcto)}
       <td><div class="cv no-edit c-muted">${v?'<span style="color:var(--text3)">vencida</span>':r.dias}</div></td>
       <td><div class="cv no-edit c-muted">${isNaN(r.modDuration)?'—':r.modDuration.toFixed(2)}</div></td>
       <td>${pxCell}</td>
@@ -19920,7 +19925,7 @@ function dlkRenderTable(){
   const tbody=document.getElementById('dlk-table-body');
   if(!tbody)return;
   if(!DLK_BONDS.length){
-    tbody.innerHTML=`<tr><td colspan="14" class="no-rows">Agregá bonos DLK con + Nueva.</td></tr>`;
+    tbody.innerHTML=`<tr><td colspan="15" class="no-rows">Agregá bonos DLK con + Nueva.</td></tr>`;
     return;
   }
   const liq=G_LIQ||addHabiles(TODAY,1);
@@ -19943,6 +19948,7 @@ function dlkRenderTable(){
     return`<tr class="${calcFilaCls('dlk',r.ticker)}" onclick="dlkRowClick(event,'${r.ticker}')" style="cursor:pointer">
       <td class="ticker-cell"><div class="cv left no-edit">${calcCasilla('dlk',r.ticker)}<span class="c-ticker">${r.ticker}</span>${fijMarca(r)}${altasMarca(r.emision,r.vcto)}</div></td>
       <td><div class="cv no-edit c-date">${vctoStr}</div></td>
+      ${calcFixingTd('dlk',r.vcto)}
       <td><div class="cv no-edit c-muted">${r.dias}</div></td>
       <td>${pxCell}</td>
       <td><div class="cv no-edit" style="justify-content:flex-end">${chgStr}</div></td>
@@ -21705,18 +21711,18 @@ function exportTableCSV(type){
     filename=`TasaFija_${today}.csv`;
   }else if(type==='cer'){
     const data=(CER_DATA.length?CER_DATA:CER_BONDS.map(cerEnrich)).filter(r=>r.dias>0);
-    headers=['Ticker','Tipo','Vto','Días','Precio','TIR real%','TIR c/proy%','TNA c/proy%','TEM c/proy%'];
-    rows=data.map(r=>[r.ticker,r.tipoLabel||'',fD(r.vcto),r.dias||'',f(r.precio,4),f(r.tir),f(r.tirProy),f(r.tnaProy),f(r.temProy)]);
+    headers=['Ticker','Tipo','Vto','Fecha fixing','Días','Precio','TIR real%','TIR c/proy%','TNA c/proy%','TEM c/proy%'];
+    rows=data.map(r=>[r.ticker,r.tipoLabel||'',fD(r.vcto),fD(calcFechaFixing('cer',r.vcto)),r.dias||'',f(r.precio,4),f(r.tir),f(r.tirProy),f(r.tnaProy),f(r.temProy)]);
     filename=`CER_${today}.csv`;
   }else if(type==='tamar'){
     const data=TAMAR_DATA.filter(r=>r&&r.dias>0);
-    headers=['Ticker','Vto','Días','Precio','Margen TNA%','TIR%','TNA%','TEM%'];
-    rows=data.map(r=>[r.ticker,fD(r.vcto),r.dias||'',f(r.precio,4),f(r.margenTNA),f(r.tir),f(r.tna),f(r.tem,4)]);
+    headers=['Ticker','Vto','Fecha fixing','Días','Precio','Margen TNA%','TIR%','TNA%','TEM%'];
+    rows=data.map(r=>[r.ticker,fD(r.vcto),fD(calcFechaFixing('tamar',r.vcto)),r.dias||'',f(r.precio,4),f(r.margenTNA),f(r.tir),f(r.tna),f(r.tem,4)]);
     filename=`TAMAR_${today}.csv`;
   }else if(type==='dlk'){
     const data=DLK_DATA.filter(r=>r&&r.dias>0);
-    headers=['Ticker','Vto','Días','Precio','Paridad%','TIR%','TNA%'];
-    rows=data.map(r=>[r.ticker,fD(r.vcto),r.dias||'',f(r.precio,4),f(r.paridad,4),f(r.tir),f(r.tna)]);
+    headers=['Ticker','Vto','Fecha fixing','Días','Precio','Paridad%','TIR%','TNA%'];
+    rows=data.map(r=>[r.ticker,fD(r.vcto),fD(calcFechaFixing('dlk',r.vcto)),r.dias||'',f(r.precio,4),f(r.paridad,4),f(r.tir),f(r.tna)]);
     filename=`DLK_${today}.csv`;
   }else if(type==='sintetico'){
     const data=[...SINT_DATA].sort((a,b)=>(a.dlkBond?.vcto||'').localeCompare(b.dlkBond?.vcto||''));
@@ -26917,6 +26923,21 @@ async function curvasFetchSnapshot(dateStr,sector){
     if(error||!data)return[];
     return fijSinDoble(data);
   }catch(e){return[];}
+}
+
+// La fecha de fixing de un bono indexado, la del índice que fija su último pago:
+// CER y TAMAR, 10 días hábiles antes del vencimiento; dollar linked, el A3500 de 3
+// hábiles antes. Es la misma regla con la que se decide si ya fijó (FIJADOS).
+function calcFechaFixing(fam,vcto){
+  if(!vcto)return null;
+  return fmtDate(restarHabiles(parseDate(vcto),fam==='dlk'?3:10));
+}
+var CALC_FIX_TIT={cer:'El CER que fija el último pago: el de 10 días hábiles antes del vencimiento',tamar:'La última TAMAR del promedio que fija el pago: la de 10 días hábiles antes del vencimiento',dlk:'El A3500 que fija el último pago: el de 3 días hábiles antes del vencimiento'};
+function calcFixingTd(fam,vcto){
+  const f=calcFechaFixing(fam,vcto);
+  if(!f)return'<td><div class="cv no-edit c-date">—</div></td>';
+  const ya=f<=hoyAR();
+  return`<td><div class="cv no-edit c-date${ya?' c-muted':''}" title="${CALC_FIX_TIT[fam]}${ya?' · ya fijó':''}">${betrF(f)}</div></td>`;
 }
 
 // ══════════════════════════════════════════════════════════════════ FIJADOS
