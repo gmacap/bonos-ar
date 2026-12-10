@@ -7216,7 +7216,8 @@ const omitir = (label, motivo) =>
   }
 
   // La barra de solapas, agrupada: Resumen, Análisis, Calculadoras, Gráficos,
-  // Proyecciones, Riesgo y Comentario. Proyecciones y Calendario, también en ONs.
+  // Fondos, Proyecciones, Riesgo y Comentario. Proyecciones y Calendario, también
+  // en ONs y en Crédito $.
   console.log('\nBarra de solapas agrupada');
   const nav = await page.evaluate(async () => {
     const out = {};
@@ -7252,20 +7253,60 @@ const omitir = (label, motivo) =>
     out.valorPesos = !!document.querySelector('#nav-pesos .nav-menu #nav-valor') && !document.querySelector('#nav-usd [onclick*="valor"]');
     return out;
   });
-  check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Proyecciones|Riesgo|Comentario|Calendario'
+  check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Fondos|Proyecciones|Riesgo|Comentario|Calendario'
         && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Tasa → Precio|Valor relativo|Fondos|Proyecciones|Herramientas|Calendario',
-        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
+        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Fondos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
   check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
         'nav-usd:Análisis=usd-forwards,usd-retornos,usd-cartera,usd-spreadleg,usd-licitaciones,usd-futuros,usd-liquidez,usd-riesgo', 'nav-usd:Calculadoras=usd-bonares,usd-globales,usd-bopreales,usd-equiv,usd-sintusd,usd-descuento,usd-fx',
         'nav-usd:Gráficos=usd-curvas,usd-series', 'nav-usd:Calendario=usd-calendario,usd-feriados',
-        'nav-ons:Herramientas=', 'nav-ons:Calendario=ons-calendario,ons-feriados'].join(' '),
+        'nav-ons:Herramientas=', 'nav-ons:Calendario=ons-calendario,ons-feriados',
+        'nav-credito:Calendario=credito-calendario,credito-feriados'].join(' '),
         'cada lista desplegable tiene sus solapas', nav.menus.join(' · '));
   check(nav.abre && nav.navega && nav.escape && nav.afuera,
         'la lista se abre sin que la barra la corte, elegir navega y la cierra, y Escape o un clic afuera también', JSON.stringify(nav));
   check(nav.cambia && nav.usdActivo, 'el grupo de la solapa abierta queda marcado y dice cuál es, en pesos y en dólares');
   check(nav.escPesos, 'Escenarios va en Análisis de pesos y no en dólares: compara bonos en pesos');
   check(nav.valorPesos, 'Valor relativo va en Análisis de pesos y no en dólares: en dólares el backtest no encontró señal');
+
+  // Crédito $: la barra de Crédito USD, PROV y ON que se eligen juntos, sector y
+  // rating sin conteos, el archivo de Operaciones legible sin sesión y Fondos, la
+  // misma solapa de la página de ONs, desde pesos, dólares y las dos de crédito.
+  console.log('\nCrédito $');
+  const cr = await page.evaluate(async () => {
+    const out = {};
+    out.barra = [...document.querySelectorAll('#nav-credito > .nav-tab, #nav-credito > .nav-grupo > .nav-grupo-btn')]
+      .map(e => e.textContent.replace(/\s+/g, ' ').replace(/▾/, '').trim()).join('|');
+    switchSection('credito'); switchCreditoTab('calc');
+    for (let k = 0; k < 120 && !(CP_DOC && CP_DATA.length); k++) await new Promise(r => setTimeout(r, 250));
+    out.bonos = CP_DATA.length;
+    CR.tipos = ['PROV']; crSetTipo('ON');
+    out.ambos = CR.tipos.join('+');
+    crSetTipo('PROV'); crSetTipo('ON');
+    out.ultimo = CR.tipos.join('+');
+    crSetTipo('PROV');
+    out.filtros = ['sector', 'rating'].every(k => !document.getElementById('cr-fr-' + k).hidden
+      && document.querySelectorAll('#cr-fr-' + k + ' .cr-b').length > 1);
+    out.conteos = document.querySelectorAll('#cr-filtros .cr-ops .n, #cr-familias .n, #cr-emi-ops .n').length;
+    try { out.archivo = (await croDbLeer('fecha')).length; } catch (e) { out.archivo = 'error: ' + (e.message || e); }
+    const pedido = () => { const p = marcoPedido(); return p ? p.vista + '|' + p.moneda : '-'; };
+    switchCreditoTab('fci'); out.fondos = [pedido()];
+    switchCreditoTab('lic'); out.lic = pedido();
+    switchSection('pesos'); switchTab('fondos'); out.fondos.push(pedido());
+    switchSection('usd'); switchUsdTab('usd-fondos'); out.fondos.push(pedido());
+    switchSection('ons'); switchOnsTab('fci'); out.fondos.push(pedido());
+    switchSection('pesos'); switchTab('breakeven');
+    out.sale = pedido();
+    return out;
+  });
+  check(cr.barra === 'Calculadoras|Operaciones|Licitaciones|Fondos|Proyecciones|Calendario',
+        'Crédito $ tiene Calculadoras, Operaciones, Licitaciones, Fondos, Proyecciones y Calendario', cr.barra);
+  check(cr.bonos > 50 && cr.ambos === 'PROV+ON' && cr.ultimo === 'ON',
+        'Crédito $: PROV y ON se eligen juntos, y siempre queda uno', JSON.stringify(cr));
+  check(cr.filtros && cr.conteos === 0, 'Crédito $: filtros de sector y rating, sin conteos de bonos', JSON.stringify(cr));
+  check(typeof cr.archivo === 'number', 'Crédito $: el archivo de ruedas de Operaciones se lee sin sesión', String(cr.archivo));
+  check(cr.fondos.join(' ') === 'fci|ARS fci|ARS fci|USD fci|USD' && cr.lic === 'lic|ARS' && cr.sale === '-',
+        'Fondos es la misma solapa desde las cuatro secciones; Licitaciones de Crédito $ va en pesos', JSON.stringify(cr));
 
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.

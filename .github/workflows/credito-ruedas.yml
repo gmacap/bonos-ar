@@ -1,0 +1,47 @@
+name: Crédito $ · archivo de ruedas
+
+# Completa la tabla credito_ruedas (supabase/credito.sql) con las ruedas
+# cerradas de los bonos de Crédito $ que falten: lee el histórico de BYMA con
+# el código de la app, le saca el ajuste por pagos y guarda el cierre, los
+# nominales y la TIR. Es lo que lee la solapa Operaciones de Crédito $.
+#
+# Idempotente: sólo inserta lo que no está, y lo guardado no se toca. Si un día
+# no corre, el siguiente completa lo que falte (BYMA guarda unas 100 ruedas).
+#
+# Sirve la app del propio commit, como el smoke test: así corre el código de
+# la rama, no el publicado.
+#
+# El push a dev con cambios en este archivo o en su script la corre una vez:
+# es como se hizo la carga inicial antes de que Crédito $ llegara a main. El
+# horario sólo corre desde main.
+on:
+  schedule:
+    - cron: '0 21 * * 1-5'    # 18:00 ART, lunes a viernes
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/credito-ruedas.yml
+      - .github/scripts/credito-ruedas.js
+
+jobs:
+  archivar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm install playwright && npx playwright install --with-deps chromium
+
+      - name: Servir el repo
+        run: python3 -m http.server 8000 --directory . &
+      - name: Esperar al servidor
+        run: for i in $(seq 1 20); do curl -sf http://localhost:8000/ >/dev/null && break || sleep 1; done
+
+      - name: Completar el archivo
+        run: node .github/scripts/credito-ruedas.js
+        env:
+          APP_URL: http://localhost:8000/
+          SUPABASE_BOT_EMAIL: ${{ secrets.SUPABASE_BOT_EMAIL }}
+          SUPABASE_BOT_PASSWORD: ${{ secrets.SUPABASE_BOT_PASSWORD }}
