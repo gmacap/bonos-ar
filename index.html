@@ -757,28 +757,91 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 .status-bar{position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);padding:4px 1.5rem;display:flex;align-items:center;gap:1.5rem;font-size:var(--fs11);color:var(--text3);z-index:200;}
 .status-dot{width:5px;height:5px;border-radius:50%;background:var(--accent);display:inline-block;margin-right:5px;}
 .no-rows{padding:3rem;text-align:center;color:var(--text3);font-size:var(--fs12);}
-/* Crédito $: bonos en pesos de provincias, municipios y empresas (ver cpRender) */
-.cp-chips{display:flex;gap:3px;flex-wrap:wrap;}
-.cp-chip{background:none;border:1px solid var(--border2);border-radius:3px;padding:2px 8px;font-family:var(--mono);font-size:var(--fs11);color:var(--text3);cursor:pointer;}
-.cp-chip:hover{color:var(--text2);}
-.cp-chip:focus-visible{outline:1px solid var(--accent2);outline-offset:1px;}
-.cp-chip.on{color:var(--accent);border-color:var(--accent2);}
-.cp-chip .n{margin-left:5px;font-size:var(--fs10);color:var(--text3);}
-.cp-sel{background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:3px 6px;font-family:var(--mono);font-size:var(--fs11);color:var(--text);outline:none;cursor:pointer;}
-.cp-indices{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;padding:6px 1.5rem;border-bottom:1px solid var(--border);font-size:var(--fs11);color:var(--text3);flex-shrink:0;}
-.cp-indices b{color:var(--text);font-weight:500;font-family:var(--mono);font-variant-numeric:tabular-nums;}
-#page-credito tr.cp-grupo td{background:var(--surface2);text-align:left;padding:7px 10px;height:auto;font-size:var(--fs11);color:var(--accent);letter-spacing:.05em;text-transform:uppercase;}
-#page-credito tr.cp-grupo td span{color:var(--text3);text-transform:none;letter-spacing:0;margin-left:10px;}
-#page-credito tr.cp-grupo:hover td{background:var(--surface2);}
-#page-credito td .cv{font-variant-numeric:tabular-nums;}
+/* Crédito $: bonos en pesos de provincias, municipios y empresas, con el formato de Crédito USD (ver cpRender) */
+#page-credito,#page-credito-ops{height:calc(100vh - var(--alto-barras));overflow:auto;}
+.cr-fx{display:flex;align-items:center;flex-wrap:wrap;row-gap:4px;min-height:28px;padding:5px 1.5rem;border-bottom:1px solid var(--border);background:var(--bg);font-size:var(--fs11);}
+.cr-fx>span{display:flex;align-items:center;gap:7px;padding:0 12px;border-right:1px solid var(--border2);white-space:nowrap;}
+.cr-fx>span:first-child{padding-left:0;}
+.cr-fx>span:last-child{border-right:none;margin-left:auto;}
+.cr-fx .n{font-size:var(--fs10);color:var(--text3);text-transform:uppercase;letter-spacing:.03em;}
+.cr-fx b{color:var(--accent);font-weight:400;font-family:var(--mono);font-variant-numeric:tabular-nums;}
+.cr-fx .f{color:var(--text3);font-size:var(--fs10);}
+.cr-panel{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 1.5rem;}
+.cr-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
+.cr-panel.plegado .cr-head{margin-bottom:0;}
+.cr-panel.plegado :is(.cr-sub,.cr-ctrl,.cr-graf,.cr-leyenda,[data-curva-sel]){display:none;}
+.cr-tit{font-size:var(--fs11);color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
+.cr-sub{font-size:var(--fs9);color:var(--text3);margin-top:2px;}
+.cr-head-der{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.cr-leyenda{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:var(--fs10);color:var(--text2);}
+.cr-leyenda i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle;}
+.cr-ctrl{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:-4px 0 8px;}
+.cr-g{display:flex;flex-wrap:wrap;gap:4px;align-items:center;}
+.cr-l{font-size:var(--fs9);color:var(--text3);letter-spacing:.08em;text-transform:uppercase;margin-right:4px;}
+.cr-graf{position:relative;height:250px;}
+.cr-b{font-family:var(--mono);font-size:var(--fs10);padding:3px 9px;border:1px solid transparent;background:none;color:var(--text3);border-radius:3px;cursor:pointer;white-space:nowrap;}
+.cr-b:hover:not(:disabled){color:var(--text);background:var(--surface2);}
+.cr-b.on{color:var(--accent);background:var(--accent-dim);border-color:var(--accent-dim);}
+.cr-b:disabled:not(.on){opacity:.35;cursor:not-allowed;}
+.cr-b .n{margin-left:6px;font-size:var(--fs9);color:var(--text3);}
+.cr-b:focus-visible,.cr-btn:focus-visible,.cr-dd-btn:focus-visible{outline:2px solid var(--info);outline-offset:2px;}
+.cr-tira{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:5px 1.5rem;background:var(--surface);border-bottom:1px solid var(--border);}
+.cr-filtros{background:var(--surface);border-bottom:1px solid var(--border);padding:8px 1.5rem;display:flex;flex-direction:column;gap:6px;}
+.cr-filtros.plegado .cr-frow{display:none;}
+.cr-frow{display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+.cr-frow[hidden]{display:none;}
+.cr-fl{font-size:var(--fs10);color:var(--text3);letter-spacing:.045em;text-transform:uppercase;min-width:120px;flex-shrink:0;}
+.cr-ops{display:inline-flex;gap:5px;flex-wrap:wrap;}
+.cr-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+.cr-chips:empty{display:none;}
+.cr-chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:var(--fs10);background:color-mix(in srgb,var(--accent) 10%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent);border-radius:4px;padding:3px 4px 3px 9px;}
+.cr-chip .k{color:var(--text3);}
+.cr-chip button{background:none;border:0;color:inherit;cursor:pointer;font-size:var(--fs12);line-height:1;padding:0 4px;border-radius:50%;}
+.cr-chip button:hover{background:color-mix(in srgb,var(--accent) 25%,transparent);}
+.cr-chip-clr{font-family:var(--mono);font-size:var(--fs9);color:var(--text3);background:none;border:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px;padding:3px 4px;}
+.cr-chip-clr:hover{color:var(--danger);}
+.cr-fbottom{display:flex;align-items:center;gap:9px;flex-wrap:wrap;}
+.cr-btn{padding:5px 12px;font-size:var(--fs11);font-family:var(--mono);border-radius:4px;border:1px solid var(--border2);background:none;color:var(--text2);cursor:pointer;white-space:nowrap;}
+.cr-btn:hover{color:var(--text);border-color:var(--text3);}
+.cr-btn .n{color:var(--accent);}
+.cr-btn-chico{padding:3px 9px;font-size:var(--fs10);}
+.cr-srch{font-family:var(--mono);font-size:var(--fs12);padding:5px 9px;border:1px solid var(--border2);background:var(--surface2);color:var(--text);border-radius:4px;outline:none;width:210px;}
+.cr-srch::placeholder{color:var(--text3);}
+.cr-srch:focus{border-color:var(--accent);}
+.cr-cnt{font-size:var(--fs11);color:var(--text3);white-space:nowrap;margin-left:auto;}
+.cr-cnt b{color:var(--accent);font-weight:400;}
+.cr-dd,.cr-cols{position:relative;display:inline-block;}
+.cr-dd-btn{font-family:var(--mono);font-size:var(--fs11);background:var(--surface2);border:1px solid var(--border2);border-radius:3px;padding:3px 8px;color:var(--text);cursor:pointer;white-space:nowrap;}
+.cr-dd-btn:hover{border-color:var(--text3);}
+.cr-dd-btn.sel{border-color:var(--accent);color:var(--accent);}
+.cr-menu{display:none;position:absolute;top:calc(100% + 5px);left:0;z-index:60;background:var(--surface2);border:1px solid var(--border2);border-radius:4px;padding:6px 0;min-width:240px;max-height:300px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.45);}
+.cr-menu.open{display:block;}
+.cr-cols .cr-menu.open{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:8px;}
+.cr-menu input[type=text]{display:block;margin:4px 8px 6px;padding:4px 8px;font-family:var(--mono);font-size:var(--fs10);background:var(--surface2);border:1px solid var(--border2);border-radius:3px;color:var(--text);outline:none;width:calc(100% - 16px);box-sizing:border-box;}
+.cr-opt{display:flex;align-items:center;gap:7px;padding:4px 12px;font-family:var(--mono);font-size:var(--fs10);color:var(--text2);cursor:pointer;white-space:nowrap;}
+.cr-opt:hover{background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--text);}
+.cr-opt input{accent-color:var(--accent);margin:0;}
+.cr-opt .n{margin-left:auto;padding-left:10px;color:var(--text3);}
+.cr-menu-clr{display:block;width:100%;text-align:center;padding:5px 12px 4px;font-family:var(--mono);font-size:var(--fs9);color:var(--text3);cursor:pointer;border:0;border-top:1px solid var(--border);margin-top:4px;background:none;}
+.cr-menu-clr:hover{color:var(--danger);}
+#page-credito table.cr-tabla{min-width:980px;}
+#page-credito table.cr-tabla thead th{position:sticky;top:0;z-index:3;background:var(--surface2);box-shadow:inset 0 -1px 0 var(--border2);}
+#page-credito table.cr-tabla td .cv{font-variant-numeric:tabular-nums;}
 .cp-emisor{color:var(--text2);font-size:var(--fs12);white-space:nowrap;}
 .cp-tipo{color:var(--text3);font-size:var(--fs10);margin-left:6px;white-space:nowrap;}
 .cp-sup{color:var(--warn);margin-left:5px;font-size:var(--fs9);cursor:help;}
 .cp-proy{color:var(--text3);font-size:var(--fs9);margin-left:4px;}
-#page-credito tr.cp-det{background:var(--surface)!important;}
-#page-credito tr.cp-det>td{height:auto;text-align:left;padding:12px 1.5rem 16px;font-size:var(--fs12);}
-.cp-det-grid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.6fr);gap:24px;align-items:start;}
-@media (max-width:900px){.cp-det-grid{grid-template-columns:1fr;}}
+.cr-lado{position:fixed;top:calc(var(--alto-barras) + 15px*(var(--esc) - 1));right:0;bottom:24px;width:min(620px,94vw);background:var(--surface);border-left:1px solid var(--border2);z-index:150;transform:translateX(100%);visibility:hidden;transition:transform .25s ease,visibility 0s linear .25s;display:flex;flex-direction:column;box-shadow:-8px 0 24px rgba(0,0,0,.25);}
+.cr-lado.open{transform:translateX(0);visibility:visible;transition:transform .25s ease;}
+@media (prefers-reduced-motion:reduce){.cr-lado,.cr-lado.open{transition:none;}}
+.cr-lado-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);}
+.cr-lado-tit{font-family:var(--mono);font-size:calc(17px*var(--esc));color:var(--accent2);font-weight:500;letter-spacing:.03em;}
+.cr-lado-sub{font-size:var(--fs11);color:var(--text3);margin-top:3px;}
+.cr-lado-cuerpo{flex:1;overflow:auto;padding:12px 16px 20px;font-size:var(--fs12);display:flex;flex-direction:column;gap:14px;}
+.cr-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+.cr-kpi{background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:7px 10px;}
+.cr-kpi .l{font-size:var(--fs9);color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
+.cr-kpi .v{font-family:var(--mono);font-size:var(--fs13);color:var(--text);margin-top:2px;font-variant-numeric:tabular-nums;}
 .cp-cond{margin:0;font-size:var(--fs11);color:var(--text2);line-height:1.75;}
 .cp-cond dt{color:var(--text3);float:left;width:118px;clear:left;}
 .cp-cond dd{margin:0 0 0 126px;}
@@ -792,7 +855,41 @@ table.cp-flujos{width:auto;min-width:0;border-collapse:collapse;font-family:var(
 .cp-flujos th{padding:3px 10px;font-size:var(--fs9);cursor:default;}
 .cp-flujos td{height:auto;padding:2px 10px;font-size:var(--fs11);font-variant-numeric:tabular-nums;}
 .cp-flujos tbody tr:nth-child(even){background:none;}
-.cp-pie{display:flex;flex-wrap:wrap;gap:6px 18px;padding:6px 1.5rem;border-top:1px solid var(--border);font-size:var(--fs10);color:var(--text3);flex-shrink:0;}
+.cp-pie{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 1.5rem 34px;border-top:1px solid var(--border);font-size:var(--fs10);color:var(--text3);}
+/* Crédito $ · Operaciones, con el formato de la de Crédito USD */
+.cro-pag{padding:12px 1.5rem 40px;display:flex;flex-direction:column;gap:12px;}
+.cro-h{font-family:var(--serif);font-style:italic;font-weight:300;font-size:calc(19px*var(--esc));color:var(--accent);margin:2px 0 0;}
+.cro-h2{font-family:var(--serif);font-style:italic;font-weight:300;font-size:calc(17px*var(--esc));color:var(--accent);margin:6px 0 0;}
+.cro-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:var(--fs12);}
+.cro-bar label{display:inline-flex;align-items:center;gap:6px;color:var(--text2);}
+.cro-bar input[type=date],.cro-bar select,.cro-ctrl select{background:var(--surface2);border:1px solid var(--border2);border-radius:4px;color:var(--text);font-family:var(--mono);font-size:var(--fs11);padding:4px 8px;}
+.cro-et{font-size:var(--fs10);color:var(--text3);letter-spacing:.05em;text-transform:uppercase;}
+.cro-nota{font-size:var(--fs10);color:var(--text3);}
+.cro-estado{font-size:var(--fs11);color:var(--text3);}
+.cro-kpis{display:flex;border:1px solid var(--border2);border-radius:4px;}
+.cro-kpis .c{padding:4px 12px;border-right:1px solid var(--border2);text-align:center;}
+.cro-kpis .c:last-child{border-right:0;}
+.cro-kpis .l{font-size:var(--fs9);color:var(--text3);text-transform:uppercase;letter-spacing:.05em;}
+.cro-kpis .v{font-family:var(--mono);font-size:var(--fs12);color:var(--text);}
+.cro-subtabs{display:flex;gap:2px;border-bottom:1px solid var(--border);}
+.cro-tab{padding:7px 16px;font-size:var(--fs11);font-family:var(--mono);color:var(--text3);cursor:pointer;border:none;border-bottom:2px solid transparent;background:none;text-transform:uppercase;letter-spacing:.05em;}
+.cro-tab:hover{color:var(--text2);}
+.cro-tab.active{color:var(--accent);border-bottom-color:var(--accent);}
+.cro-serie{display:grid;grid-template-columns:220px 1fr;gap:12px;}
+@media (max-width:800px){.cro-serie{grid-template-columns:1fr;}}
+.cro-ctrl{border:1px solid var(--border);border-radius:4px;padding:10px;display:flex;flex-direction:column;gap:6px;font-size:var(--fs11);color:var(--text2);align-self:start;}
+.cro-ctrl-tit{color:var(--text);font-size:var(--fs11);}
+.cro-radio{display:flex;align-items:center;gap:6px;cursor:pointer;}
+.cro-radio input{accent-color:var(--accent);margin:0;}
+.cro-max{display:flex;flex-direction:column;gap:4px;margin-top:6px;color:var(--text2);}
+.cro-graf{position:relative;height:340px;border:1px solid var(--border);border-radius:4px;padding:8px;}
+.cro-vacia{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text3);font-size:var(--fs12);}
+.cro-vacia[hidden]{display:none;}
+table.cro-res,table.cro-lista{min-width:0;}
+table.cro-res td,table.cro-lista td{padding:6px 10px;font-family:var(--mono);font-size:var(--fs11);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
+table.cro-res .cro-m{display:block;font-size:var(--fs9);color:var(--text3);}
+table.cro-res tr.cro-tot td{border-top:1px solid var(--border2);color:var(--text);}
+table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surface2);}
 
 .cer-workspace{display:flex;flex:1;min-height:0;overflow:hidden;}
 
@@ -925,6 +1022,7 @@ table.cp-flujos{width:auto;min-width:0;border-collapse:collapse;font-family:var(
       <button class="nav-tab" role="menuitem" id="nav-series-ars" onclick="switchTab('series-ars')">Series</button>
     </div>
   </div>
+  <button class="nav-tab" id="nav-fondos" onclick="switchTab('fondos')">Fondos</button>
   <button class="nav-tab" id="nav-proyecciones" onclick="switchTab('proyecciones')">Proyecciones</button>
   <button class="nav-tab nav-equipo" id="nav-mesa" onclick="switchTab('mesa')" style="display:none">Riesgo</button>
   <button class="nav-tab nav-equipo" id="nav-comentario" onclick="switchTab('comentario')" style="display:none">Comentario</button>
@@ -970,6 +1068,7 @@ table.cp-flujos{width:auto;min-width:0;border-collapse:collapse;font-family:var(
       <button class="nav-tab" role="menuitem" id="nav-usd-series" onclick="switchUsdTab('usd-series')">Series</button>
     </div>
   </div>
+  <button class="nav-tab" id="nav-usd-fondos" onclick="switchUsdTab('usd-fondos')">Fondos</button>
   <button class="nav-tab" id="nav-usd-proyecciones" onclick="switchUsdTab('usd-proyecciones')">Proyecciones</button>
   <button class="nav-tab nav-equipo" id="nav-usd-mesa" onclick="switchUsdTab('usd-mesa')" style="display:none">Riesgo</button>
   <button class="nav-tab nav-equipo" id="nav-usd-comentario" onclick="switchUsdTab('usd-comentario')" style="display:none">Comentario</button>
@@ -1003,7 +1102,10 @@ table.cp-flujos{width:auto;min-width:0;border-collapse:collapse;font-family:var(
   </div>
 </nav>
 <nav class="nav" id="nav-credito" style="display:none">
-  <button class="nav-tab active" id="nav-credito-calc" onclick="switchCreditoTab('calc')">Calculadora</button>
+  <button class="nav-tab active" id="nav-credito-calc" onclick="switchCreditoTab('calc')">Calculadoras</button>
+  <button class="nav-tab" id="nav-credito-ops" onclick="switchCreditoTab('ops')">Operaciones</button>
+  <button class="nav-tab" id="nav-credito-lic" onclick="switchCreditoTab('lic')">Licitaciones</button>
+  <button class="nav-tab" id="nav-credito-fci" onclick="switchCreditoTab('fci')">Fondos</button>
   <button class="nav-tab" id="nav-credito-proyecciones" onclick="switchCreditoTab('proyecciones')">Proyecciones</button>
   <div class="nav-grupo" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
     <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Calendario<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
@@ -1094,32 +1196,119 @@ table.cp-flujos{width:auto;min-width:0;border-collapse:collapse;font-family:var(
 </div>
 
 <div id="page-ons" style="display:none;padding:2rem 1.5rem;font-size:var(--fs12);color:var(--text3)"></div>
-<!-- Crédito $: bonos en pesos de provincias, municipios y empresas (ver cpRender) -->
-<div id="page-credito" style="display:none;height:calc(100vh - var(--alto-barras));overflow:hidden;flex-direction:column;">
-  <div class="pane-toolbar" style="flex-wrap:wrap">
-    <span class="pane-title" style="margin-right:6px">Crédito $</span>
-    <div class="cp-chips" id="cp-chips"></div>
-    <select id="cp-tipo" class="cp-sel" onchange="cpRender()" aria-label="Tipo de emisor">
-      <option value="todos">Todos los emisores</option>
-      <option value="Provincia">Provincias</option>
-      <option value="Muni">Ciudad y municipios</option>
-      <option value="Corporativo">Empresas</option>
-    </select>
-    <input type="text" id="cp-buscar" class="search-box" placeholder="Ticker o emisor…" oninput="cpRender()" aria-label="Buscar ticker o emisor">
-    <label class="chk"><input type="checkbox" id="cp-con-precio" onchange="cpRender()"> sólo con precio</label>
-    <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
-      <span class="api-status" id="cp-estado"></span>
-      <button class="btn" onclick="cpPrecios(true)">↻ Precios</button>
+<!-- Crédito $: bonos en pesos de provincias, municipios y empresas, con el formato de Crédito USD (ver cpRender) -->
+<div id="page-credito" style="display:none">
+  <div class="cr-fx" id="cp-indices"></div>
+  <div class="cr-panel" id="cr-panel">
+    <div class="cr-head">
+      <div><div class="cr-tit">Curva de rendimientos · TIR vs Duration</div><div class="cr-sub" id="cr-sub"></div></div>
+      <div class="cr-head-der">
+        <div class="cr-leyenda" id="cr-leyenda"></div>
+        <span data-curva-sel="credito"></span>
+        <button type="button" class="cr-btn cr-btn-chico" onclick="crPng()" title="Exportar el gráfico a PNG">⤓ PNG</button>
+        <button type="button" class="cr-btn cr-btn-chico" id="cr-plegar" onclick="crPlegar()" aria-expanded="true" aria-label="Contraer o expandir el gráfico">▾</button>
+      </div>
+    </div>
+    <div class="cr-ctrl">
+      <div class="cr-g" role="group" aria-label="Curvas por" id="cr-dims"></div>
+      <div class="cr-g" role="group" aria-label="Curva soberana" id="cr-sobs"></div>
+    </div>
+    <div class="cr-graf"><canvas id="cr-canvas"></canvas></div>
+  </div>
+  <div class="cr-tira" id="cr-tipos" role="group" aria-label="Emisor"></div>
+  <div class="cr-tira" id="cr-familias" role="group" aria-label="Tipo de crédito"></div>
+  <div class="cr-filtros" id="cr-filtros">
+    <div class="cr-frow"><span class="cr-fl">Emisor</span>
+      <div class="cr-dd">
+        <button type="button" class="cr-dd-btn" id="cr-emi-btn" onclick="crMenu('cr-emi-menu',event)"><span>Todos</span> ▾</button>
+        <div class="cr-menu" id="cr-emi-menu">
+          <input type="text" id="cr-emi-q" placeholder="Buscar emisor…" oninput="cpRender()" aria-label="Buscar emisor">
+          <div id="cr-emi-ops"></div>
+          <button type="button" class="cr-menu-clr" onclick="CR.emis=[];crGuardar();cpRender()">✕ Limpiar selección</button>
+        </div>
+      </div>
+    </div>
+    <div class="cr-frow" id="cr-fr-ind"><span class="cr-fl">Índice</span><span class="cr-ops"></span></div>
+    <div class="cr-frow" id="cr-fr-sub"><span class="cr-fl">Emisor tipo</span><span class="cr-ops"></span></div>
+    <div class="cr-frow" id="cr-fr-anio"><span class="cr-fl">Vencimiento</span><span class="cr-ops"></span></div>
+    <div class="cr-frow" id="cr-fr-amort"><span class="cr-fl">Amortización</span><span class="cr-ops"></span></div>
+    <div class="cr-frow" id="cr-fr-px"><span class="cr-fl">Precio</span><span class="cr-ops"></span></div>
+    <div class="cr-chips" id="cr-chips"></div>
+    <div class="cr-fbottom">
+      <button type="button" class="cr-btn" id="cr-ftog" onclick="crPlegarFiltros()" aria-expanded="true">▾ Filtros</button>
+      <input type="text" class="cr-srch" id="cp-buscar" placeholder="Buscar ticker o emisor…" oninput="cpRender()" aria-label="Buscar ticker o emisor">
+      <div class="cr-cols">
+        <button type="button" class="cr-btn" onclick="crMenu('cr-cols-menu',event)">⚙ Columnas</button>
+        <div class="cr-menu" id="cr-cols-menu"></div>
+      </div>
+      <button type="button" class="cr-btn" onclick="crExcel()" title="Descargar la tabla como se ve: con los filtros, el orden y las columnas visibles">⬇ Excel</button>
+      <button type="button" class="cr-btn" onclick="cpPrecios(true)">↻ Precios</button>
+      <div class="cr-cnt">Mostrando <b id="cr-n">—</b> de <span id="cr-total">—</span></div>
     </div>
   </div>
-  <div class="cp-indices" id="cp-indices"></div>
-  <div class="table-scroll">
-    <table>
-      <thead id="cp-thead"></thead>
-      <tbody id="cp-tbody"><tr><td class="no-rows">Cargando…</td></tr></tbody>
-    </table>
-  </div>
+  <table class="cr-tabla">
+    <thead id="cp-thead"></thead>
+    <tbody id="cp-tbody"><tr><td class="no-rows">Cargando…</td></tr></tbody>
+  </table>
   <div class="cp-pie" id="cp-pie"></div>
+  <aside class="cr-lado" id="cr-lado" aria-hidden="true" aria-label="El bono">
+    <div class="cr-lado-head">
+      <div><div class="cr-lado-tit" id="cr-lado-tit"></div><div class="cr-lado-sub" id="cr-lado-sub"></div></div>
+      <button type="button" class="cr-btn" onclick="crCerrarLado()" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="cr-lado-cuerpo" id="cr-lado-cuerpo"></div>
+  </aside>
+</div>
+<!-- Crédito $ · Operaciones: el cierre y el monto de cada rueda en BYMA (ver croCargar) -->
+<div id="page-credito-ops" style="display:none">
+  <div class="cro-pag">
+    <h1 class="cro-h">Operaciones de Mercado · Crédito en pesos</h1>
+    <div class="cro-bar">
+      <span class="cro-et">Período (resumen y operaciones)</span>
+      <label>Desde <input type="date" id="cro-desde" onchange="croSet('desde',this.value)"></label>
+      <label>Hasta <input type="date" id="cro-hasta" onchange="croSet('hasta',this.value)"></label>
+      <div class="cro-kpis" id="cro-kpis"></div>
+    </div>
+    <div class="cro-estado" id="cro-estado">Leyendo el histórico de BYMA…</div>
+    <div id="cro-cuerpo" hidden>
+      <div class="cro-subtabs">
+        <button type="button" class="cro-tab active" id="cro-st-main" onclick="croTab('main')">Resumen y serie</button>
+        <button type="button" class="cro-tab" id="cro-st-list" onclick="croTab('list')">Operaciones</button>
+      </div>
+      <div id="cro-main">
+        <div class="cro-bar">
+          <span class="cro-et">Fuente</span>
+          <button type="button" class="cr-b on" disabled>BYMA Mercado</button>
+          <span class="cro-nota">Una fila por bono y rueda: el cierre y el monto del día. El bilateral y el MAE no publican estos bonos en pesos. BYMA ajusta los precios viejos por cada pago de cupón y amortización: acá se deshace ese ajuste, y las ruedas de los 4 días previos a cada pago no se usan.</span>
+        </div>
+        <h2 class="cro-h2">Serie de tiempo de la tasa</h2>
+        <div class="cro-bar">
+          <label>Cuadro <select id="cro-cuadro" onchange="croSet('cuadro',this.value)"></select></label>
+          <span><button type="button" class="cr-b" id="cro-m-tir" onclick="croSet('metrica','tir')">TIR</button><button type="button" class="cr-b" id="cro-m-tna" onclick="croSet('metrica','tna')">TNA</button></span>
+          <label>Desde <input type="date" id="cro-sDesde" onchange="croSet('sDesde',this.value)"></label>
+          <label>Hasta <input type="date" id="cro-sHasta" onchange="croSet('sHasta',this.value)"></label>
+          <button type="button" class="cr-btn cr-btn-chico" onclick="croPng()">⤓ PNG</button>
+        </div>
+        <div class="cro-serie">
+          <div class="cro-ctrl"><div class="cro-ctrl-tit">Desglosar por</div><div id="cro-dims"></div></div>
+          <div class="cro-graf"><canvas id="cro-canvas"></canvas><div class="cro-vacia" id="cro-serie-vacia" hidden>Sin operaciones de ese índice en el rango.</div></div>
+        </div>
+        <h2 class="cro-h2">Resumen del período</h2>
+        <div class="cro-subtabs" id="cro-res-tabs"></div>
+        <div id="cro-resumen"></div>
+      </div>
+      <div id="cro-list" hidden>
+        <div class="cro-bar">
+          <input type="text" class="cr-srch" id="cro-buscar" placeholder="Buscar ticker o emisor…" oninput="CRO.pag=0;croRender()" aria-label="Buscar ticker o emisor">
+          <button type="button" class="cr-btn cr-btn-chico" onclick="croPagina(-1)" aria-label="Página anterior">‹</button>
+          <span id="cro-pag" class="cro-et"></span>
+          <button type="button" class="cr-btn cr-btn-chico" onclick="croPagina(1)" aria-label="Página siguiente">›</button>
+          <button type="button" class="cr-btn" onclick="croExcel()">⬇ Excel</button>
+        </div>
+        <table class="cro-lista"><thead id="cro-thead"></thead><tbody id="cro-tbody"></tbody></table>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="workspace" id="lecap-workspace">
@@ -6559,13 +6748,13 @@ function comunAbrir(tab){
   else{projInit();proySubtabGo(projSubtab);}
 }
 const comunVisible=tab=>document.getElementById('page-'+tab).style.display==='block';
-const USD_TABS=['usd-resumen','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-mesa','usd-comentario'];
+const USD_TABS=['usd-resumen','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-mesa','usd-comentario','usd-fondos'];
 
 function hideAllPages(){
   const ids=['lecap-workspace','chart-area','page-cer','page-feriados',
     'page-proyecciones','page-breakeven','page-tamar','page-forwards',
     'page-dlk','page-sintetico','page-calendario','page-curvas-ars','page-series-ars',
-    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor','page-ons','page-credito'];
+    'page-comentario','page-dual','page-escenarios','page-run','page-pxcierre','page-descuento','page-fx','page-retornos','page-cartera','page-mesa','page-licitaciones','page-futuros','page-liquidez','page-sintusd','page-valor','page-ons','page-credito','page-credito-ops'];
   ids.forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   USD_TABS.forEach(t=>{const p=document.getElementById('page-'+t);if(p)p.style.display='none';});
 }
@@ -6584,7 +6773,7 @@ var ONS_ADMIN=false,ONS_TIMER=null;
 const onsDecir=m=>{if(onsLista)onsMarco.contentWindow.postMessage(m,'*');};
 function onsCargar(){
   if(onsMarco)return;
-  document.getElementById('page-ons').textContent='Cargando Crédito USD…';
+  document.getElementById('page-ons').textContent='Cargando…';
   onsMarco=document.createElement('iframe');
   onsMarco.id='ons-marco';onsMarco.title='Crédito USD';onsMarco.src=ONS_URL;
   // Terminó de cargar y no avisó: lo que vino no es la página de ONs (un 404, sin
@@ -6592,14 +6781,32 @@ function onsCargar(){
   onsMarco.onload=()=>setTimeout(()=>{
     if(onsLista)return;
     onsMarco.remove();onsMarco=null;
-    document.getElementById('page-ons').textContent='No se pudo abrir Crédito USD. Probá de nuevo en un rato.';
+    document.getElementById('page-ons').textContent='No se pudo abrir esta solapa, que es la página de Crédito USD. Probá de nuevo en un rato.';
     if(ONS_PIDE){ONS_FALLO=Date.now();cartRepintarTodo();onsCurvaRepintar();}
   },500);
   document.body.appendChild(onsMarco);
 }
-// Se ve el marco sólo en una vista de ONs, y no en las solapas comunes.
+// El marco muestra las vistas de Crédito USD y, para las otras secciones, Licitaciones (la de
+// Crédito $ con las licitaciones en pesos) y Fondos, que es la misma página en las cuatro.
+// Lo que tiene que mostrar ahora, o null si no se ve.
+function marcoPedido(){
+  if(currentSection==='ons')return TABS_COMUNES.includes(currentOnsTab)?null:{vista:currentOnsTab,moneda:'USD'};
+  if(currentSection==='credito')return currentCreditoTab==='lic'||currentCreditoTab==='fci'?{vista:currentCreditoTab,moneda:'ARS'}:null;
+  if(currentSection==='pesos')return currentTab==='fondos'?{vista:'fci',moneda:'ARS'}:null;
+  if(currentSection==='usd')return currentUsdTab==='usd-fondos'?{vista:'fci',moneda:'USD'}:null;
+  return null;
+}
+// Lo último que se le pidió al marco: la página arranca en la calculadora de Crédito USD.
+var MARCO_VISTA='calc|USD',MARCO_TS=0;
+function marcoPedir(p){
+  const k=p.vista+'|'+p.moneda;
+  if(!onsLista||k===MARCO_VISTA)return;
+  MARCO_VISTA=k;MARCO_TS=Date.now();
+  onsDecir({ons:'vista',vista:p.vista,moneda:p.moneda});
+}
 function onsMostrar(){
-  const ver=currentSection==='ons'&&!TABS_COMUNES.includes(currentOnsTab)&&onsLista;
+  const p=marcoPedido(),ver=!!p&&onsLista;
+  if(ver)marcoPedir(p);
   if(ver===document.body.classList.contains('en-ons'))return;
   document.body.classList.toggle('en-ons',ver);
   // Para que el teclado (bajar la página, buscar) vaya a lo que se está viendo.
@@ -6613,7 +6820,7 @@ function switchOnsTab(tab){
   currentOnsTab=tab;
   navMenuCerrar();hideAllPages();onsMarcarTab();
   if(TABS_COMUNES.includes(tab))comunAbrir(tab);
-  else{document.getElementById('page-ons').style.display='block';onsCargar();onsDecir({ons:'vista',vista:tab});}
+  else{document.getElementById('page-ons').style.display='block';onsCargar();}
   onsMostrar();
 }
 function onsBarra(d){
@@ -6627,15 +6834,20 @@ function onsBarra(d){
     b.onclick=()=>{navMenuCerrar();if(TABS_COMUNES.includes(currentOnsTab))switchOnsTab(d.vista);onsDecir({ons:'boton',i:q.i});};
     return b;
   }));
-  // La vista también cambia desde adentro (un enlace de Operaciones a la calculadora).
-  if(!TABS_COMUNES.includes(currentOnsTab)&&d.vista!==currentOnsTab){currentOnsTab=d.vista;if(currentSection==='ons')onsMarcarTab();}
+  // La vista también cambia desde adentro: un enlace de Operaciones, de Licitaciones o de
+  // Fondos a la calculadora. Lo de otra sección se abre en Crédito USD. Lo que llega justo
+  // después de pedir una vista puede ser de antes del pedido: se espera un momento.
+  const p=marcoPedido();
+  if(p&&d.vista&&d.vista!==p.vista&&Date.now()-MARCO_TS>1500){
+    MARCO_VISTA=d.vista+'|USD';currentOnsTab=d.vista;
+    if(currentSection==='ons')onsMarcarTab();else switchSection('ons');
+  }
   if(comunVisible('feriados'))ferRender();
 }
 window.addEventListener('message',e=>{
   if(!onsMarco||e.source!==onsMarco.contentWindow||!e.data)return;
   if(e.data.ons==='lista'){
-    onsLista=true;onsMostrar();onsCompartir();
-    if(currentOnsTab!=='calc'&&!TABS_COMUNES.includes(currentOnsTab))onsDecir({ons:'vista',vista:currentOnsTab});
+    onsLista=true;MARCO_VISTA='calc|USD';onsMostrar();onsCompartir();
     if(ONS_PIDE)onsDecir({ons:'datos'});
   }
   if(e.data.ons==='estado')onsBarra(e.data);
@@ -6826,8 +7038,11 @@ function switchUsdTab(tab){
     if(p) p.style.display=t===tab?'block':'none';
   });
   navGruposSync();
-  document.getElementById('usd-subbar').style.display=comun?'none':'flex';   // la moneda no les cambia nada
+  document.getElementById('usd-subbar').style.display=comun||tab==='usd-fondos'?'none':'flex';   // la moneda no les cambia nada
   if(comun)comunAbrir(comun);
+  document.getElementById('page-ons').style.display=tab==='usd-fondos'?'block':'none';
+  if(tab==='usd-fondos')onsCargar();
+  onsMostrar();
   if(tab==='usd-resumen') usdResumenRender();
   if(tab==='usd-bopreales') bopInit();
   if(tab==='usd-globales') gloInit();
@@ -6879,6 +7094,9 @@ function switchTab(tab){
     cerRenderTabChart();
   } else if(TABS_COMUNES.includes(tab)){
     comunAbrir(tab);
+  } else if(tab==='fondos'){
+    document.getElementById('page-ons').style.display='block';
+    onsCargar();
   } else if(tab==='forwards'){
     document.getElementById('page-forwards').style.display='block';
     fwdRecalc();
@@ -6963,6 +7181,7 @@ function switchTab(tab){
     document.getElementById('page-comentario').style.display='block';
     briefInit('ars');
   }
+  onsMostrar();
 }
 
 // ══════════════════════════════════════════════════════════════ CER DATA & STATE
@@ -36220,9 +36439,11 @@ function cpMarcarTab(){
 function switchCreditoTab(tab){
   currentCreditoTab=tab;
   navMenuCerrar();hideAllPages();cpMarcarTab();
-  if(TABS_COMUNES.includes(tab)){comunAbrir(tab);return;}
-  document.getElementById('page-credito').style.display='flex';
-  cpAbrir();
+  if(TABS_COMUNES.includes(tab))comunAbrir(tab);
+  else if(tab==='lic'||tab==='fci'){document.getElementById('page-ons').style.display='block';onsCargar();}
+  else if(tab==='ops'){document.getElementById('page-credito-ops').style.display='block';croAbrir();}
+  else{document.getElementById('page-credito').style.display='block';cpAbrir();}
+  onsMostrar();
 }
 function cpEstado(txt,cls){
   const el=document.getElementById('cp-estado');
@@ -36378,7 +36599,7 @@ function cpUnidad(b,liq){
 // ── Curva soberana ───────────────────────────────────────────────────────────
 function cpCurva(src){
   return(src||[]).filter(r=>r&&r.dias>0&&r.precio>0&&isFinite(r.tir)&&isFinite(r.modDuration)&&r.modDuration>0.02)
-    .map(r=>[r.modDuration,r.tir]).sort((a,b)=>a[0]-b[0]);
+    .map(r=>[r.modDuration,r.tir,r.ticker]).sort((a,b)=>a[0]-b[0]);
 }
 function cpInterp(pts,x){
   if(pts.length<2)return null;
@@ -36399,9 +36620,10 @@ function cpPrecio(b){
   const p=CP_PX.get(b.ticker);
   return p?{...p}:{precio:null,fuente:null,bid:null,ask:null,pct:null};
 }
-function cpCalcular(b,ctx){
+// `px`, para calcular con otro precio: el de cierre de una rueda vieja en Operaciones.
+function cpCalcular(b,ctx,px){
   const liq=ctx.liq,o={...b,dias:Math.max(0,diasAlPago(liq,parseDate(b.vto)))};
-  Object.assign(o,cpPrecio(b));
+  Object.assign(o,px||cpPrecio(b));
   if(o.dias<=0)return o;
   const fl=cpFlujos(b,ctx);
   if(!fl){o.sinIndice=true;return o;}
@@ -36518,7 +36740,21 @@ function cpFijar(){
 }
 
 // ── Pantalla ─────────────────────────────────────────────────────────────────
-function cpEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+// El formato es el de Crédito USD: arriba los índices; la curva TIR vs duration; el tipo de
+// emisor (PROV · ON) y, debajo, la familia (tasa fija, CER/UVA, TAMAR/BADLAR); los filtros y
+// la tabla. El bono se abre en un panel al costado, como la calculadora de Crédito USD.
+var CR_LS='bonosAR_credito_vista_v1';
+var CR_TIPOS=[['PROV','PROV · Provincias','Provincias, Ciudad de Buenos Aires y municipios'],['ON','ON · Obligaciones negociables','Empresas']];
+var CR_FAMS=[['Fija','Tasa fija',['Fija']],['CER','CER / UVA',['CER','UVA']],['TAMAR','TAMAR / BADLAR',['TAMAR','BADLAR']]];
+var CR={tipo:'PROV',fam:'TAMAR',emis:[],ind:'todos',sub:'todos',anio:'todos',amort:'todos',px:'todos',
+  dim:'',sob:true,plegado:false,fPlegados:false,ocultas:['var','paridad','vt']};
+try{const g=JSON.parse(localStorage.getItem(CR_LS)||'{}');if(g&&typeof g==='object')Object.assign(CR,g);}catch(e){}
+if(!Array.isArray(CR.emis))CR.emis=[];
+if(!Array.isArray(CR.ocultas))CR.ocultas=[];
+function crGuardar(){try{localStorage.setItem(CR_LS,JSON.stringify(CR));}catch(e){}}
+var CR_CHART=null,CP_ESTADO={txt:'',cls:''};
+
+function cpEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const cpF=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4):'—';
 const cpN=(v,d=2)=>v!=null&&isFinite(v)?v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
 function cpCond(b){
@@ -36534,34 +36770,153 @@ function cpFrecuencia(b){
   const g=p.slice(1).map((f,i)=>diasACT(parseDate(p[i]),parseDate(f))).sort((a,b)=>a-b)[Math.floor((p.length-1)/2)];
   return g<45?'mensual':g<120?'trimestral':g<240?'semestral':'anual';
 }
-function cpTipoOk(r,t){
-  return t==='todos'||(t==='Muni'?(r.tipo==='Ciudad'||r.tipo==='Municipio'):r.tipo===t);
+// Con un precio viejo o una punta suelta la TIR no tiene sentido: se marca para revisarlo
+// y no se dibuja en la curva.
+function crDudosa(r){
+  return r.precio>0&&!r.sinIndice&&(r.tir==null||!isFinite(r.tir)||r.tir<0||r.tir>150||(r.spread!=null&&Math.abs(r.spread)>2500));
+}
+
+// ── Tipo, familia y filtros ──────────────────────────────────────────────────
+const crFam=f=>(CR_FAMS.find(x=>x[0]===f)||CR_FAMS[2])[2];
+const crEsProv=r=>r.tipo!=='Corporativo';
+const crAnio=r=>{const y=+String(r.vto).slice(0,4);return y>=2030?'2030+':String(y);};
+const crAmort=r=>(r.amort||[]).length>1?'cuotas':'bullet';
+var CR_FILTROS=[
+  {k:'ind',l:'Índice',v:r=>r.indice,ver:()=>crFam(CR.fam).length>1,txt:v=>CP_NOMBRE[v]||v,orden:CP_GRUPOS},
+  {k:'sub',l:'Emisor tipo',v:r=>r.tipo,ver:()=>CR.tipo==='PROV',orden:['Provincia','Ciudad','Municipio'],
+    txt:v=>({Provincia:'Provincias',Ciudad:'Ciudad de Buenos Aires',Municipio:'Municipios'})[v]||v},
+  {k:'anio',l:'Vencimiento',v:crAnio},
+  {k:'amort',l:'Amortización',v:crAmort,orden:['bullet','cuotas'],txt:v=>v==='bullet'?'Al vencimiento':'En cuotas'},
+  {k:'px',l:'Precio',v:r=>r.precio>0?'con':'sin',orden:['con','sin'],txt:v=>v==='con'?'Con precio':'Sin precio'},
+];
+function crBusca(r,q){return!q||r.ticker.toLowerCase().includes(q)||String(r.emisor).toLowerCase().includes(q);}
+// ¿Pasa los filtros? `salvo` deja uno afuera, para contar sus opciones.
+function crPasa(r,salvo){
+  if(salvo!=='emis'&&CR.emis.length&&!CR.emis.includes(r.emisor))return false;
+  return CR_FILTROS.every(f=>f.k===salvo||CR[f.k]==='todos'||(f.ver&&!f.ver())||f.v(r)===CR[f.k]);
+}
+// Los vivos del tipo y la familia elegidos.
+function crBase(){
+  const inds=crFam(CR.fam);
+  return CP_DATA.filter(r=>r.dias>0&&(CR.tipo==='PROV')===crEsProv(r)&&inds.includes(r.indice));
+}
+function crSetTipo(t){if(CR.tipo===t)return;CR.tipo=t;CR.emis=[];CR.sub='todos';CP_ABIERTO=null;crGuardar();cpRender();}
+function crSetFam(f){if(CR.fam===f)return;CR.fam=f;CR.ind='todos';CP_ABIERTO=null;crGuardar();cpRender();}
+function crFiltro(k,v){CR[k]=v;crGuardar();cpRender();}
+function crLimpiar(){CR.emis=[];CR_FILTROS.forEach(f=>{CR[f.k]='todos';});const q=document.getElementById('cp-buscar');if(q)q.value='';crGuardar();cpRender();}
+function crQuitar(k,v){
+  if(k==='emis')CR.emis=CR.emis.filter(e=>e!==v);
+  else if(k==='q'){const q=document.getElementById('cp-buscar');if(q)q.value='';}
+  else CR[k]='todos';
+  crGuardar();cpRender();
+}
+function crPlegarFiltros(){CR.fPlegados=!CR.fPlegados;crGuardar();cpRender();}
+function crPintarTiras(){
+  document.getElementById('cr-tipos').innerHTML=CR_TIPOS.map(([k,t,ti])=>
+    `<button type="button" class="cr-b${CR.tipo===k?' on':''}" onclick="crSetTipo('${k}')" title="${cpEsc(ti)}">${t}</button>`).join('');
+  const vivos=CP_DATA.filter(r=>r.dias>0&&(CR.tipo==='PROV')===crEsProv(r));
+  document.getElementById('cr-familias').innerHTML=CR_FAMS.map(([k,t,inds])=>{
+    const n=vivos.filter(r=>inds.includes(r.indice)).length;
+    return`<button type="button" class="cr-b${CR.fam===k?' on':''}" onclick="crSetFam('${k}')"${n?'':' disabled title="Sin bonos de este tipo"'}>${t}<span class="n">${n}</span></button>`;
+  }).join('');
+}
+function crPintarFiltros(base,q){
+  for(const f of CR_FILTROS){
+    const row=document.getElementById('cr-fr-'+f.k);
+    if(!row)continue;
+    const vis=!f.ver||f.ver();
+    row.hidden=!vis;
+    if(!vis)continue;
+    const vals=[...new Set(base.map(f.v))];
+    vals.sort((a,b)=>f.orden?f.orden.indexOf(a)-f.orden.indexOf(b):String(a).localeCompare(String(b)));
+    if(CR[f.k]!=='todos'&&!vals.includes(CR[f.k]))CR[f.k]='todos';
+    const n={};
+    base.filter(r=>crBusca(r,q)&&crPasa(r,f.k)).forEach(r=>{const v=f.v(r);n[v]=(n[v]||0)+1;});
+    row.querySelector('.cr-ops').innerHTML=[['todos','Todos'],...vals.map(v=>[v,f.txt?f.txt(v):v])].map(([v,t])=>
+      `<button type="button" class="cr-b${CR[f.k]===v?' on':''}" onclick="crFiltro('${f.k}','${v}')">${cpEsc(t)}${v!=='todos'?`<span class="n">${n[v]||0}</span>`:''}</button>`).join('');
+  }
+  const todos=[...new Set(base.map(r=>r.emisor))].sort((a,b)=>a.localeCompare(b,'es'));
+  CR.emis=CR.emis.filter(e=>todos.includes(e));
+  const ne={};
+  base.filter(r=>crBusca(r,q)&&crPasa(r,'emis')).forEach(r=>{ne[r.emisor]=(ne[r.emisor]||0)+1;});
+  const btn=document.getElementById('cr-emi-btn');
+  btn.querySelector('span').textContent=!CR.emis.length?'Todos':CR.emis.length===1?CR.emis[0]:CR.emis.length+' emisores';
+  btn.classList.toggle('sel',CR.emis.length>0);
+  const t=(document.getElementById('cr-emi-q').value||'').trim().toLowerCase();
+  document.getElementById('cr-emi-ops').innerHTML=todos.filter(e=>!t||e.toLowerCase().includes(t)).map(e=>
+    `<label class="cr-opt"><input type="checkbox" value="${cpEsc(e)}"${CR.emis.includes(e)?' checked':''} onchange="crEmisor(this.value,this.checked)">${cpEsc(e)}<span class="n">${ne[e]||0}</span></label>`).join('')
+    ||'<div class="cr-opt">Ninguno</div>';
+  // Los filtros activos, como en Crédito USD: cada uno se saca con la cruz.
+  const ch=[];
+  CR.emis.forEach(e=>ch.push(['emis',e,'Emisor',e]));
+  CR_FILTROS.forEach(f=>{if(CR[f.k]!=='todos'&&(!f.ver||f.ver()))ch.push([f.k,CR[f.k],f.l,f.txt?f.txt(CR[f.k]):CR[f.k]]);});
+  if(q)ch.push(['q','','Busca',q]);
+  document.getElementById('cr-chips').innerHTML=ch.length?ch.map(([k,v,l,t])=>
+    `<span class="cr-chip"><span class="k">${cpEsc(l)}</span>${cpEsc(t)}<button type="button" onclick="crQuitar('${k}',this.dataset.v)" data-v="${cpEsc(v)}" aria-label="Sacar el filtro">×</button></span>`).join('')
+    +'<button type="button" class="cr-chip-clr" onclick="crLimpiar()">Limpiar filtros</button>':'';
+  const act=ch.length;
+  const tog=document.getElementById('cr-ftog');
+  tog.innerHTML=(CR.fPlegados?'▸':'▾')+' Filtros'+(act?` <span class="n">${act}</span>`:'');
+  tog.setAttribute('aria-expanded',CR.fPlegados?'false':'true');
+  document.getElementById('cr-filtros').classList.toggle('plegado',!!CR.fPlegados);
+}
+function crEmisor(e,on){
+  CR.emis=on?[...new Set([...CR.emis,e])]:CR.emis.filter(x=>x!==e);
+  crGuardar();cpRender();
+}
+function crMenu(id,ev){
+  if(ev)ev.stopPropagation();
+  const m=document.getElementById(id);
+  const abrir=!m.classList.contains('open');
+  document.querySelectorAll('#page-credito .cr-menu.open').forEach(x=>x.classList.remove('open'));
+  if(abrir){m.classList.add('open');const i=m.querySelector('input[type=text]');if(i)i.focus();}
+}
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#page-credito .cr-dd,#page-credito .cr-cols'))
+    document.querySelectorAll('#page-credito .cr-menu.open').forEach(x=>x.classList.remove('open'));
+});
+
+// ── Columnas ─────────────────────────────────────────────────────────────────
+var CP_COLS=[
+  {k:'ticker',t:'Ticker',al:'left',fijo:true},
+  {k:'emisor',t:'Emisor',al:'left'},
+  {k:'cond',t:'Condición',al:'left'},
+  {k:'vto',t:'Vto'},
+  {k:'residual',t:'Residual',ti:'Lo que queda del valor nominal, en % del original'},
+  {k:'precio',t:'Precio $',ti:'Cada 100 de valor nominal original (los UVA, cada 100 UVA). Clic para escribir uno a mano'},
+  {k:'var',t:'Var. día',ti:'Variación del precio en el día'},
+  {k:'tir',t:'TIR',ti:'Efectiva anual. Real en CER y UVA; en TAMAR y BADLAR, con el índice proyectado'},
+  {k:'tna',t:'TNA',ti:'12 × TEM, como en CER y TAMAR'},
+  {k:'md',t:'MD',ti:'Duration modificada, en años'},
+  {k:'margen',t:'Margen',fam:'TAMAR',ti:'TNA del bono menos la del índice de hoy (promedio de 5 días), las dos en 12 × TEM'},
+  {k:'spread',t:'Spread sob.',ti:'TIR menos la de la curva soberana a la misma duration: LECAP y BONCAP para fija, TAMAR y BADLAR; CER para CER y UVA'},
+  {k:'paridad',t:'Paridad',ti:'Precio sobre valor técnico'},
+  {k:'vt',t:'Valor técnico',ti:'Residual más intereses corridos, en pesos cada 100 de VN original'},
+  {k:'prox',t:'Próx. pago'},
+];
+const crColsDeFam=()=>CP_COLS.filter(c=>!c.fam||c.fam===CR.fam);
+const crColsVis=()=>crColsDeFam().filter(c=>c.fijo||!CR.ocultas.includes(c.k));
+function crCol(k,on){
+  CR.ocultas=on?CR.ocultas.filter(x=>x!==k):[...new Set([...CR.ocultas,k])];
+  crGuardar();cpRender();
+}
+function crPintarColsMenu(){
+  document.getElementById('cr-cols-menu').innerHTML=crColsDeFam().filter(c=>!c.fijo).map(c=>
+    `<label class="cr-opt"><input type="checkbox"${CR.ocultas.includes(c.k)?'':' checked'} onchange="crCol('${c.k}',this.checked)">${c.t}</label>`).join('');
 }
 function cpOrdenar(col){
   CP_ORDEN=CP_ORDEN.col===col?{col,asc:!CP_ORDEN.asc}:{col,asc:true};
   cpRender();
 }
-function cpFiltrar(f){CP_FILTRO=f;CP_ABIERTO=null;cpRender();}
-function cpAbrirFila(e,tk){
-  if(e.target.closest('input,button,.editable'))return;
-  CP_ABIERTO=CP_ABIERTO===tk?null:tk;cpRender();
-}
-var CP_COLS=[
-  ['ticker','Ticker','left'],['emisor','Emisor','left'],['cond','Condición','left'],['vto','Vto'],
-  ['residual','Residual','','Lo que queda del valor nominal, en % del original'],
-  ['precio','Precio $','','Cada 100 de valor nominal original. Clic para escribir uno a mano'],
-  ['tir','TIR','','Efectiva anual. Real en CER y UVA; en TAMAR y BADLAR, con el índice proyectado'],
-  ['tna','TNA','','12 × TEM, como en CER y TAMAR'],
-  ['md','MD','','Duration modificada, en años'],
-  ['margen','Margen','','TAMAR y BADLAR: TNA del bono menos la del índice de hoy (promedio de 5 días), las dos en 12 × TEM'],
-  ['spread','Spread sob.','','TIR menos la de la curva soberana a la misma duration: LECAP y BONCAP para fija, TAMAR y BADLAR; CER para CER y UVA'],
-  ['prox','Próx. pago'],
-];
 function cpValorOrden(r,c){
   if(c==='cond')return r.tasa||0;
   if(c==='prox')return r.prox?r.prox.f:'9999';
+  if(c==='var')return r.pct;
+  if(c==='vt')return r.vt!=null&&r.unidad?r.vt*r.unidad:null;
   return r[c];
 }
+
+// ── Tabla ────────────────────────────────────────────────────────────────────
 function cpRender(){
   if(!CP_DOC)return;
   const ctx=cpContexto();
@@ -36570,16 +36925,12 @@ function cpRender(){
     catch(e){console.warn('[crédito $]',b.ticker,e.message);return{...b,dias:1,error:e.message};}
   });
   cpPintarIndices(ctx);
+  crPintarTiras();
   const q=(document.getElementById('cp-buscar')?.value||'').trim().toLowerCase();
-  const tipo=document.getElementById('cp-tipo')?.value||'todos';
-  const soloPx=document.getElementById('cp-con-precio')?.checked;
-  const vivos=CP_DATA.filter(r=>r.dias>0&&cpTipoOk(r,tipo)
-    &&(!q||r.ticker.toLowerCase().includes(q)||String(r.emisor).toLowerCase().includes(q)));
-  // Las cantidades de cada índice, con el tipo de emisor y la búsqueda de ahora.
-  const cuenta=g=>vivos.filter(r=>g==='todos'||r.indice===g).length;
-  document.getElementById('cp-chips').innerHTML=['todos',...CP_GRUPOS].map(g=>
-    `<button type="button" class="cp-chip${CP_FILTRO===g?' on':''}" onclick="cpFiltrar('${g}')">${g==='todos'?'Todos':CP_NOMBRE[g]}<span class="n">${cuenta(g)}</span></button>`).join('');
-  const filas=vivos.filter(r=>(CP_FILTRO==='todos'||r.indice===CP_FILTRO)&&(!soloPx||r.precio>0));
+  const base=crBase();
+  crPintarFiltros(base,q);
+  crPintarColsMenu();
+  const filas=base.filter(r=>crBusca(r,q)&&crPasa(r));
   const{col,asc}=CP_ORDEN;
   filas.sort((a,b)=>{
     let x=cpValorOrden(a,col),y=cpValorOrden(b,col);
@@ -36588,41 +36939,47 @@ function cpRender(){
     if(nx||ny)return nx&&ny?0:nx?1:-1;
     return asc?x-y:y-x;
   });
-  document.getElementById('cp-thead').innerHTML='<tr>'+CP_COLS.map(([k,t,al,ti])=>
-    `<th onclick="cpOrdenar('${k}')" class="${k===col?'sorted':''}" style="${al==='left'?'text-align:left':''}"${ti?` title="${cpEsc(ti)}"`:''}>${t}${k===col?(asc?' ↑':' ↓'):''}</th>`).join('')+'</tr>';
-  const N=CP_COLS.length;
-  let html='';
-  for(const g of CP_GRUPOS){
-    const del=filas.filter(r=>r.indice===g);
-    if(!del.length)continue;
-    html+=`<tr class="cp-grupo"><td colspan="${N}">${CP_NOMBRE[g]}<span>${del.length} bono${del.length>1?'s':''} · ${cpGrupoNota(g,ctx)}</span></td></tr>`;
-    html+=del.map(r=>cpFila(r)+(CP_ABIERTO===r.ticker?`<tr class="cp-det"><td colspan="${N}">${cpDetalle(r,ctx)}</td></tr>`:'')).join('');
-  }
-  document.getElementById('cp-tbody').innerHTML=html||`<tr><td colspan="${N}" class="no-rows">Ningún bono con esos filtros.</td></tr>`;
+  const cols=crColsVis();
+  document.getElementById('cp-thead').innerHTML='<tr>'+cols.map(c=>
+    `<th onclick="cpOrdenar('${c.k}')" class="${c.k===col?'sorted':''}" style="${c.al==='left'?'text-align:left':''}"${c.ti?` title="${cpEsc(c.ti)}"`:''}>${c.t}${c.k===col?(asc?' ↑':' ↓'):''}</th>`).join('')+'</tr>';
+  document.getElementById('cp-tbody').innerHTML=filas.map(r=>cpFila(r,cols)).join('')
+    ||`<tr><td colspan="${cols.length}" class="no-rows">Ningún bono con esos filtros.</td></tr>`;
+  document.getElementById('cr-n').textContent=filas.length;
+  document.getElementById('cr-total').textContent=base.length;
   const liq=ctx.liq.toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit'});
-  document.getElementById('cp-pie').innerHTML=`<span>${filas.length} bonos · liquida el ${liq}</span>`
+  document.getElementById('cp-pie').innerHTML=`<span>Liquida el ${liq}</span>`
+    +`<span>${cpEsc(crGrupoNota(ctx))}</span>`
     +`<span>Condiciones al ${cpF(CP_DOC.actualizado)}: ${cpEsc(CP_DOC.fuente)}</span>`
     +`<span>Datos informativos. No constituye asesoramiento de inversión.</span>`;
+  CR_FILAS=filas;
+  crGrafico(filas,ctx);
+  crPintarLado(ctx);
   if(typeof proyPintarSelectores==='function')proyPintarSelectores();
+  if(typeof curvaPintarSelectores==='function')curvaPintarSelectores();
 }
-function cpGrupoNota(g,ctx){
-  if(g==='Fija')return'precio cada 100 de VN';
-  if(g==='CER')return'TIR real: precio dividido el coeficiente CER desde la emisión';
-  if(g==='UVA')return`TIR real: nominados en UVA, cotizan en pesos cada 100 UVA (UVA ${cpN(cpValorEn(CP_UVA,fmtDate(ctx.liq)))})`;
-  if(g==='TAMAR')return'cupones con la TAMAR publicada y, lo que falta, la del sendero de Proyecciones';
-  return`lo que falta, el sendero de la TAMAR menos ${cpN(ctx.dist)} pp, la distancia de los últimos 5 días`;
+var CR_FILAS=[];
+function crGrupoNota(ctx){
+  if(CR.fam==='Fija')return'Tasa fija: precio cada 100 de VN.';
+  if(CR.fam==='CER')return`CER y UVA, TIR real: CER con el coeficiente desde la emisión; UVA, nominados en UVA y cotizan en pesos cada 100 UVA (UVA ${cpN(cpValorEn(CP_UVA,fmtDate(ctx.liq)))}).`;
+  return`TAMAR y BADLAR: cupones con el índice publicado y, lo que falta, el sendero de Proyecciones; la BADLAR, ese sendero menos ${cpN(ctx.dist)} pp, la distancia de los últimos 5 días.`;
+}
+function cpEstado(txt,cls){
+  CP_ESTADO={txt,cls:cls||''};
+  const el=document.getElementById('cp-estado');
+  if(el){el.textContent=txt;el.className='api-status'+(cls?' '+cls:'');}
 }
 function cpPintarIndices(ctx){
   const el=document.getElementById('cp-indices');
   if(!el)return;
   const cerL=cpUltimaCer(),liqS=fmtDate(ctx.liq),uva=cpValorEn(CP_UVA,liqS);
-  const it=(n,v,f,t)=>`<span${t?` title="${cpEsc(t)}"`:''}>${n} <b>${v}</b>${f?` <span class="c-muted">${cpF(f)}</span>`:''}</span>`;
+  const it=(n,v,f,t)=>`<span${t?` title="${cpEsc(t)}"`:''}><span class="n">${n}</span><b>${v}</b>${f?`<span class="f">${cpF(f)}</span>`:''}</span>`;
   el.innerHTML=[
     it('CER',cerL?cpN(cerL.valor,4):'—',cerL&&cerL.fecha),
     it('UVA',uva?cpN(uva):'—',uva&&liqS,'La del día de liquidación'),
     it('TAMAR',ctx.ultTam?cpN(ctx.tam.get(ctx.ultTam))+'%':'—',ctx.ultTam,`Promedio de 5 días: ${cpN(ctx.refTam)}%`),
     it('BADLAR',ctx.ultBad?cpN(CP_BADLAR.get(ctx.ultBad))+'%':'—',ctx.ultBad,`Promedio de 5 días: ${cpN(ctx.refBad)}%`),
-    `<span>TAMAR proyectada <span data-proy-sel="tamar"></span></span>`,
+    `<span><span class="n">TAMAR proyectada</span><span data-proy-sel="tamar"></span></span>`,
+    `<span><span class="n">Precios</span><span class="api-status${CP_ESTADO.cls?' '+CP_ESTADO.cls:''}" id="cp-estado">${cpEsc(CP_ESTADO.txt)}</span></span>`,
   ].join('');
 }
 function cpUltimaCer(){
@@ -36630,37 +36987,85 @@ function cpUltimaCer(){
   for(const r of CER_INDEX)if(r.fecha<=h&&(!u||r.fecha>u.fecha))u=r;
   return u;
 }
-function cpFila(r){
-  const pxEd=CP_EDITA===r.ticker;
-  // Con un precio viejo o una punta suelta la TIR no tiene sentido: se marca para revisarlo.
-  const dudosa=r.precio>0&&!r.sinIndice&&(r.tir==null||!isFinite(r.tir)||r.tir<0||r.tir>150||(r.spread!=null&&Math.abs(r.spread)>2500));
-  const sinOp=r.precio>0&&r.fuente!=='manual'&&!(r.ops>0);
-  const marca=r.fuente==='manual'?' <span class="fuente-marca" title="Precio escrito a mano: borralo para volver al de mercado">a mano</span>'
-    :r.fuente==='byma'?' <span class="fuente-marca fuente-byma" title="Precio de BYMA, con unos 20 minutos de demora: data912 no lo lista">BYMA</span>'
-    :r.fuente==='archivo'?fuenteMarca('archivo'):'';
-  const px=pxEd
-    ?`<input class="cell-input" id="cp-px-in" type="text" inputmode="decimal" value="${r.fuente==='manual'&&r.precio?String(r.precio).replace('.',','):''}" placeholder="${r.precio?cpN(r.precio):''}" onblur="cpFijar()" onkeydown="cpTecla(event)">`
-    :`<div class="cv editable ${r.fuente==='manual'?'c-amber':r.precio>0&&!sinOp?'c-green':'c-muted'}" onclick="cpEditar(event,'${r.ticker}')" title="${sinOp?'Sin operaciones hoy: es el último precio. ':''}${r.bid||r.ask?`Compra ${cpN(r.bid)} · venta ${cpN(r.ask)}. `:''}Clic para escribir uno a mano">${r.precio>0?cpN(r.precio):'—'}${marca}</div>`;
-  const sup=r.supuestos?`<span class="cp-sup" title="${cpEsc(r.supuestos)}">◆</span>`:'';
+function cpCelda(r,k){
   const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
-  const sp=r.spread!=null&&isFinite(r.spread)
-    ?`<span title="Contra ${r.spreadContra}${r.spreadFuera?', fuera de su tramo: contra el bono del extremo':''}">${r.spread>=0?'+':''}${Math.round(r.spread)} pb${r.spreadFuera?'*':''}</span>`:'—';
-  const prox=r.prox?`<span title="${r.prox.interes?`Interés ${cpN(r.prox.interes,4)}`:''}${r.prox.amort?` · amortiza ${cpN(r.prox.amort)}`:''}${r.prox.proy?' · con índice proyectado':''}">${cpF(r.prox.f)}${r.prox.amort?' <span class="cp-proy">A</span>':''}</span>`:'—';
+  if(k==='ticker'){
+    const sup=r.supuestos?`<span class="cp-sup" title="${cpEsc(r.supuestos)}">◆</span>`:'';
+    return`<td class="ticker-cell"><div class="cv left no-edit"><span class="c-ticker">${r.ticker}</span>${sup}</div></td>`;
+  }
+  if(k==='emisor')return`<td><div class="cv left no-edit"><span class="cp-emisor">${cpEsc(r.emisor)}</span><span class="cp-tipo">${cpEsc(r.tipo)}</span></div></td>`;
+  if(k==='cond')return`<td><div class="cv left no-edit c-muted">${cpEsc(cpCond(r))}</div></td>`;
+  if(k==='vto')return`<td><div class="cv no-edit c-date">${cpF(r.vto)}</div></td>`;
+  if(k==='residual')return`<td><div class="cv no-edit ${r.residual<100?'':'c-muted'}">${r.residual!=null?cpN(r.residual)+'%':'—'}</div></td>`;
+  if(k==='precio'){
+    const sinOp=r.precio>0&&r.fuente!=='manual'&&!(r.ops>0);
+    if(CP_EDITA===r.ticker)return`<td><input class="cell-input" id="cp-px-in" type="text" inputmode="decimal" value="${r.fuente==='manual'&&r.precio?String(r.precio).replace('.',','):''}" placeholder="${r.precio?cpN(r.precio):''}" onblur="cpFijar()" onkeydown="cpTecla(event)"></td>`;
+    const marca=r.fuente==='manual'?' <span class="fuente-marca" title="Precio escrito a mano: borralo para volver al de mercado">a mano</span>'
+      :r.fuente==='byma'?' <span class="fuente-marca fuente-byma" title="Precio de BYMA, con unos 20 minutos de demora: data912 no lo lista">BYMA</span>'
+      :r.fuente==='archivo'?fuenteMarca('archivo'):'';
+    return`<td><div class="cv editable ${r.fuente==='manual'?'c-amber':r.precio>0&&!sinOp?'c-green':'c-muted'}" onclick="cpEditar(event,'${r.ticker}')" title="${sinOp?'Sin operaciones hoy: es el último precio. ':''}${r.bid||r.ask?`Compra ${cpN(r.bid)} · venta ${cpN(r.ask)}. `:''}Clic para escribir uno a mano">${r.precio>0?cpN(r.precio):'—'}${marca}</div></td>`;
+  }
+  if(k==='var'){
+    const v=r.fuente!=='manual'?r.pct:null;
+    return`<td><div class="cv no-edit ${v>0?'c-chg-pos':v<0?'c-chg-neg':'c-muted'}">${v!=null&&isFinite(v)?(v>0?'+':'')+cpN(v)+'%':'—'}</div></td>`;
+  }
+  if(k==='tir'){
+    const d=crDudosa(r);
+    return`<td><div class="cv no-edit c-amber"${d?' title="Revisá el precio: con éste la TIR no tiene sentido. Puede ser viejo o una punta suelta."':''}>${d?'<span class="cp-sup" style="margin:0 5px 0 0">!</span>':''}${pct(r.tir)}</div></td>`;
+  }
+  if(k==='tna')return`<td><div class="cv no-edit c-muted">${pct(r.tna)}</div></td>`;
+  if(k==='md')return`<td><div class="cv no-edit c-muted">${r.md!=null&&isFinite(r.md)?cpN(r.md):'—'}</div></td>`;
+  if(k==='margen')return`<td><div class="cv no-edit">${pct(r.margen)}</div></td>`;
+  if(k==='spread'){
+    const sp=r.spread!=null&&isFinite(r.spread)
+      ?`<span title="Contra ${r.spreadContra}${r.spreadFuera?', fuera de su tramo: contra el bono del extremo':''}">${r.spread>=0?'+':''}${Math.round(r.spread)} pb${r.spreadFuera?'*':''}</span>`:'—';
+    return`<td><div class="cv no-edit">${sp}</div></td>`;
+  }
+  if(k==='paridad')return`<td><div class="cv no-edit c-muted">${pct(r.paridad)}</div></td>`;
+  if(k==='vt')return`<td><div class="cv no-edit c-muted">${r.vt!=null&&r.unidad?cpN(r.vt*r.unidad):'—'}</div></td>`;
+  if(k==='prox'){
+    const p=r.prox;
+    return`<td><div class="cv no-edit c-date">${p?`<span title="${p.interes?`Interés ${cpN(p.interes,4)}`:''}${p.amort?` · amortiza ${cpN(p.amort)}`:''}${p.proy?' · con índice proyectado':''}">${cpF(p.f)}${p.amort?' <span class="cp-proy">A</span>':''}</span>`:'—'}</div></td>`;
+  }
+  return'<td></td>';
+}
+function cpFila(r,cols){
   const err=r.sinIndice?' title="Falta el índice para calcular: probá de nuevo en un rato"':'';
-  return`<tr onclick="cpAbrirFila(event,'${r.ticker}')" style="cursor:pointer"${CP_ABIERTO===r.ticker?' class="selected"':''}${err}>
-    <td class="ticker-cell"><div class="cv left no-edit"><span class="c-ticker">${r.ticker}</span>${sup}</div></td>
-    <td><div class="cv left no-edit"><span class="cp-emisor">${cpEsc(r.emisor)}</span><span class="cp-tipo">${cpEsc(r.tipo)}</span></div></td>
-    <td><div class="cv left no-edit c-muted">${cpEsc(cpCond(r))}</div></td>
-    <td><div class="cv no-edit c-date">${cpF(r.vto)}</div></td>
-    <td><div class="cv no-edit ${r.residual<100?'':'c-muted'}">${r.residual!=null?cpN(r.residual)+'%':'—'}</div></td>
-    <td>${px}</td>
-    <td><div class="cv no-edit c-amber"${dudosa?' title="Revisá el precio: con éste la TIR no tiene sentido. Puede ser viejo o una punta suelta."':''}>${dudosa?'<span class="cp-sup" style="margin:0 5px 0 0">!</span>':''}${pct(r.tir)}</div></td>
-    <td><div class="cv no-edit c-muted">${pct(r.tna)}</div></td>
-    <td><div class="cv no-edit c-muted">${r.md!=null&&isFinite(r.md)?cpN(r.md):'—'}</div></td>
-    <td><div class="cv no-edit">${pct(r.margen)}</div></td>
-    <td><div class="cv no-edit">${sp}</div></td>
-    <td><div class="cv no-edit c-date">${prox}</div></td>
-  </tr>`;
+  return`<tr onclick="cpAbrirFila(event,'${r.ticker}')" style="cursor:pointer"${CP_ABIERTO===r.ticker?' class="selected"':''}${err}>${cols.map(c=>cpCelda(r,c.k)).join('')}</tr>`;
+}
+
+// ── El bono, al costado ──────────────────────────────────────────────────────
+function cpAbrirFila(e,tk){
+  if(e.target.closest('input,button,.editable'))return;
+  crAbrir(CP_ABIERTO===tk?null:tk);
+}
+function crAbrir(tk){CP_ABIERTO=tk;cpRender();}
+function crCerrarLado(){if(!CP_ABIERTO)return;CP_ABIERTO=null;cpRender();}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&CP_ABIERTO&&cpVisible())crCerrarLado();});
+function crPintarLado(ctx){
+  const el=document.getElementById('cr-lado');
+  if(!el)return;
+  const r=CP_ABIERTO?CP_DATA.find(x=>x.ticker===CP_ABIERTO):null;
+  el.classList.toggle('open',!!r);
+  el.setAttribute('aria-hidden',r?'false':'true');
+  if(!r)return;
+  // Si se está escribiendo una TIR en la calculadora, el repintado de precios no la borra.
+  const act=document.activeElement;
+  if(act&&act.id==='cp-tir-in'&&el.dataset.tk===r.ticker)return;
+  const prev=document.getElementById('cp-tir-in');
+  const val=prev&&el.dataset.tk===r.ticker?prev.value:'';
+  el.dataset.tk=r.ticker;
+  document.getElementById('cr-lado-tit').textContent=r.ticker;
+  document.getElementById('cr-lado-sub').textContent=`${r.emisor} · ${r.tipo} · ${cpCond(r)} · vence ${cpF(r.vto)}`;
+  const k=(l,v,t)=>`<div class="cr-kpi"${t?` title="${cpEsc(t)}"`:''}><div class="l">${l}</div><div class="v">${v}</div></div>`;
+  const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
+  const flot=r.indice==='TAMAR'||r.indice==='BADLAR';
+  const kp=[k('Precio $',r.precio>0?cpN(r.precio):'—'),k(r.indice==='CER'||r.indice==='UVA'?'TIR real':'TIR',pct(r.tir)),
+    k('TNA',pct(r.tna)),k('MD',r.md!=null&&isFinite(r.md)?cpN(r.md):'—'),
+    flot?k('Margen',pct(r.margen)):k('Paridad',pct(r.paridad)),
+    k('Spread sob.',r.spread!=null&&isFinite(r.spread)?`${r.spread>=0?'+':''}${Math.round(r.spread)} pb`:'—',r.spreadContra?'Contra '+r.spreadContra:'')].join('');
+  document.getElementById('cr-lado-cuerpo').innerHTML=`<div class="cr-kpis">${kp}</div>`+cpDetalle(r,ctx);
+  if(val){const i=document.getElementById('cp-tir-in');if(i){i.value=val;cpTirAPrecio(r.ticker);}}
 }
 function cpDetalle(r,ctx){
   const real=r.indice==='CER'||r.indice==='UVA',flot=r.indice==='TAMAR'||r.indice==='BADLAR';
@@ -36677,9 +37082,9 @@ function cpDetalle(r,ctx){
     ${dd('Intereses',cpFrecuencia(r)+(r.base==='30360'?' · 30/360':' · días reales/365'))}
     ${dd('Amortización',amTxt)}
     ${coef}${vt}
-    ${dd('Precio',r.precio>0?`$ ${cpN(r.precio)} <span class="c-muted">${{manual:'a mano',byma:'BYMA',data912:'data912',archivo:'archivo'}[r.fuente]||''}</span>`:'sin precio: clic en la celda para escribir uno')}
+    ${dd('Precio',r.precio>0?`$ ${cpN(r.precio)} <span class="c-muted">${{manual:'a mano',byma:'BYMA',data912:'data912',archivo:'archivo'}[r.fuente]||''}</span>`:'sin precio: escribilo en la celda de la tabla')}
   </dl>
-  <div class="cp-calc">Precio para una TIR de <input type="text" inputmode="decimal" id="cp-tir-in" class="cell-input" style="width:70px" placeholder="${r.tir!=null?cpN(r.tir):''}" oninput="cpTirAPrecio('${r.ticker}')" onclick="event.stopPropagation()"> % <b id="cp-tir-out">—</b></div>
+  <div class="cp-calc">Precio para una TIR de <input type="text" inputmode="decimal" id="cp-tir-in" class="cell-input" style="width:70px" placeholder="${r.tir!=null?cpN(r.tir):''}" oninput="cpTirAPrecio('${r.ticker}')"> % <b id="cp-tir-out">—</b></div>
   ${r.supuestos?`<div class="cp-nota sup">Supuesto: ${cpEsc(r.supuestos)}</div>`:''}
   ${r.nota&&r.nota!==r.supuestos?`<div class="cp-nota">${cpEsc(r.nota)}</div>`:''}`;
   const fl=(r.flujos||[]).map(x=>`<tr>
@@ -36687,11 +37092,11 @@ function cpDetalle(r,ctx){
       <td>${x.tasa!=null?cpN(x.tasa)+'%':''}${x.proy?'<span class="cp-proy" title="Con el índice proyectado">proy.</span>':''}</td>
       <td>${x.interes?cpN(x.interes,4):''}</td><td>${x.amort?cpN(x.amort,4):''}</td><td>${cpN(x.total,4)}</td><td>${cpN(x.resid)}</td></tr>`).join('');
   const tit=real?`Flujos cada 100 de VN, en ${r.indice==='CER'?'pesos de la emisión (se ajustan por CER)':'UVA'}`:'Flujos cada 100 de VN, en pesos';
-  return`<div class="cp-det-grid"><div>${cond}</div><div>
+  return`<div>${cond}</div><div>
     <div class="cp-det-tit">${tit}${r.cc?` · corrido ${cpN(r.cc,4)}`:''}</div>
     ${fl?`<div style="overflow-x:auto"><table class="cp-flujos"><thead><tr><th style="text-align:left">Fecha</th><th>Se cobra</th><th>Tasa</th><th>Interés</th><th>Amort.</th><th>Total</th><th>Residual</th></tr></thead><tbody>${fl}</tbody></table></div>`
        :`<div class="cp-nota">${r.sinIndice?'Falta el índice para proyectar los cupones.':'No le quedan flujos.'}</div>`}
-  </div></div>`;
+  </div>`;
 }
 function cpTirAPrecio(tk){
   const r=CP_DATA.find(x=>x.ticker===tk),i=document.getElementById('cp-tir-in'),o=document.getElementById('cp-tir-out');
@@ -36699,6 +37104,444 @@ function cpTirAPrecio(tk){
   const t=parseFloat(String(i.value).replace(',','.'));
   const p=cpPrecioDeTir(r,t);
   o.textContent=p!=null&&isFinite(p)?'$ '+cpN(p):'—';
+}
+
+// ── La curva ─────────────────────────────────────────────────────────────────
+// TIR contra duration modificada de lo que se ve en la tabla, con su curva ajustada (el
+// modelo que se elige en todas las curvas de la app). "vs soberano" suma, huecos y con la
+// curva punteada, los soberanos contra los que se mide el spread.
+var CR_COLORES=['#a8d5a2','#7ab3d4','#d4a96a','#c792ea','#f07178','#89ddff','#ffcb6b','#82aaff','#f78c6c','#addb67'];
+var CR_COLOR_IND={Fija:'#fbbf24',CER:'#4ade80',UVA:'#2dd4bf',TAMAR:'#38bdf8',BADLAR:'#818cf8'};
+var CR_DIMS=[['','Una sola'],['indice','Índice'],['sub','Emisor tipo'],['emisor','Emisor']];
+function crRgba(hex,a){
+  const h=hex.replace('#',''),n=parseInt(h,16);
+  return`rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+function crSetDim(d){CR.dim=d;crGuardar();cpRender();}
+function crSetSob(){CR.sob=!CR.sob;crGuardar();cpRender();}
+function crPlegar(){CR.plegado=!CR.plegado;crGuardar();cpRender();}
+function crGrafico(filas,ctx){
+  const panel=document.getElementById('cr-panel');
+  if(!panel)return;
+  panel.classList.toggle('plegado',!!CR.plegado);
+  const pl=document.getElementById('cr-plegar');
+  pl.textContent=CR.plegado?'▸':'▾';pl.setAttribute('aria-expanded',CR.plegado?'false':'true');
+  const real=CR.fam==='CER';
+  const dims=CR_DIMS.filter(([d])=>d!=='indice'||crFam(CR.fam).length>1).filter(([d])=>d!=='sub'||CR.tipo==='PROV');
+  if(!dims.some(([d])=>d===CR.dim))CR.dim='';
+  document.getElementById('cr-dims').innerHTML='<span class="cr-l">Curvas por</span>'+dims.map(([d,t])=>
+    `<button type="button" class="cr-b${CR.dim===d?' on':''}" onclick="crSetDim('${d}')">${t}</button>`).join('');
+  const sobTxt=real?'Soberanos CER':'LECAP y BONCAP';
+  document.getElementById('cr-sobs').innerHTML=`<span class="cr-l">vs soberano</span><button type="button" class="cr-b${CR.sob?' on':''}" onclick="crSetSob()" title="La curva contra la que se mide el spread">${sobTxt}</button>`;
+  if(CR_CHART){CR_CHART.destroy();CR_CHART=null;}
+  const cv=document.getElementById('cr-canvas');
+  const pts=filas.filter(r=>r.tir!=null&&isFinite(r.tir)&&r.md>0&&isFinite(r.md)&&!crDudosa(r));
+  const nDud=filas.filter(crDudosa).length,nSin=filas.filter(r=>!(r.precio>0)).length;
+  document.getElementById('cr-sub').textContent=(real?'TIR real':'TIR efectiva anual')+' · clic en un punto: abrir el bono'
+    +(nDud?` · ${nDud} con TIR dudosa no se dibuja${nDud>1?'n':''}`:'')+(nSin?` · ${nSin} sin precio`:'');
+  if(CR.plegado||!cv||typeof Chart==='undefined'){document.getElementById('cr-leyenda').innerHTML='';return;}
+  const clave=CR.dim==='indice'?r=>r.indice:CR.dim==='sub'?r=>r.tipo:CR.dim==='emisor'?r=>r.emisor:()=>'';
+  const grupos=new Map();
+  pts.forEach(r=>{const k=clave(r);if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(r);});
+  const claves=[...grupos.keys()].sort((a,b)=>grupos.get(b).length-grupos.get(a).length||String(a).localeCompare(String(b)));
+  const unico=CR_COLOR_IND[crFam(CR.fam)[0]];
+  const color=(k,i)=>CR.dim==='indice'?(CR_COLOR_IND[k]||CR_COLORES[i%CR_COLORES.length]):CR.dim===''?unico:CR_COLORES[i%CR_COLORES.length];
+  const ds=[],ley=[];
+  claves.forEach((k,i)=>{
+    const g=grupos.get(k),c=color(k,i);
+    if(g.length>=3){
+      const cur=curvaDatasets(curvaAjustar(g.map(r=>({x:r.md,y:r.tir}))),g.map(r=>r.md),
+        {color:crRgba(c,.55),relleno:crRgba(c,.08),label:'_curva_'+i,orden:1,clave:claves.length===1?'credito':null,banda:claves.length===1,sufijo:'_'+i});
+      ds.push(...cur.lista);
+    }
+    ds.push({type:'scatter',label:k||'Bonos',data:g.map(r=>({x:r.md,y:r.tir,ticker:r.ticker,emisor:r.emisor,spread:r.spread})),
+      backgroundColor:c,borderColor:c,pointRadius:5,pointHoverRadius:7,order:2,crBonos:true});
+    ley.push(`<span><i style="background:${c}"></i>${cpEsc(k||'Bonos')} <span class="c-muted">${g.length}</span></span>`);
+  });
+  if(CR.sob){
+    const s=(real?ctx.curvaCer:ctx.curvaTf)||[];
+    const xMax=pts.length?Math.max(1,...pts.map(r=>r.md))*1.3:Infinity;
+    const sp=s.filter(p=>p[0]<=xMax);
+    if(sp.length){
+      const cur=curvaDatasets(curvaAjustar(sp.map(([x,y])=>({x,y}))),sp.map(p=>p[0]),{color:'rgba(150,150,150,0.6)',guion:[4,4],label:'_curva_sob',orden:3,banda:false});
+      ds.push(cur.linea);
+      ds.push({type:'scatter',label:'Soberanos',data:sp.map(([x,y,t])=>({x,y,ticker:t,sob:true})),backgroundColor:'transparent',
+        borderColor:'rgba(150,150,150,0.85)',pointRadius:3.5,pointBorderWidth:1.2,pointHoverRadius:5,order:3});
+      ley.push(`<span><i style="background:transparent;border:1px solid rgba(150,150,150,.9)"></i>${sobTxt}</span>`);
+    }
+  }
+  document.getElementById('cr-leyenda').innerHTML=ley.length>12?ley.slice(0,12).join('')+`<span class="c-muted">+${ley.length-12}</span>`:ley.join('');
+  if(!pts.length&&!ds.length)return;
+  if(window.ChartDataLabels)Chart.register(ChartDataLabels);
+  const gris=colGris();
+  CR_CHART=new Chart(cv,{
+    type:'scatter',data:{datasets:ds},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:0},
+      onClick:(e,els)=>{const el=els.find(x=>CR_CHART.data.datasets[x.datasetIndex].crBonos);
+        if(el)crAbrir(CR_CHART.data.datasets[el.datasetIndex].data[el.index].ticker);},
+      onHover:(e,els)=>{e.native.target.style.cursor=els.some(x=>CR_CHART.data.datasets[x.datasetIndex].crBonos)?'pointer':'default';},
+      plugins:{legend:{display:false},
+        tooltip:{filter:it=>!String(it.dataset.label).startsWith('_'),callbacks:{
+          title:it=>it[0]?(it[0].raw.ticker||'')+(it[0].raw.sob?' · soberano':''):'',
+          label:it=>{const d=it.raw,l=[`TIR ${cpN(d.y)}% · MD ${cpN(d.x)}`];
+            if(d.emisor)l.push(d.emisor);
+            if(d.spread!=null&&isFinite(d.spread))l.push(`Spread ${d.spread>=0?'+':''}${Math.round(d.spread)} pb`);
+            return l;}}},
+        datalabels:{display:c=>!!c.dataset.crBonos&&pts.length<=45,formatter:(v,c)=>c.dataset.data[c.dataIndex].ticker||'',
+          color:c=>c.dataset.borderColor,font:{size:10,family:'DM Mono,monospace'},anchor:'end',align:'top',offset:2,clamp:true,clip:false}},
+      scales:{
+        x:{type:'linear',grid:{color:colGrilla()},ticks:{color:gris,font:{size:9}},title:{display:true,text:'Duration modificada (años)',color:gris,font:{size:9}}},
+        y:{grace:'8%',grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},callback:v=>(+v).toFixed(1)+'%'},title:{display:true,text:real?'TIR real (%)':'TIR (%)',color:gris,font:{size:9}}}}}
+  });
+}
+function crPng(){
+  if(!CR_CHART)return;
+  const c=CR_CHART.canvas,t=document.createElement('canvas');
+  t.width=c.width;t.height=c.height;
+  const x=t.getContext('2d');
+  x.fillStyle=getComputedStyle(document.body).getPropertyValue('--surface').trim()||'#141715';
+  x.fillRect(0,0,t.width,t.height);x.drawImage(c,0,0);
+  const a=document.createElement('a');
+  a.href=t.toDataURL('image/png');a.download=`credito_pesos_${CR.tipo}_${CR.fam}_${hoyAR()}.png`.toLowerCase();
+  document.body.appendChild(a);a.click();a.remove();
+}
+
+// ── Excel: la tabla como se ve ───────────────────────────────────────────────
+async function crXlsx(){
+  if(window.XLSX)return true;
+  try{
+    await new Promise((res,rej)=>{
+      const s=document.createElement('script');
+      s.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      s.onload=res;s.onerror=()=>rej(new Error('No se pudo cargar la biblioteca'));
+      document.head.appendChild(s);
+    });
+  }catch(e){alert('Error al cargar la biblioteca XLSX: '+e.message);return false;}
+  return!!window.XLSX;
+}
+async function crExcel(){
+  if(!(await crXlsx()))return;
+  const cols=crColsVis();
+  const val=(r,k)=>{
+    if(k==='cond')return cpCond(r);
+    if(k==='vto')return r.vto;
+    if(k==='prox')return r.prox?r.prox.f:'';
+    if(k==='emisor')return r.emisor;
+    if(k==='ticker')return r.ticker;
+    const v=cpValorOrden(r,k);
+    return v!=null&&isFinite(v)?+(+v).toFixed(k==='precio'||k==='vt'?2:4):'';
+  };
+  const aoa=[cols.map(c=>c.t),...CR_FILAS.map(r=>cols.map(c=>val(r,c.k)))];
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Crédito $');
+  XLSX.writeFile(wb,`credito_pesos_${CR.tipo}_${CR.fam}_${hoyAR()}.xlsx`.toLowerCase());
+}
+
+// ── Operaciones ──────────────────────────────────────────────────────────────
+// Las de Crédito USD salen de un reporte diario (market_ops) que no trae los bonos en pesos.
+// Acá van el cierre y el monto de cada rueda en BYMA (24 hs) de los bonos de la tabla, unas
+// cien ruedas para atrás, con la TIR calculada con ese cierre, la liquidación de esa rueda y
+// los índices publicados hasta ese día (lo que falta, con el sendero de Proyecciones de hoy).
+// Es una fila por bono y rueda —no operación por operación— y no incluye el bilateral ni el MAE.
+var CRO={desde:null,hasta:null,tab:'main',sDesde:null,sHasta:null,cuadro:'TAMAR',metrica:'tir',dim:'sub',max:10,
+  resTab:null,orden:{col:'fecha',asc:false},pag:0,tam:100};
+var CRO_FILAS=null,CRO_PROMESA=null,CRO_CHART=null,CRO_FALLAS=0,CRO_AVANCE='';
+var CRO_DIMS=[['sub','Emisor tipo'],['emisor','Emisor'],['anio','Año vto.'],['ticker','Ticker']];
+const croMonto=v=>!isFinite(v)?'—':v>=1e9?'$ '+cpN(v/1e9,1)+' mil M':v>=1e6?'$ '+cpN(v/1e6,1)+' M':'$ '+cpN(v/1e3,0)+' k';
+const croSub=r=>r.tipo==='Corporativo'?'ONs':r.tipo==='Provincia'?'Provincias':r.tipo==='Ciudad'?'Ciudad de Buenos Aires':'Municipios';
+
+function croVisible(){return currentSection==='credito'&&currentCreditoTab==='ops';}
+async function croAbrir(){
+  const est=document.getElementById('cro-estado');
+  if(!CP_DOC){
+    est.textContent='Cargando condiciones e índices…';
+    try{await cpCargar();}catch(e){est.textContent='No se pudo cargar: '+e.message;return;}
+  }
+  const pr=croCargar();
+  croRender();
+  if(!CRO_FILAS){try{await pr;}catch(e){est.textContent='No se pudo leer BYMA: '+e.message;return;}croRender();}
+}
+// El histórico diario de BYMA de un bono: [{fecha, c, v}] con las ruedas que operó.
+async function croHistoria(b){
+  const sym=(b.simbolos&&b.simbolos[0]||b.ticker)+' 24HS';
+  const to=Math.floor(Date.now()/1000),from=to-150*86400;
+  const u='https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free/chart/historical-series/history?symbol='
+    +encodeURIComponent(sym)+'&resolution=D&from='+from+'&to='+to;
+  const r=await fetch(u,{signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();
+  if(!j||j.s!=='ok'||!Array.isArray(j.t))return[];
+  // Cada rueda viene a la medianoche de Buenos Aires.
+  return j.t.map((t,i)=>({fecha:new Date((t-3*3600)*1000).toISOString().slice(0,10),c:+j.c[i],v:+j.v[i]}))
+    .filter(x=>x.v>0&&x.c>0);
+}
+// El histórico de BYMA de cada bono queda guardado en el navegador: la próxima vez se ve al
+// instante y se actualiza de fondo. BYMA corta si se le piden muchas series juntas: van de a
+// dos, con una pausa, y un corte se reintenta una vez.
+var CRO_LS='bonosAR_credito_ops_v2',CRO_LEYENDO=false;
+function croGuardadas(){
+  try{const g=JSON.parse(localStorage.getItem(CRO_LS)||'null');if(g&&g.series)return g;}catch(e){}
+  return null;
+}
+async function croLeerByma(bonos,previas){
+  const series={...(previas||{})};
+  let i=0,hechos=0,seguidas=0;CRO_FALLAS=0;
+  const pausa=ms=>new Promise(r=>setTimeout(r,ms));
+  const trabajar=async()=>{
+    while(i<bonos.length&&seguidas<6){
+      const b=bonos[i++];
+      for(let intento=0;intento<2;intento++){
+        try{series[b.ticker]=(await croHistoria(b)).map(x=>[x.fecha,x.c,x.v]);seguidas=0;break;}
+        catch(e){
+          if(/HTTP 4\d\d/.test(e.message)){series[b.ticker]=series[b.ticker]||[];break;}   // no es una especie de BYMA
+          if(intento){CRO_FALLAS++;seguidas++;}else await pausa(4000);
+        }
+      }
+      hechos++;
+      CRO_AVANCE=`Leyendo BYMA: ${hechos} de ${bonos.length} bonos…`;
+      if(croVisible())croEstadoPintar();
+      await pausa(300);
+    }
+  };
+  await Promise.all([trabajar(),trabajar()]);
+  if(seguidas>=6)CRO_FALLAS+=bonos.length-hechos;
+  return series;
+}
+// BYMA ajusta para atrás los precios de su histórico en cada pago de cupón o amortización:
+// antes del pago del 30/10 el PBA27 figura con tres decimales y el BAM27, que amortizó 50% el
+// 26/09, figura en septiembre a 48,8 con todo el capital vivo. Se deshace pago por pago, del
+// más nuevo al más viejo: el cierre ajustado justo antes de un pago es el precio menos lo
+// pagado (X), así que el factor de ese pago es X / (X + pago). El pago sale de los mismos
+// flujos de la calculadora, en pesos. Las ruedas de los CRO_VENTANA días anteriores a cada
+// pago no se usan: no se sabe si BYMA ya las tomaba ex cupón.
+var CRO_VENTANA=4;
+function croPagoEn(b,f,base){
+  const ctx={...base,liq:new Date(parseDate(f).getTime()-864e5)};
+  const fl=cpFlujos(b,ctx);
+  const x=fl&&fl.flujos.find(y=>y.f===f);
+  if(!x)return null;
+  const u=b.indice==='CER'||b.indice==='UVA'?cpUnidad(b,parseDate(f)):1;
+  return u?x.total*u:null;
+}
+function croDesajustar(b,serie,base){
+  if(!serie.length)return serie;
+  const hoy=hoyAR(),ini=serie[0][0];
+  const eventos=[...new Set([...(b.pagos||[]),...(b.amort||[]).map(a=>a[0])])].filter(f=>f>ini&&f<=hoy).sort().reverse();
+  const corte=f=>fmtDate(new Date(parseDate(f).getTime()-CRO_VENTANA*864e5));
+  const fact=[];
+  let F=1;
+  for(const e of eventos){
+    const c=corte(e),antes=serie.filter(r=>r[0]<c);
+    if(!antes.length)break;
+    const D=croPagoEn(b,e,base);
+    if(!(D>0))continue;
+    const X=antes[antes.length-1][1]/F;
+    const f=X/(X+D);
+    F*=f;fact.push([c,e,F]);
+  }
+  return serie.filter(([fe])=>!fact.some(([c,e])=>fe>=c&&fe<e)).map(([fe,cl,v])=>{
+    let F2=1;for(const[c,,Fa]of fact)if(fe<c)F2=Fa;
+    return[fe,cl/F2,v];
+  });
+}
+function croArmar(series){
+  const hoy=hoyAR(),bonos=CP_DOC.bonos.filter(b=>b.vto>hoy);
+  const base=cpContexto(),filas=[];
+  for(const b of bonos){
+    let serie=series[b.ticker]||[];
+    try{serie=croDesajustar(b,serie,base);}catch(e){console.warn('[crédito $] ajuste',b.ticker,e.message);}
+    for(const[fecha,c,v]of serie){
+      if(!(c>0&&v>0))continue;
+      const ctx={...base,liq:addHabiles(parseDate(fecha),1)};
+      let o=null;
+      try{o=cpCalcular(b,ctx,{precio:c,fuente:'byma',bid:null,ask:null,pct:null});}catch(e){}
+      const tir=o&&o.tir!=null&&isFinite(o.tir)?o.tir:null;
+      filas.push({fecha,ticker:b.ticker,emisor:b.emisor,tipo:b.tipo,sub:croSub(b),indice:b.indice,vto:b.vto,
+        anio:String(b.vto).slice(0,4),precio:c,vn:v,monto:v*c/100,tir,tna:o&&isFinite(o.tna)?o.tna:null,
+        md:o&&isFinite(o.md)?o.md:null,outlier:tir==null||tir<0||tir>150,fuente:'BYMA Mercado'});
+    }
+  }
+  filas.sort((a,b)=>a.fecha.localeCompare(b.fecha)||a.ticker.localeCompare(b.ticker));
+  if(!filas.length)throw new Error('BYMA no devolvió ninguna rueda');
+  CRO_FILAS=filas;
+  const fs=[...new Set(filas.map(f=>f.fecha))].sort(),ult=fs[fs.length-1];
+  if(!CRO.hasta||CRO.hasta>ult||CRO.hasta===CRO._ult)CRO.hasta=ult;
+  if(!CRO.desde)CRO.desde=ult.slice(0,8)+'01';
+  if(!CRO.sHasta||CRO.sHasta>ult||CRO.sHasta===CRO._ult)CRO.sHasta=ult;
+  if(!CRO.sDesde)CRO.sDesde=fs[0];
+  CRO._ult=ult;
+}
+// Lo guardado se muestra enseguida; si no es de hoy (o se pide), se vuelve a leer BYMA.
+function croCargar(forzar){
+  if(CRO_PROMESA&&!forzar)return CRO_PROMESA;
+  CRO_PROMESA=(async()=>{
+    const hoy=hoyAR(),g=croGuardadas();
+    if(g&&!CRO_FILAS){try{croArmar(g.series);}catch(e){}}
+    if(g&&g.dia===hoy&&!forzar)return;
+    if(CRO_LEYENDO)return;
+    CRO_LEYENDO=true;
+    try{
+      const bonos=CP_DOC.bonos.filter(b=>b.vto>hoy);
+      const series=await croLeerByma(bonos,g&&g.series);
+      croArmar(series);
+      try{localStorage.setItem(CRO_LS,JSON.stringify({dia:hoy,series}));}catch(e){}
+    }finally{CRO_LEYENDO=false;CRO_AVANCE='';}
+  })();
+  CRO_PROMESA.catch(()=>{}).finally(()=>{if(croVisible())croRender();});
+  CRO_PROMESA.catch(()=>{CRO_PROMESA=null;});
+  return CRO_PROMESA;
+}
+function croActualizar(){if(!CRO_LEYENDO){CRO_PROMESA=null;croCargar(true);croEstadoPintar();}}
+function croEstadoPintar(){
+  const est=document.getElementById('cro-estado');
+  if(!est)return;
+  if(!CRO_FILAS){est.textContent=CRO_AVANCE||'Leyendo el histórico de BYMA…';return;}
+  const fs=[...new Set(CRO_FILAS.map(f=>f.fecha))].sort();
+  est.innerHTML=`BYMA, ${fs.length} ruedas: del ${cpF(fs[0])} al ${cpF(fs[fs.length-1])}`
+    +(CRO_LEYENDO?` · <span class="api-status loading">${cpEsc(CRO_AVANCE||'actualizando…')}</span>`
+      :` · <button type="button" class="cr-btn cr-btn-chico" onclick="croActualizar()">↻ Actualizar</button>`)
+    +(CRO_FALLAS&&!CRO_LEYENDO?` · <span class="api-status err">${CRO_FALLAS} bono${CRO_FALLAS>1?'s':''} sin respuesta: probá ↻ en un rato</span>`:'');
+}
+const croEnRango=(f,a,b)=>(!a||f.fecha>=a)&&(!b||f.fecha<=b);
+// Promedio ponderado por monto, sin las TIR que no tienen sentido.
+function croProm(rs,m){
+  let n=0,d=0;
+  for(const r of rs){if(r.outlier||r[m]==null||!(r.monto>0))continue;n+=r[m]*r.monto;d+=r.monto;}
+  return d>0?n/d:null;
+}
+function croSet(k,v){CRO[k]=v;if(k==='desde'||k==='hasta')CRO.pag=0;croRender();}
+function croTab(t){CRO.tab=t;croRender();}
+
+function croRender(){
+  const est=document.getElementById('cro-estado'),cuerpo=document.getElementById('cro-cuerpo');
+  if(!est||!cuerpo)return;
+  croEstadoPintar();
+  if(!CRO_FILAS){cuerpo.hidden=true;return;}
+  cuerpo.hidden=false;
+  const fs=[...new Set(CRO_FILAS.map(f=>f.fecha))].sort();
+  ['desde','hasta','sDesde','sHasta'].forEach(k=>{
+    const i=document.getElementById('cro-'+k);
+    if(i){i.min=fs[0];i.max=fs[fs.length-1];if(i.value!==(CRO[k]||''))i.value=CRO[k]||'';}
+  });
+  const per=CRO_FILAS.filter(f=>croEnRango(f,CRO.desde,CRO.hasta));
+  const ruedas=new Set(per.map(f=>f.fecha)).size,bonos=new Set(per.map(f=>f.ticker)).size;
+  document.getElementById('cro-kpis').innerHTML=[['Ruedas',ruedas],['Monto operado',croMonto(per.reduce((s,f)=>s+f.monto,0))],
+    ['Bonos operados',bonos],['Fuente','BYMA Mercado']].map(([l,v])=>`<div class="c"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+  document.getElementById('cro-st-main').classList.toggle('active',CRO.tab==='main');
+  document.getElementById('cro-st-list').classList.toggle('active',CRO.tab==='list');
+  document.getElementById('cro-main').hidden=CRO.tab!=='main';
+  document.getElementById('cro-list').hidden=CRO.tab!=='list';
+  if(CRO.tab==='main'){croSerie();croResumen(per);}
+  else croLista(per);
+}
+
+// ── Serie de tiempo de la tasa ───────────────────────────────────────────────
+function croSerie(){
+  const inds=CP_GRUPOS.filter(g=>CRO_FILAS.some(f=>f.indice===g));
+  if(!inds.includes(CRO.cuadro))CRO.cuadro=inds.includes('TAMAR')?'TAMAR':inds[0];
+  document.getElementById('cro-cuadro').innerHTML=inds.map(g=>`<option value="${g}"${g===CRO.cuadro?' selected':''}>${CP_NOMBRE[g]}</option>`).join('');
+  document.getElementById('cro-m-tir').classList.toggle('on',CRO.metrica==='tir');
+  document.getElementById('cro-m-tna').classList.toggle('on',CRO.metrica==='tna');
+  document.getElementById('cro-dims').innerHTML=CRO_DIMS.map(([d,t])=>
+    `<label class="cro-radio"><input type="radio" name="cro-dim"${CRO.dim===d?' checked':''} onchange="croSet('dim','${d}')"> ${t}</label>`).join('')
+    +`<label class="cro-max">Máx. líneas <select onchange="croSet('max',+this.value)">${[5,10,15,25].map(n=>`<option${n===CRO.max?' selected':''}>${n}</option>`).join('')}</select></label>`;
+  const rs=CRO_FILAS.filter(f=>f.indice===CRO.cuadro&&croEnRango(f,CRO.sDesde,CRO.sHasta));
+  const fechas=[...new Set(rs.map(f=>f.fecha))].sort();
+  const clave=CRO.dim==='emisor'?f=>f.emisor:CRO.dim==='anio'?f=>f.anio:CRO.dim==='ticker'?f=>f.ticker:f=>f.sub;
+  const por=new Map();
+  rs.forEach(f=>{const k=clave(f);if(!por.has(k))por.set(k,[]);por.get(k).push(f);});
+  const grupos=[...por.entries()].map(([k,v])=>({k,v,m:v.reduce((s,f)=>s+f.monto,0)})).sort((a,b)=>b.m-a.m).slice(0,CRO.max);
+  const real=CRO.cuadro==='CER'||CRO.cuadro==='UVA';
+  const ds=grupos.map((g,i)=>{
+    const c=CR_COLORES[i%CR_COLORES.length];
+    const dia=new Map();g.v.forEach(f=>{if(!dia.has(f.fecha))dia.set(f.fecha,[]);dia.get(f.fecha).push(f);});
+    return{label:g.k,data:fechas.map(d=>dia.has(d)?croProm(dia.get(d),CRO.metrica):null),borderColor:c,backgroundColor:c,
+      borderWidth:1.6,pointRadius:2,spanGaps:true,tension:.15,datalabels:{display:false}};
+  });
+  const tot=new Map();rs.forEach(f=>{if(!tot.has(f.fecha))tot.set(f.fecha,[]);tot.get(f.fecha).push(f);});
+  if(grupos.length>1)ds.push({label:'Total',data:fechas.map(d=>croProm(tot.get(d)||[],CRO.metrica)),borderColor:colGris(),
+    borderDash:[4,4],borderWidth:1.4,pointRadius:0,spanGaps:true,datalabels:{display:false}});
+  if(CRO_CHART){CRO_CHART.destroy();CRO_CHART=null;}
+  const vacio=document.getElementById('cro-serie-vacia');
+  vacio.hidden=fechas.length>0;
+  if(!fechas.length||typeof Chart==='undefined')return;
+  const gris=colGris();
+  CRO_CHART=new Chart(document.getElementById('cro-canvas'),{type:'line',data:{labels:fechas,datasets:ds},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:0},interaction:{mode:'nearest',intersect:false},
+      plugins:{legend:{position:'top',labels:{color:gris,boxWidth:10,font:{size:10}}},datalabels:{display:false},
+        tooltip:{callbacks:{title:it=>it[0]?cpF(it[0].label):'',label:it=>it.parsed.y==null?null:`${it.dataset.label}: ${cpN(it.parsed.y)}%`}}},
+      scales:{x:{grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},maxRotation:60,callback:function(v){return cpF(this.getLabelForValue(v));}}},
+        y:{grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},callback:v=>(+v).toFixed(1)+'%'},
+          title:{display:true,text:(CRO.metrica==='tir'?(real?'TIR real':'TIR'):'TNA')+' ponderada por monto (%)',color:gris,font:{size:9}}}}}});
+}
+function croPng(){
+  if(!CRO_CHART)return;
+  const c=CRO_CHART.canvas,t=document.createElement('canvas');
+  t.width=c.width;t.height=c.height;
+  const x=t.getContext('2d');
+  x.fillStyle=getComputedStyle(document.body).getPropertyValue('--surface').trim()||'#141715';
+  x.fillRect(0,0,t.width,t.height);x.drawImage(c,0,0);
+  const a=document.createElement('a');
+  a.href=t.toDataURL('image/png');a.download=`credito_pesos_serie_${CRO.cuadro}_${hoyAR()}.png`.toLowerCase();
+  document.body.appendChild(a);a.click();a.remove();
+}
+
+// ── Resumen del período: TIR ponderada por año de vencimiento ────────────────
+function croResumen(per){
+  const inds=CP_GRUPOS.filter(g=>per.some(f=>f.indice===g));
+  if(!inds.includes(CRO.resTab))CRO.resTab=inds.includes('TAMAR')?'TAMAR':inds[0]||null;
+  document.getElementById('cro-res-tabs').innerHTML=inds.map(g=>
+    `<button type="button" class="cro-tab${g===CRO.resTab?' active':''}" onclick="croSet('resTab','${g}')">${CP_NOMBRE[g]}</button>`).join('');
+  const el=document.getElementById('cro-resumen');
+  if(!CRO.resTab){el.innerHTML='<div class="no-rows">Sin operaciones en el período.</div>';return;}
+  const rs=per.filter(f=>f.indice===CRO.resTab);
+  const subs=['Provincias','Ciudad de Buenos Aires','Municipios','ONs'].filter(s=>rs.some(f=>f.sub===s));
+  const anios=[...new Set(rs.map(f=>f.anio))].sort();
+  const real=CRO.resTab==='CER'||CRO.resTab==='UVA';
+  const celda=xs=>{const v=croProm(xs,'tir'),m=xs.reduce((s,f)=>s+f.monto,0);
+    return xs.length?`<td title="${croMonto(m)} en ${xs.length} rueda${xs.length>1?'s':''}-bono">${v!=null?cpN(v)+'%':'—'}<span class="cro-m">${croMonto(m)}</span></td>`:'<td></td>';};
+  el.innerHTML=`<table class="cro-res"><thead><tr><th style="text-align:left">Año vto.</th>${subs.map(s=>`<th>${s}</th>`).join('')}<th>Total</th></tr></thead><tbody>`
+    +anios.map(a=>{const ra=rs.filter(f=>f.anio===a);return`<tr><td style="text-align:left">${a}</td>${subs.map(s=>celda(ra.filter(f=>f.sub===s))).join('')}${celda(ra)}</tr>`;}).join('')
+    +`<tr class="cro-tot"><td style="text-align:left">Total</td>${subs.map(s=>celda(rs.filter(f=>f.sub===s))).join('')}${celda(rs)}</tr></tbody></table>`
+    +`<div class="cp-nota">${real?'TIR real':'TIR'} ponderada por monto operado, sin las TIR que no tienen sentido (negativas o de más de 150%). Debajo, el monto.</div>`;
+}
+
+// ── Las operaciones, una fila por bono y rueda ───────────────────────────────
+var CRO_COLS=[['fecha','Fecha','left'],['ticker','Ticker','left'],['sub','Tipo','left'],['emisor','Emisor','left'],['indice','Índice','left'],
+  ['vto','Vto.'],['precio','Precio'],['tir','TIR'],['tna','TNA'],['md','MD'],['monto','Monto $'],['vn','VN'],['fuente','Fuente','left']];
+function croOrdenar(c){CRO.orden=CRO.orden.col===c?{col:c,asc:!CRO.orden.asc}:{col:c,asc:c!=='fecha'&&c!=='monto'};CRO.pag=0;croRender();}
+function croPagina(d){CRO.pag=Math.max(0,CRO.pag+d);croRender();}
+function croLista(per){
+  const{col,asc}=CRO.orden;
+  const q=(document.getElementById('cro-buscar').value||'').trim().toLowerCase();
+  const rs=per.filter(f=>!q||f.ticker.toLowerCase().includes(q)||f.emisor.toLowerCase().includes(q)).sort((a,b)=>{
+    let x=a[col],y=b[col];
+    if(typeof x==='string'||typeof y==='string')return asc?String(x||'').localeCompare(y||''):String(y||'').localeCompare(x||'');
+    const nx=x==null,ny=y==null;if(nx||ny)return nx&&ny?0:nx?1:-1;
+    return asc?x-y:y-x;
+  });
+  const pags=Math.max(1,Math.ceil(rs.length/CRO.tam));
+  CRO.pag=Math.min(CRO.pag,pags-1);
+  const ini=CRO.pag*CRO.tam,vis=rs.slice(ini,ini+CRO.tam);
+  document.getElementById('cro-pag').textContent=rs.length?`Pág. ${CRO.pag+1}/${pags} · ${ini+1}-${Math.min(ini+CRO.tam,rs.length)} de ${rs.length}`:'—';
+  const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
+  const val={fecha:f=>cpF(f.fecha),ticker:f=>`<span class="c-ticker">${f.ticker}</span>`,sub:f=>f.sub,emisor:f=>cpEsc(f.emisor),indice:f=>CP_NOMBRE[f.indice]||f.indice,
+    vto:f=>cpF(f.vto),precio:f=>cpN(f.precio),tir:f=>f.outlier&&f.tir!=null?`<span class="cp-sup" style="margin:0 4px 0 0" title="TIR fuera de rango: no entra en los promedios">!</span>${pct(f.tir)}`:pct(f.tir),
+    tna:f=>pct(f.tna),md:f=>f.md!=null?cpN(f.md):'—',monto:f=>croMonto(f.monto),vn:f=>cpN(f.vn,0),fuente:f=>f.fuente};
+  document.getElementById('cro-thead').innerHTML='<tr>'+CRO_COLS.map(([k,t,al])=>
+    `<th onclick="croOrdenar('${k}')" class="${k===col?'sorted':''}" style="${al==='left'?'text-align:left':''}">${t}${k===col?(asc?' ↑':' ↓'):''}</th>`).join('')+'</tr>';
+  document.getElementById('cro-tbody').innerHTML=vis.map(f=>'<tr>'+CRO_COLS.map(([k,,al])=>
+    `<td style="${al==='left'?'text-align:left':''}">${val[k](f)}</td>`).join('')+'</tr>').join('')
+    ||`<tr><td colspan="${CRO_COLS.length}" class="no-rows">Sin operaciones en el período.</td></tr>`;
+}
+async function croExcel(){
+  if(!CRO_FILAS||!(await crXlsx()))return;
+  const per=CRO_FILAS.filter(f=>croEnRango(f,CRO.desde,CRO.hasta));
+  const aoa=[CRO_COLS.map(c=>c[1]),...per.map(f=>CRO_COLS.map(([k])=>{const v=f[k];
+    return typeof v==='number'?+v.toFixed(k==='vn'||k==='monto'?0:4):k==='indice'?(CP_NOMBRE[v]||v):(v??'');}))];
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Operaciones');
+  XLSX.writeFile(wb,`credito_pesos_operaciones_${CRO.desde}_${CRO.hasta}.xlsx`);
 }
 
 // La sección que pide la dirección. Va al final: necesita toda la app declarada.
