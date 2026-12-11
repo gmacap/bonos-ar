@@ -3923,6 +3923,21 @@ const omitir = (label, motivo) =>
         'los grises de texto se leen en los tres temas, y los ejes de los gráficos usan el del tema',
         JSON.stringify(contraste));
 
+  // En el tema claro la sección elegida (AR · USD · Crédito USD · Crédito $) va en una pastilla
+  // con el acento: antes era un verde oscuro casi igual al de las otras.
+  // El color pasa con transición: se lee después de que termina.
+  const logoPrevio = await page.evaluate(() => { const p = localStorage.getItem('bonosAR_theme') || 'dark'; setTheme('light'); return p; });
+  await page.waitForTimeout(400);
+  const logo = await page.evaluate(previo => {
+    const a = document.querySelector('.logo-seg.active'), o = document.querySelector('.logo-seg:not(.active)');
+    const r = a && o ? { fondoActivo: getComputedStyle(a).backgroundColor, fondoOtro: getComputedStyle(o).backgroundColor,
+      colorActivo: getComputedStyle(a).color, colorOtro: getComputedStyle(o).color } : null;
+    setTheme(previo);
+    return r;
+  }, logoPrevio);
+  check(logo && logo.fondoActivo !== 'rgba(0, 0, 0, 0)' && logo.fondoOtro === 'rgba(0, 0, 0, 0)' && logo.colorActivo !== logo.colorOtro,
+        'tema claro: la sección elegida del encabezado va en una pastilla y se distingue de las otras', JSON.stringify(logo));
+
   // El tamaño de letra: A+ escala la letra chica de la página y la de los ejes
   // de un gráfico abierto, y volver a A los deja como estaban.
   const letra = await page.evaluate(() => {
@@ -7436,6 +7451,55 @@ const omitir = (label, motivo) =>
         'Crédito $ · + Nuevo bono: sólo para el admin, y arma las fechas de pago y las cuotas', JSON.stringify(cpa));
   check(cpa.errores && !cpa.errores.length && cpa.igual && cpa.mismoMargen && cpa.repetido && cpa.sumado && cpa.vuelve,
         'Crédito $ · + Nuevo bono: cargado con las condiciones de PBA27 da lo mismo, y no pisa uno de la lista', JSON.stringify(cpa));
+
+  // Crédito $ · Dollar linked: las ONs DL y las provincias pagaderas en pesos que vinieron de
+  // Crédito USD, con el precio en dólares al A3500 y la TIR en dólares. Y las bajas: un bono del
+  // json se saca de la lista y vuelve. Todo en memoria: sin sesión no se escribe nada.
+  const cdl = await page.evaluate(async () => {
+    const out = {};
+    switchSection('credito'); switchCreditoTab('calc');
+    for (let k = 0; k < 120 && !(CP_DOC && CP_DATA.length); k++) await new Promise(r => setTimeout(r, 250));
+    out.familia = CR_FAMS.some(f => f[0] === 'DL') && CP_GRUPOS.includes('DL');
+    const dl = CP_DOC.bonos.filter(b => b.indice === 'DL');
+    out.n = dl.length;
+    out.prov = dl.filter(b => b.tipo === 'Provincia').map(b => b.ticker).sort().join(',');
+    const ctx = cpContexto(), tc = cpA3500(hoyAR());
+    out.tc = tc;
+    const b = dl.find(x => x.ticker === 'MGCEO') || dl.find(x => x.vto > hoyAR());
+    if (b && tc) {
+      const o = cpCalcular(b, ctx, { precio: tc * 95, fuente: 'prueba' });
+      out.precioU = o.precioU; out.tir = o.tir;
+      out.enDolares = o.unidad === tc && Math.abs(o.precioU - 95) < 1e-9 && isFinite(o.tir);
+      out.vuelta = isFinite(o.tir) && Math.abs(cpPrecioDeTir(o, o.tir) / tc - 95) < 0.01;
+      out.spread = o.spreadContra || (ctx.curvaDl.length < 2 ? 'sin curva DLK' : null);
+    }
+    // Operaciones: un pago ya cobrado se lleva a pesos al A3500 de ese día (deshace el ajuste de BYMA).
+    const c = dl.find(x => x.tasa > 0 && (x.pagos || []).some(f => f < hoyAR() && f > x.emision));
+    if (c) {
+      const f = c.pagos.filter(x => x < hoyAR() && x > c.emision).pop();
+      const fl = cpFlujos(c, { ...ctx, liq: new Date(parseDate(f).getTime() - 864e5) }).flujos.find(y => y.f === f);
+      const D = croPagoEn(c, f, ctx), a = cpA3500(f);
+      out.pago = { tk: c.ticker, f, ok: !!(fl && a && Math.abs(D - fl.total * a) < 1e-6) };
+    }
+    const fam = CR.fam, tipos = CR.tipos;
+    CR.tipos = ['PROV', 'ON']; crSetFam('DL');
+    out.th = [...document.querySelectorAll('#cp-thead th')].map(t => t.textContent.replace(/ [↑↓]$/, '')).filter(t => /^TIR|^Spread/.test(t)).join('|');
+    out.sinBorrar = !document.querySelector('#cp-tbody .cp-del');
+    CR.tipos = tipos; crSetFam(fam);
+    // Bajas
+    const antes = CPA_BAJAS, tk = CP_DOC.base[0].ticker;
+    CPA_BAJAS = [{ ticker: tk, fecha: hoyAR() }]; cpaAplicar(); cpRender();
+    out.sacado = !CP_DOC.bonos.some(x => x.ticker === tk) && !CP_DATA.some(r => r.ticker === tk);
+    CPA_BAJAS = antes; cpaAplicar(); cpRender();
+    out.vuelve = CP_DOC.bonos.some(x => x.ticker === tk);
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  check(cdl.familia && cdl.n >= 40 && cdl.prov === 'PBN27,PBN28,PBN29,PBN30,PU2N0,PUN30' && cdl.enDolares && cdl.vuelta
+        && cdl.spread && cdl.th === 'TIR US$|Spread sob.' && cdl.pago && cdl.pago.ok,
+        'Crédito $ · Dollar linked: las ONs y provincias DL, con precio al A3500 y TIR en dólares; Operaciones pasa sus pagos a pesos', JSON.stringify(cdl));
+  check(cdl.sinBorrar && cdl.sacado && cdl.vuelve,
+        'Crédito $ · un bono de la lista se saca (sólo el admin) y se vuelve a poner', JSON.stringify(cdl));
 
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.

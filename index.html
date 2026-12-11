@@ -156,6 +156,13 @@ body{background:var(--bg);color:var(--text);font-family:var(--mono);font-size:va
 .logo-seg.active{color:var(--accent);}
 .logo-seg:hover:not(.active){color:var(--text2);}
 .logo-sep{color:var(--border2);font-style:normal;font-size:var(--fs13);margin:0 1px;}
+/* En el tema claro el texto apagado y el acento son dos verdes oscuros casi iguales (#2c4a2c y
+   #145e10): no se veía qué sección estaba elegida. La elegida va en una pastilla con el acento
+   y las otras en un verde grisáceo más claro (4,6:1 sobre el fondo). Todas llevan el mismo
+   relleno, así el texto no salta al cambiar de sección. */
+body.theme-light .logo-seg{color:#4f6a4f;padding:1px 6px;border-radius:4px;transition:color .15s,background .15s;}
+body.theme-light .logo-seg.active{color:#fff;background:var(--accent);}
+body.theme-light .logo-seg:hover:not(.active){color:var(--text);background:var(--surface2);}
 /* ONs: otra página, en un marco debajo de las barras (ver onsCargar) */
 #ons-marco{--arriba:calc(var(--alto-barras) + 15px*(var(--esc) - 1));position:fixed;left:0;top:var(--arriba);width:100%;height:calc(100vh - var(--arriba));border:0;z-index:210;visibility:hidden;background:var(--bg);}
 body.en-ons{overflow:hidden;}
@@ -903,6 +910,8 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 .crc-st.con-btn{display:flex;align-items:center;gap:8px;}
 .crc-edit{margin-left:auto;font-family:var(--mono);font-size:var(--fs9);text-transform:none;letter-spacing:0;padding:2px 7px;border-radius:4px;cursor:pointer;border:1px solid var(--border2);background:none;color:var(--accent);}
 .crc-edit:hover{border-color:var(--accent);}
+.crc-edit.crc-quitar{color:var(--text3);}
+.crc-edit.crc-quitar:hover{color:var(--danger);border-color:var(--danger);}
 /* Crédito $ · + Nuevo bono (ver cpaAbrir) */
 #cpa-modal .modal{width:680px;max-height:92vh;overflow-y:auto;}
 #cpa-modal .field-row.c3{grid-template-columns:repeat(3,1fr);}
@@ -916,6 +925,11 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 .cpa-altas .it{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border2);border-radius:3px;padding:2px 4px 2px 7px;font-family:var(--mono);color:var(--text2);}
 .cpa-altas .it button{background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs10);padding:1px 4px;}
 .cpa-altas .it button:hover{color:var(--accent);}
+.cpa-altas .it.baja{border-style:dashed;color:var(--text3);}
+/* Sacar un bono de la lista (admin): aparece al pasar por la fila, como en Crédito USD. */
+.cp-del{background:none;border:none;color:var(--text3);font-size:var(--fs11);cursor:pointer;padding:0 3px;margin-left:3px;line-height:1;opacity:0;transition:opacity .15s,color .15s;}
+tr:hover .cp-del,.cp-del:focus-visible{opacity:1;}
+.cp-del:hover{color:var(--danger);}
 .cpa-prev{font-family:var(--mono);font-size:var(--fs11);color:var(--text2);border:1px solid var(--border);border-radius:4px;padding:8px 10px;background:var(--surface2);line-height:1.6;}
 .cpa-prev .err{color:var(--danger);}
 .cpa-prev .ok{color:var(--accent);}
@@ -1345,7 +1359,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
     </div>
     <div class="field-row c3">
       <div class="field"><label for="cpa-indice">Índice</label><select id="cpa-indice" onchange="cpaDefectos()">
-        <option value="TAMAR">TAMAR</option><option value="BADLAR">BADLAR</option><option value="Fija">Tasa fija</option><option value="CER">CER</option><option value="UVA">UVA</option></select></div>
+        <option value="TAMAR">TAMAR</option><option value="BADLAR">BADLAR</option><option value="Fija">Tasa fija</option><option value="CER">CER</option><option value="UVA">UVA</option><option value="DL">Dollar linked</option></select></div>
       <div class="field"><label for="cpa-emision">Fecha de emisión</label><input type="date" id="cpa-emision" onchange="cpaArmarFechas()"></div>
       <div class="field"><label for="cpa-vto">Vencimiento</label><input type="date" id="cpa-vto" onchange="cpaArmarFechas()"></div>
     </div>
@@ -3904,9 +3918,10 @@ async function authAction(){
 const SUPA_USER_KEYS=['bonosAR_fwd_v1','bonosAR_fwd_anchos_v1','bonosAR_run_v1','bonosAR_pxcierre_v1','bonosAR_cierres_v1','bonosAR_cp_v1','bonosAR_breakeven_v1','bonosAR_be_ref_v1','bonosAR_be_fx_v1','bonosAR_chart_sel_v1','bonosAR_usd_fwd_v1','bonosAR_proy_tamar_v1','bonosAR_proy_tcn_v1','bonosAR_proy_infla_manual_v1','bonosAR_be_tamar_cer_v1','bonosAR_be_tamar_tf_v1','bonosAR_curva_modelo_v1','bonosAR_dual_v1','bonosAR_retornos_v1','bonosAR_retornos_ars_v1','bonosAR_sleg_hist_v1','bonosAR_desvio_v1','bonosAR_series_ab_v1','bonosAR_carteras_v1','bonosAR_tablero_v1',
   'bonosAR_be_tamar_excl_v1','bonosAR_be_colwidths','bonosAR_usd_res_v1','bonosAR_proy_fuente_v1','bonosAR_sint_bonds_v1','bonosAR_sint_tasa_desc_v1','bonosAR_sintusd_v1','bonosAR_series_fwd_v1','bonosAR_futuros_v1','bonosAR_riesgo_v1','bonosAR_lic_ordenes_v1','bonosAR_lic_ordenes_hist_v1','bonosAR_calc_excluidos_v1','bonosAR_res_eventos_v1','bonosAR_res_plegados_v1','bonosAR_escenarios_v1','bonosAR_calc_vista_v1'];
 // Keys que van a Supabase compartidas
-// bonosAR_credito_altas_v1 (los bonos de Crédito $ cargados con "+ Nuevo bono") se escribe
-// directo, esperando la respuesta, y no por el localStorage envuelto: ver cpaEscribir.
-const SUPA_SHARED_KEYS=['bonosAR_lecaps_v1','bonosAR_cer_bonds_v1','bonosAR_tamar_bonds_v1','bonosAR_dlk_bonds_v1','bonosAR_feriados_extra_v1','bonosAR_proyecciones_v1','bonosAR_proy_gma_v1','bonosAR_calendario_v1','bonosAR_glo_v1','bonosAR_bon_v1','bonosAR_bop_v1','bonosAR_equiv_v1','bonosAR_altas_descartadas_v1','bonosAR_credito_altas_v1'];
+// bonosAR_credito_altas_v1 (los bonos de Crédito $ cargados con "+ Nuevo bono") y
+// bonosAR_credito_bajas_v1 (los del json que un admin sacó de la lista) se escriben directo,
+// esperando la respuesta, y no por el localStorage envuelto: ver cpaEscribir.
+const SUPA_SHARED_KEYS=['bonosAR_lecaps_v1','bonosAR_cer_bonds_v1','bonosAR_tamar_bonds_v1','bonosAR_dlk_bonds_v1','bonosAR_feriados_extra_v1','bonosAR_proyecciones_v1','bonosAR_proy_gma_v1','bonosAR_calendario_v1','bonosAR_glo_v1','bonosAR_bon_v1','bonosAR_bop_v1','bonosAR_equiv_v1','bonosAR_altas_descartadas_v1','bonosAR_credito_altas_v1','bonosAR_credito_bajas_v1'];
 
 // Trae lo de la cuenta al navegador. Devuelve qué claves tiene la cuenta y si
 // alguna difiere de lo que había, o null si no se pudo leer.
@@ -36554,9 +36569,14 @@ function comCopiarTexto(txt){
 //  · Spread contra el soberano, a la misma duration modificada, interpolado entre los dos bonos
 //    vecinos: TIR contra LECAP/BONCAP en fija y contra CER en CER y UVA; margen contra los
 //    TAMAR soberanos sin los duales en TAMAR y BADLAR. Fuera del tramo, el extremo, marcado.
+//  · Dollar linked (DL): los flujos están en dólares y se cobran en pesos al A3500. El precio
+//    en pesos dividido el A3500 del día de la operación es el precio en dólares, y la TIR es en
+//    dólares, como en la solapa DLK y como los calculaba Crédito USD. Spread contra los DLK
+//    soberanos de esa solapa. Vinieron de Crédito USD el 11/12/2026: las ONs dollar linked y las
+//    provincias en dólares pagaderas en pesos (PBN, TIDECH de Chubut).
 var CP_URL='credito_pesos.json',CP_LS_PX='bonosAR_credito_px_v1';
-var CP_GRUPOS=['Fija','CER','UVA','TAMAR','BADLAR'];
-var CP_NOMBRE={Fija:'Tasa fija',CER:'CER',UVA:'UVA',TAMAR:'TAMAR',BADLAR:'BADLAR'};
+var CP_GRUPOS=['Fija','CER','UVA','TAMAR','BADLAR','DL'];
+var CP_NOMBRE={Fija:'Tasa fija',CER:'CER',UVA:'UVA',TAMAR:'TAMAR',BADLAR:'BADLAR',DL:'Dollar linked'};
 var CP_DOC=null,CP_PROMESA=null,CP_DATA=[];
 var CP_UVA=new Map(),CP_BADLAR=new Map();        // fecha → valor
 var CP_PX=new Map(),CP_PX_TS=0,CP_PX_CARGANDO=false;  // ticker → {precio,bid,ask,pct,fuente}
@@ -36591,10 +36611,11 @@ function cpCargar(){
     if(!r.ok)throw new Error('credito_pesos.json HTTP '+r.status);
     const doc=await r.json();
     const desde=fmtDate(new Date(TODAY.getTime()-400*864e5));
-    const[uva,badlar,altas]=await Promise.all([bcraSerieDiaria(31,desde),bcraSerieDiaria(7,desde),cpaLeer()]);
-    CP_UVA=uva;CP_BADLAR=badlar;
+    const[uva,badlar,altas,bajas]=await Promise.all([bcraSerieDiaria(31,desde),bcraSerieDiaria(7,desde),cpaLeer(CPA_KEY),cpaLeer(CPA_BAJAS_KEY)]);
+    CP_UVA=uva;CP_BADLAR=badlar;CPA_BAJAS=bajas;
     if(!CER_INDEX.length){try{await cerFetchIndex();}catch(e){}}
     if(!TAMAR_INDEX.length){try{await tamarFetchIndex();}catch(e){}}
+    if(!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
     CP_DOC=doc;CP_DOC.base=doc.bonos;CPA_ALTAS=altas;
     cpaAplicar();
   })();
@@ -36682,7 +36703,25 @@ function cpContexto(){
   ctx.curvaTf=cpCurva([...(typeof DATA!=='undefined'?DATA:[]),...bonte]);
   ctx.curvaCer=cpCurva(typeof CER_DATA!=='undefined'?CER_DATA:[]);
   ctx.curvaTam=cpCurvaTamar();
+  ctx.curvaDl=cpCurvaDl(ctx.liq);
   return ctx;
+}
+// Los DLK soberanos de la solapa DLK, por su TIR en dólares y su duration modificada.
+function cpCurvaDl(liq){
+  if(typeof DLK_BONDS==='undefined'||!DLK_BONDS.length)return[];
+  const pts=[];
+  DLK_BONDS.forEach(b=>{
+    try{
+      const e=dlkEnrich(b);
+      if(!(e.dias>0)||!(e.precio>0)||!isFinite(e.tir))return;
+      const y=e.tir/100,ff=(dlkBuildFF(b,liq).ff||[]);
+      let p=0,t=0;
+      ff.forEach(x=>{const d=(x.dias!=null?x.dias:diasACT(liq,parseDate(x.fecha)))/365,v=(x.cf||0)/Math.pow(1+y,d);p+=v;t+=d*v;});
+      const md=p>0?t/p/(1+y):NaN;
+      if(isFinite(md)&&md>0.02)pts.push([md,e.tir,b.ticker]);
+    }catch(x){}
+  });
+  return pts.sort((a,b)=>a[0]-b[0]);
 }
 // Los TAMAR soberanos puros, sin los duales, por su margen con la TAMAR constante: el de la
 // solapa TAMAR con la fuente de 5 días, que es también el que guarda el archivo de curvas.
@@ -36747,7 +36786,15 @@ function cpUnidad(b,liq){
     return a&&e?a/e:null;
   }
   if(b.indice==='UVA')return cpValorEn(CP_UVA,fmtDate(liq));
+  if(b.indice==='DL')return cpA3500(fmtDate(restarHabiles(liq,1)));
   return 1;
+}
+// El A3500 de un día: el de hoy, el de la solapa DLK (oficial, en vivo o a mano); uno viejo,
+// el publicado por el BCRA ese día o el último antes.
+function cpA3500(f){
+  if(f>=hoyAR()){const t=typeof dlkTCHoy==='function'?dlkTCHoy():null;if(t>0)return t;}
+  const v=typeof dlkIndexGet==='function'?dlkIndexGet(f):null;
+  return v>0?v:null;
 }
 
 // ── Curva soberana ───────────────────────────────────────────────────────────
@@ -36818,6 +36865,9 @@ function cpCalcular(b,ctx,px){
     if(flot){
       const s=o.margenT!=null?cpInterp(ctx.curvaTam||[],o.md):null;
       if(s){o.spread=(o.margenT-s.v)*100;o.spreadFuera=s.fuera;o.spreadContra='los TAMAR soberanos, en margen';}
+    }else if(b.indice==='DL'){
+      const s=cpInterp(ctx.curvaDl||[],o.md);
+      if(s){o.spread=(tir-s.v)*100;o.spreadFuera=s.fuera;o.spreadContra='los DLK soberanos';}
     }else{
       const real=b.indice==='CER'||b.indice==='UVA',s=cpInterp(real?ctx.curvaCer:ctx.curvaTf,o.md);
       if(s){o.spread=(tir-s.v)*100;o.spreadFuera=s.fuera;o.spreadContra=real?'la curva CER':'la curva de LECAP y BONCAP';}
@@ -36929,7 +36979,7 @@ function cpFijar(){
 // la tabla. El bono se abre en un panel al costado, como la calculadora de Crédito USD.
 var CR_LS='bonosAR_credito_vista_v1';
 var CR_TIPOS=[['PROV','PROV · Provincias','Provincias, Ciudad de Buenos Aires y municipios'],['ON','ON · Obligaciones negociables','Empresas']];
-var CR_FAMS=[['Fija','Tasa fija',['Fija']],['CER','CER / UVA',['CER','UVA']],['TAMAR','TAMAR / BADLAR',['TAMAR','BADLAR']]];
+var CR_FAMS=[['Fija','Tasa fija',['Fija']],['CER','CER / UVA',['CER','UVA']],['TAMAR','TAMAR / BADLAR',['TAMAR','BADLAR']],['DL','Dollar linked',['DL']]];
 var CR={tipos:null,fam:'TAMAR',emis:[],sector:'todos',rating:'todos',ind:'todos',sub:'todos',anio:'todos',amort:'todos',px:'todos',
   dim:'',sob:true,plegado:false,fPlegados:false,ocultas:['var','paridad','vt','sector'],cols2:true};
 try{const g=JSON.parse(localStorage.getItem(CR_LS)||'{}');if(g&&typeof g==='object')Object.assign(CR,g);}catch(e){}
@@ -36948,6 +36998,7 @@ const cpN=(v,d=2)=>v!=null&&isFinite(v)?v.toLocaleString('es-AR',{minimumFractio
 function cpCond(b){
   if(b.capitaliza)return`TEM ${cpN(b.capitaliza)}%`;
   if(b.indice==='Fija')return b.tasa?`${cpN(b.tasa)}%`:'a descuento';
+  if(b.indice==='DL')return b.tasa?`${cpN(b.tasa)}% en US$`:'cupón cero en US$';
   if(b.indice==='CER'||b.indice==='UVA')return b.tasa?`${b.indice} + ${cpN(b.tasa)}%`:`${b.indice} sin cupón`;
   return`${b.indice}${b.tasa?' + '+cpN(b.tasa)+'%':' sin margen'}${b.piso!=null?` · piso ${cpN(b.piso)}%`:''}`;
 }
@@ -37130,14 +37181,15 @@ var CP_COLS=[
   {k:'cond',t:'Condición',al:'left'},
   {k:'vto',t:'Vto'},
   {k:'residual',t:'Residual',ti:'Lo que queda del valor nominal, en % del original'},
-  {k:'precio',t:'Precio $',ti:'Cada 100 de valor nominal original (los UVA, cada 100 UVA). Clic para escribir uno a mano'},
+  {k:'precio',t:'Precio $',ti:'Cada 100 de valor nominal original (los UVA, cada 100 UVA; los dollar linked, cada 100 dólares). Clic para escribir uno a mano'},
   {k:'var',t:'Var. día',ti:'Variación del precio en el día'},
   {k:'margen',t:'Margen',fam:'TAMAR',ti:'Sobre su índice (TAMAR o BADLAR), con el índice constante en el promedio de 5 días: la TNA del bono menos la del índice, las dos en 12 × TEM. No depende de ninguna proyección'},
-  {k:'tir',t:'TIR',ti:'Efectiva anual. Real en CER y UVA',
+  {k:'tir',t:'TIR',ti:'Efectiva anual. Real en CER y UVA',tD:'TIR US$',tiD:'Efectiva anual en dólares: el precio dividido el A3500 contra los flujos en dólares',
     tT:'TIR proy.',tiT:'Efectiva anual, con los cupones que faltan calculados con el sendero de TAMAR de Proyecciones: cambia con esa proyección. Estos bonos se miden por el margen'},
   {k:'tna',t:'TNA',ti:'12 × TEM, como en CER y TAMAR',tT:'TNA proy.',tiT:'12 × TEM de la TIR proyectada'},
   {k:'md',t:'MD',ti:'Duration modificada, en años'},
   {k:'spread',t:'Spread sob.',ti:'TIR menos la de la curva soberana a la misma duration modificada: LECAP y BONCAP para tasa fija; CER para CER y UVA',
+    tiD:'TIR en dólares menos la de los DLK soberanos (solapa DLK) a la misma duration modificada',
     tiT:'Margen sobre TAMAR menos el de los TAMAR soberanos sin los duales, a la misma duration modificada. Las BADLAR se pasan a TAMAR'},
   {k:'paridad',t:'Paridad',ti:'Precio sobre valor técnico'},
   {k:'vt',t:'Valor técnico',ti:'Residual más intereses corridos, en pesos cada 100 de VN original'},
@@ -37145,7 +37197,7 @@ var CP_COLS=[
 ];
 const crColsDeFam=()=>CP_COLS.filter(c=>!c.fam||c.fam===CR.fam);
 // En TAMAR y BADLAR la TIR y la TNA llevan la proyección en el nombre.
-const crColT=c=>CR.fam==='TAMAR'&&c.tT?c.tT:c.t,crColTi=c=>CR.fam==='TAMAR'&&c.tiT?c.tiT:c.ti;
+const crColT=c=>CR.fam==='TAMAR'&&c.tT?c.tT:CR.fam==='DL'&&c.tD?c.tD:c.t,crColTi=c=>CR.fam==='TAMAR'&&c.tiT?c.tiT:CR.fam==='DL'&&c.tiD?c.tiD:c.ti;
 const crColsVis=()=>crColsDeFam().filter(c=>c.fijo||!CR.ocultas.includes(c.k));
 function crCol(k,on){
   CR.ocultas=on?CR.ocultas.filter(x=>x!==k):[...new Set([...CR.ocultas,k])];
@@ -37213,6 +37265,7 @@ function cpRender(){
 var CR_FILAS=[];
 function crGrupoNota(ctx){
   if(CR.fam==='Fija')return'Tasa fija: precio cada 100 de VN.';
+  if(CR.fam==='DL'){const tc=cpA3500(hoyAR());return`Dollar linked: pagan en pesos al A3500. El precio en pesos, cada 100 dólares de VN, dividido el A3500${tc?` (${cpN(tc,2)})`:''} da el precio en dólares; la TIR es en dólares, contra los DLK soberanos.`;}
   if(CR.fam==='CER')return`CER y UVA, TIR real: CER con el coeficiente desde la emisión; UVA, nominados en UVA y cotizan en pesos cada 100 UVA (UVA ${cpN(cpValorEn(CP_UVA,fmtDate(ctx.liq)))}).`;
   return`TAMAR y BADLAR se miden por el margen, con el índice constante en el promedio de 5 días (TAMAR ${cpN(ctx.refTam)}%, BADLAR ${cpN(ctx.refBad)}%), contra los TAMAR soberanos sin duales. La TIR proy. completa los cupones con el sendero de Proyecciones; la BADLAR, ese sendero menos ${cpN(ctx.dist)} pp.`;
 }
@@ -37231,6 +37284,7 @@ function cpPintarIndices(ctx){
     it('UVA',uva?cpN(uva):'—',uva&&liqS,'La del día de liquidación'),
     it('TAMAR',ctx.ultTam?cpN(ctx.tam.get(ctx.ultTam))+'%':'—',ctx.ultTam,`Promedio de 5 días: ${cpN(ctx.refTam)}%`),
     it('BADLAR',ctx.ultBad?cpN(CP_BADLAR.get(ctx.ultBad))+'%':'—',ctx.ultBad,`Promedio de 5 días: ${cpN(ctx.refBad)}%`),
+    it('A3500',(()=>{const t=cpA3500(hoyAR());return t?cpN(t):'—';})(),null,'El de la solapa DLK: lo usan los dollar linked'),
     `<span><span class="n">TAMAR proyectada</span><span data-proy-sel="tamar"></span></span>`,
     `<span><span class="n">Precios</span><span class="api-status${CP_ESTADO.cls?' '+CP_ESTADO.cls:''}" id="cp-estado">${cpEsc(CP_ESTADO.txt)}</span></span>`,
   ].join('');
@@ -37244,7 +37298,8 @@ function cpCelda(r,k){
   const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
   if(k==='ticker'){
     const sup=r.supuestos?`<span class="cp-sup" title="${cpEsc(r.supuestos)}">◆</span>`:'';
-    return`<td class="ticker-cell"><div class="cv left no-edit"><span class="c-ticker">${r.ticker}</span>${sup}</div></td>`;
+    const del=isAdmin()?`<button type="button" class="cp-del" onclick="event.stopPropagation();cpaQuitar('${r.ticker}')" title="Sacarlo de Crédito $ (admin)" aria-label="Sacar ${r.ticker} de Crédito $">✕</button>`:'';
+    return`<td class="ticker-cell"><div class="cv left no-edit"><span class="c-ticker">${r.ticker}</span>${sup}${del}</div></td>`;
   }
   if(k==='emisor')return`<td><div class="cv left no-edit"><span class="cp-emisor">${cpEsc(r.emisor)}</span><span class="cp-tipo">${cpEsc(r.tipo)}</span></div></td>`;
   if(k==='cond')return`<td><div class="cv left no-edit c-muted">${cpEsc(cpCond(r))}</div></td>`;
@@ -37332,7 +37387,7 @@ function crPintarLado(ctx){
     CRC={tk:r.ticker,precio:null,campo:null,tab:CRC.tab||'calc'};
     document.getElementById('cr-lado-tit').textContent=r.emisor;
     document.getElementById('cr-lado-sub').textContent=[r.ticker,r.sector||(r.tipo==='Corporativo'?'ON':r.tipo),
-      r.indice==='UVA'?'ARS · en UVA':'ARS',r.rating].filter(Boolean).join(' · ');
+      r.indice==='UVA'?'ARS · en UVA':r.indice==='DL'?'ARS · dollar linked':'ARS',r.rating].filter(Boolean).join(' · ');
     const c=document.getElementById('cr-lado-cuerpo');
     c.innerHTML=crcEstructura(r,ctx);c.scrollTop=0;
     crcTab(CRC.tab);
@@ -37353,19 +37408,20 @@ function crcEstructura(r,ctx){
   const ro=(l,v)=>`<div class="crc-fg"><span class="crc-fl">${l}</span><div class="crc-in ro" title="${cpEsc(v)}">${cpEsc(v==null||v===''?'—':v)}</div></div>`;
   const campo=(id,l,extra)=>`<div class="crc-fg"><label class="crc-fl" for="${id}">${l} <span class="crc-badge" id="${id}-b" hidden>MANUAL</span></label>`
     +`<input class="crc-in" id="${id}" type="text" inputmode="decimal" autocomplete="off" oninput="crcEditar('${id}')" onkeydown="if(event.key==='Enter')crcEditar('${id}')">${extra||''}</div>`;
-  const tasaL=real?'TIR real (%)':flot?'TIR proy. (%)':'TIR (%)',tnaL=flot?'TNA proy. (%)':'TNA (%)';
-  const precio=campo('crc-precio',`Precio $ (cada 100 ${r.indice==='UVA'?'UVA':'VN'})`,
+  const dl=r.indice==='DL';
+  const tasaL=real?'TIR real (%)':flot?'TIR proy. (%)':dl?'TIR US$ (%)':'TIR (%)',tnaL=flot?'TNA proy. (%)':dl?'TNA US$ (%)':'TNA (%)';
+  const precio=campo('crc-precio',`Precio $ (cada 100 ${r.indice==='UVA'?'UVA':dl?'US$ de VN':'VN'})`,
     '<button type="button" class="crc-reset" id="crc-reset" hidden onclick="crcMercado()">↺ Volver a mercado</button>');
   const pt=flot?[precio,campo('crc-margen',`Margen s/ ${r.indice} (%)`),campo('crc-tir',tasaL),campo('crc-tna',tnaL)]
     :[precio,campo('crc-tir',tasaL),campo('crc-tna',tnaL)];
   const primer=r.capitaliza?r.vto:(r.pagos||[]).find(f=>f>(r.emision||''))||r.vto;
   const fuente={manual:'A mano (tabla)',byma:'BYMA, ~20 min de demora',data912:'data912',archivo:'Archivo'}[r.fuente]||(r.fuente?r.fuente:'Sin precio');
   const datos=[ro('Emisor',r.emisor),ro('Ticker',r.ticker),ro('Tipo de emisor',r.tipo==='Corporativo'?'Obligación negociable':r.tipo),
-    ro('Moneda',r.indice==='UVA'?'Pesos · nominado en UVA':'Pesos'),ro('Sector',r.sector||'Sin sector'),ro('Rating',r.rating||'Sin rating'),
+    ro('Moneda',r.indice==='UVA'?'Pesos · nominado en UVA':dl?'Dólares · se paga en pesos al A3500':'Pesos'),ro('Sector',r.sector||'Sin sector'),ro('Rating',r.rating||'Sin rating'),
     ro('Fecha emisión',cpF(r.emision)),ro('Vencimiento',cpF(r.vto)),ro('Primer pago int.',cpF(primer)),ro('Precio de mercado',fuente)];
-  const tipo=r.capitaliza?'Capitaliza TEM':r.indice==='Fija'?(r.tasa?'Tasa fija':'Cupón cero'):real?`${r.indice} + spread`:`${r.indice} + margen`;
+  const tipo=r.capitaliza?'Capitaliza TEM':r.indice==='Fija'||dl?(r.tasa?'Tasa fija':'Cupón cero')+(dl?' en dólares':''):real?`${r.indice} + spread`:`${r.indice} + margen`;
   const base=r.indice==='TAMAR'?`${cpN(ctx.refTam)}% · prom. 5 días`:r.indice==='BADLAR'?`${cpN(ctx.refBad)}% · prom. 5 días`
-    :r.indice==='CER'?`coef. ${cpN(r.unidad,4)} desde la emisión`:r.indice==='UVA'?`UVA ${cpN(r.unidad)}`:'—';
+    :r.indice==='CER'?`coef. ${cpN(r.unidad,4)} desde la emisión`:r.indice==='UVA'?`UVA ${cpN(r.unidad)}`:dl&&r.unidad?`A3500 ${cpN(r.unidad)}`:'—';
   const cupon=[ro('Tipo cupón',tipo),ro('Tasa / Spread (%)',r.capitaliza?`TEM ${cpN(r.capitaliza)}`:cpN(+r.tasa||0)),
     ro(flot?'Tasa base (índice)':'Tasa base',base),ro('Periodicidad',cpFrecuencia(r)),
     ro('Base de días',r.base==='30360'?'30/360':'ACT/365'),
@@ -37380,7 +37436,9 @@ function crcEstructura(r,ctx){
   const notas=(r.supuestos?`<div class="crc-nota sup">Supuesto: ${cpEsc(r.supuestos)}</div>`:'')
     +(r.nota&&r.nota!==r.supuestos?`<div class="crc-nota">${cpEsc(r.nota)}</div>`:'')
     +(r.alta?`<div class="crc-nota">Condiciones cargadas con "+ Nuevo bono" el ${cpF(r.alta.fecha)}${r.alta.editado?`, editadas el ${cpF(r.alta.editado)}`:''}.</div>`:'');
-  const editar=r.alta&&isAdmin()?`<button type="button" class="crc-edit" onclick="cpaAbrir('${r.ticker}')">✎ Editar condiciones</button>`:'';
+  // Admin: las altas se editan; cualquier bono se puede sacar de la lista (ver cpaQuitar).
+  const editar=!isAdmin()?'':(r.alta?`<button type="button" class="crc-edit" onclick="cpaAbrir('${r.ticker}')">✎ Editar condiciones</button>`:'')
+    +`<button type="button" class="crc-edit crc-quitar"${r.alta?' style="margin-left:6px"':''} onclick="cpaQuitar('${r.ticker}')">✕ Sacar de la lista</button>`;
   return`<div class="crc-pane" id="crc-pane-calc">
     <div class="crc-sec"><div class="crc-st">Precio y tasa</div><div class="crc-grid">${pt.join('')}</div>
       <button type="button" class="crc-calc" onclick="crcEditar(CRC.campo||'crc-precio')">▶ Calcular</button></div>
@@ -37396,7 +37454,7 @@ function crcEstructura(r,ctx){
 function crcPintar(){
   const base=CP_DATA.find(x=>x.ticker===CRC.tk);
   if(!base||!document.getElementById('crc-res'))return;
-  const q=crcBono(base),flot=crcFlot(q),real=crcReal(q),liq=(CR_CTX&&CR_CTX.liq)||G_LIQ||addHabiles(TODAY,1);
+  const q=crcBono(base),flot=crcFlot(q),real=crcReal(q),dl=q.indice==='DL',liq=(CR_CTX&&CR_CTX.liq)||G_LIQ||addHabiles(TODAY,1);
   // Los campos: no se pisa el que se está escribiendo.
   const act=document.activeElement&&document.activeElement.id;
   const put=(id,v)=>{const i=document.getElementById(id);if(i&&i.id!==act)i.value=v;};
@@ -37432,15 +37490,15 @@ function crcPintar(){
     it('TIR proy.',pct(q.tir),'c-green','con TAMAR proyectada · liq. '+liqT,'Los cupones que faltan, con el sendero de TAMAR de Proyecciones'),
     it('TNA proy.',pct(q.tna),'c-green','12 × TEM'),
   ]:[
-    it(real?'TIR real':'TIR anual',pct(q.tir),'c-green',(real?(q.indice==='CER'?'sobre CER':'sobre UVA')+' · ':'')+'liquida '+liqT),
+    it(real?'TIR real':dl?'TIR US$':'TIR anual',pct(q.tir),'c-green',(real?(q.indice==='CER'?'sobre CER':'sobre UVA')+' · ':dl?`precio US$ ${cpN(q.precioU)} · `:'')+'liquida '+liqT),
     it('TNA',pct(q.tna),'c-green','12 × TEM'),
-    it('Spread sob.',sp,'',real?'vs curva CER':'vs LECAP y BONCAP',spT),
+    it('Spread sob.',sp,'',real?'vs curva CER':dl?'vs DLK soberanos':'vs LECAP y BONCAP',spT),
     it('Paridad',pct(q.paridad),'','precio / valor técnico'),
   ];
   res.push(
     it('Precio limpio',pes(limpio),'','sin cupón corrido'),
     it('Precio sucio',pes(sucio),'','con cupón corrido'),
-    it('Cupón corrido',cc!=null?'$ '+cpN(cc,4):'—','c-blue',real?`${cpN(q.cc,4)} sin ajustar`:'cada 100 de VN'),
+    it('Cupón corrido',cc!=null?'$ '+cpN(cc,4):'—','c-blue',real?`${cpN(q.cc,4)} sin ajustar`:dl?`US$ ${cpN(q.cc,4)} cada 100`:'cada 100 de VN'),
     it('Valor técnico',pes(vt),'',flot&&q.paridad!=null?`paridad ${cpN(q.paridad)}%`:'residual + corrido'),
     it('Duration mod.',q.md!=null&&isFinite(q.md)?cpN(q.md)+' a.':'—','c-blue',q.dur!=null&&isFinite(q.dur)?`Macaulay: ${cpN(q.dur)} a.`:''),
     it('Convexidad',cvx!=null?cpN(cvx):'—',''));
@@ -37457,9 +37515,10 @@ function crcPintar(){
       +`<td class="i">${x.interes?cpN(x.interes,4):'—'}</td><td class="a">${x.amort?cpN(x.amort,4):'—'}</td>`
       +`<td class="t">${cpN(x.total,4)}</td><td>${vp!=null?cpN(vp,4):'—'}</td></tr>`;
   }).join('');
-  const unid=q.indice==='CER'?'pesos de la emisión, sin ajustar por CER':q.indice==='UVA'?'UVA':'pesos';
+  const unid=q.indice==='CER'?'pesos de la emisión, sin ajustar por CER':q.indice==='UVA'?'UVA':dl?'dólares':'pesos';
   document.getElementById('crc-cf-txt').innerHTML=(q.precio>0?`Precio usado para descuento: <b>$ ${cpN(q.precio)}</b>`
-      +(real&&q.precioU?` · ${cpN(q.precioU,4)} en ${q.indice==='CER'?'pesos de la emisión':'UVA'}`:''):'Sin precio: los flujos sin descontar')
+      +(real&&q.precioU?` · ${cpN(q.precioU,4)} en ${q.indice==='CER'?'pesos de la emisión':'UVA'}`:'')
+      +(dl&&q.precioU?` · US$ ${cpN(q.precioU,4)} al A3500 de ${cpN(q.unidad)}`:''):'Sin precio: los flujos sin descontar')
     +` · Valores en ${unid}, cada 100 de VN · liquida ${cpF(fmtDate(liq))}`
     +(flot?' · Tasa con la TAMAR publicada y, lo que falta (p), con el sendero de Proyecciones':'');
   document.getElementById('crc-cf').innerHTML=filas
@@ -37540,7 +37599,7 @@ async function crcExtras(r){
 // modelo que se elige en todas las curvas de la app). "vs soberano" suma, huecos y con la
 // curva punteada, los soberanos contra los que se mide el spread.
 var CR_COLORES=['#a8d5a2','#7ab3d4','#d4a96a','#c792ea','#f07178','#89ddff','#ffcb6b','#82aaff','#f78c6c','#addb67'];
-var CR_COLOR_IND={Fija:'#fbbf24',CER:'#4ade80',UVA:'#2dd4bf',TAMAR:'#38bdf8',BADLAR:'#818cf8'};
+var CR_COLOR_IND={Fija:'#fbbf24',CER:'#4ade80',UVA:'#2dd4bf',TAMAR:'#38bdf8',BADLAR:'#818cf8',DL:'#f472b6'};
 var CR_DIMS=[['','Una sola'],['indice','Índice'],['sub','Emisor tipo'],['emisor','Emisor']];
 function crRgba(hex,a){
   const h=hex.replace('#',''),n=parseInt(h,16);
@@ -37555,14 +37614,14 @@ function crGrafico(filas,ctx){
   panel.classList.toggle('plegado',!!CR.plegado);
   const pl=document.getElementById('cr-plegar');
   pl.textContent=CR.plegado?'▸':'▾';pl.setAttribute('aria-expanded',CR.plegado?'false':'true');
-  const real=CR.fam==='CER',flot=CR.fam==='TAMAR';
+  const real=CR.fam==='CER',flot=CR.fam==='TAMAR',dl=CR.fam==='DL';
   const yv=r=>flot?r.margenT:r.tir;
   document.getElementById('cr-tit').textContent=flot?'Curva de márgenes · Margen vs Duration':'Curva de rendimientos · TIR vs Duration';
   const dims=CR_DIMS.filter(([d])=>d!=='indice'||crFam(CR.fam).length>1).filter(([d])=>d!=='sub'||CR.tipos.includes('PROV'));
   if(!dims.some(([d])=>d===CR.dim))CR.dim='';
   document.getElementById('cr-dims').innerHTML='<span class="cr-l">Curvas por</span>'+dims.map(([d,t])=>
     `<button type="button" class="cr-b${CR.dim===d?' on':''}" onclick="crSetDim('${d}')">${t}</button>`).join('');
-  const sobTxt=flot?'TAMAR soberanos':real?'Soberanos CER':'LECAP y BONCAP';
+  const sobTxt=flot?'TAMAR soberanos':real?'Soberanos CER':dl?'DLK soberanos':'LECAP y BONCAP';
   document.getElementById('cr-sobs').innerHTML=`<span class="cr-l">vs soberano</span><button type="button" class="cr-b${CR.sob?' on':''}" onclick="crSetSob()" title="La curva contra la que se mide el spread">${sobTxt}</button>`;
   if(CR_CHART){CR_CHART.destroy();CR_CHART=null;}
   const cv=document.getElementById('cr-canvas');
@@ -37570,7 +37629,7 @@ function crGrafico(filas,ctx){
   const nDud=filas.filter(crDudosa).length,nSin=filas.filter(r=>!(r.precio>0)).length;
   const conBad=flot&&pts.some(r=>r.indice==='BADLAR');
   document.getElementById('cr-sub').textContent=(flot?`Margen sobre TAMAR, con la TAMAR constante en ${cpN(ctx.refTam)}% (promedio de 5 días)${conBad?'; las BADLAR, pasadas a TAMAR':''}`
-      :real?'TIR real':'TIR efectiva anual')+' · clic en un punto: abrir el bono'
+      :real?'TIR real':dl?'TIR efectiva anual en dólares, con el A3500':'TIR efectiva anual')+' · clic en un punto: abrir el bono'
     +(nDud?` · ${nDud} con precio dudoso no se dibuja${nDud>1?'n':''}`:'')+(nSin?` · ${nSin} sin precio`:'');
   if(CR.plegado||!cv||typeof Chart==='undefined'){document.getElementById('cr-leyenda').innerHTML='';return;}
   const clave=CR.dim==='indice'?r=>r.indice:CR.dim==='sub'?r=>r.tipo:CR.dim==='emisor'?r=>r.emisor:()=>'';
@@ -37592,7 +37651,7 @@ function crGrafico(filas,ctx){
     ley.push(`<span><i style="background:${c}"></i>${cpEsc(k||'Bonos')} <span class="c-muted">${g.length}</span></span>`);
   });
   if(CR.sob){
-    const s=(flot?ctx.curvaTam:real?ctx.curvaCer:ctx.curvaTf)||[];
+    const s=(flot?ctx.curvaTam:real?ctx.curvaCer:dl?ctx.curvaDl:ctx.curvaTf)||[];
     const xMax=pts.length?Math.max(1,...pts.map(r=>r.md))*1.3:Infinity;
     const sp=s.filter(p=>p[0]<=xMax);
     if(sp.length){
@@ -37626,7 +37685,7 @@ function crGrafico(filas,ctx){
           color:c=>c.dataset.borderColor,font:{size:10,family:'DM Mono,monospace'},anchor:'end',align:'top',offset:2,clamp:true,clip:false}},
       scales:{
         x:{type:'linear',grid:{color:colGrilla()},ticks:{color:gris,font:{size:9}},title:{display:true,text:'Duration modificada (años)',color:gris,font:{size:9}}},
-        y:{grace:'8%',grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},callback:v=>(+v).toFixed(1)+'%'},title:{display:true,text:flot?'Margen sobre TAMAR (%)':real?'TIR real (%)':'TIR (%)',color:gris,font:{size:9}}}}}
+        y:{grace:'8%',grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},callback:v=>(+v).toFixed(1)+'%'},title:{display:true,text:flot?'Margen sobre TAMAR (%)':real?'TIR real (%)':dl?'TIR en dólares (%)':'TIR (%)',color:gris,font:{size:9}}}}}
   });
 }
 function crPng(){
@@ -37679,36 +37738,43 @@ async function crExcel(){
 // suman a las del json al cargar: las ve todo el equipo, y también la tarea diaria del archivo
 // de Operaciones, que las lee directo de la tabla. Un ticker del json no se pisa desde acá: ése
 // se corrige en el json. Lo guardado no lleva quién lo cargó: la tabla se lee sin sesión.
-var CPA_KEY='bonosAR_credito_altas_v1',CPA_ALTAS=[],CPA_EDITA=null;
-async function cpaLeer(){
+// Un bono del json sí se puede sacar de la lista: va a las bajas ({ticker, fecha}, otra clave
+// de shared_data) y desaparece de Calculadoras y de Operaciones para todos, también para la
+// tarea del archivo. Desde "+ Nuevo bono" se vuelve a poner.
+var CPA_KEY='bonosAR_credito_altas_v1',CPA_BAJAS_KEY='bonosAR_credito_bajas_v1',CPA_ALTAS=[],CPA_BAJAS=[],CPA_EDITA=null;
+async function cpaLeer(clave){
+  clave=clave||CPA_KEY;
   if(typeof supa!=='undefined'&&supa){
     try{
-      const{data,error}=await supa.from('shared_data').select('value').eq('key',CPA_KEY).maybeSingle();
+      const{data,error}=await supa.from('shared_data').select('value').eq('key',clave).maybeSingle();
       if(!error){
         const v=data&&Array.isArray(data.value)?data.value:[];
-        try{_origSetItem(CPA_KEY,JSON.stringify(v));}catch(e){}
+        try{_origSetItem(clave,JSON.stringify(v));}catch(e){}
         return v;
       }
     }catch(e){}
   }
-  try{const v=JSON.parse(_origGetItem(CPA_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}
+  try{const v=JSON.parse(_origGetItem(clave)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}
 }
+const cpaDeBaja=tk=>CPA_BAJAS.some(x=>x&&x.ticker===tk);
+const cpaEsAlta=tk=>CPA_ALTAS.some(x=>x&&x.ticker===tk);
 function cpaAplicar(){
   if(!CP_DOC)return;
   if(!CP_DOC.base)CP_DOC.base=CP_DOC.bonos;
   const ya=new Set(CP_DOC.base.flatMap(b=>[b.ticker,...(b.simbolos||[])]));
-  CP_DOC.bonos=[...CP_DOC.base,...CPA_ALTAS.filter(b=>b&&b.ticker&&!ya.has(b.ticker))];
+  CP_DOC.bonos=[...CP_DOC.base.filter(b=>!cpaDeBaja(b.ticker)),...CPA_ALTAS.filter(b=>b&&b.ticker&&!ya.has(b.ticker))];
   crAplicarRatings();
 }
-// Escribe la lista entera y espera la respuesta: si la tabla no la toma, el bono no se agrega.
-async function cpaEscribir(lista){
+// Escribe la lista entera y espera la respuesta: si la tabla no la toma, no cambia nada.
+async function cpaEscribir(lista,clave){
+  clave=clave||CPA_KEY;
   if(typeof supa==='undefined'||!supa)return'sin conexión con la base';
   try{
-    const{error}=await supa.from('shared_data').upsert({key:CPA_KEY,value:lista,updated_at:new Date().toISOString()},{onConflict:'key'});
+    const{error}=await supa.from('shared_data').upsert({key:clave,value:lista,updated_at:new Date().toISOString()},{onConflict:'key'});
     if(error)return error.message;
   }catch(e){return e.message||String(e);}
-  CPA_ALTAS=lista;
-  try{_origSetItem(CPA_KEY,JSON.stringify(lista));}catch(e){}
+  if(clave===CPA_BAJAS_KEY)CPA_BAJAS=lista;else CPA_ALTAS=lista;
+  try{_origSetItem(clave,JSON.stringify(lista));}catch(e){}
   cpaAplicar();
   return null;
 }
@@ -37764,11 +37830,12 @@ const cpaV=id=>{const e=document.getElementById(id);return e?String(e.value==nul
 const cpaPon=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v==null?'':v;};
 const cpaLineas=id=>cpaV(id).split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
 const cpaFlot=i=>i==='TAMAR'||i==='BADLAR';
+const cpaTasaL=ind=>cpaFlot(ind)?`Margen sobre ${ind} (%)`:ind==='Fija'?'Tasa anual (%)':ind==='DL'?'Tasa anual en dólares (%)':'Tasa real anual (%)';
 function cpaRezagoDefecto(ind,tipo){return cpaFlot(ind)?(ind==='TAMAR'&&tipo==='Corporativo'?7:10):ind==='CER'?10:'';}
 // Lo que cambia con el índice y el tipo de emisor: qué campos se ven y el rezago por defecto.
 function cpaDefectos(){
   const ind=cpaV('cpa-indice'),tipo=cpaV('cpa-tipo'),flot=cpaFlot(ind);
-  document.getElementById('cpa-tasa-l').textContent=flot?`Margen sobre ${ind} (%)`:ind==='Fija'?'Tasa anual (%)':'Tasa real anual (%)';
+  document.getElementById('cpa-tasa-l').textContent=cpaTasaL(ind);
   document.getElementById('cpa-f-rezago').hidden=!(flot||ind==='CER');
   document.getElementById('cpa-f-piso').hidden=!flot;
   document.getElementById('cpa-f-cap').hidden=ind!=='Fija';
@@ -37863,7 +37930,7 @@ function cpaFormPoner(b){
   cpaPon('cpa-amtipo',bullet?'bullet':'mano');
   cpaPon('cpa-amort',am.map(([f,p])=>cpaDMA(f)+'  '+String(+p).replace('.',',')).join('\n'));
   const ind=cpaV('cpa-indice'),flot=cpaFlot(ind);
-  document.getElementById('cpa-tasa-l').textContent=flot?`Margen sobre ${ind} (%)`:ind==='Fija'?'Tasa anual (%)':'Tasa real anual (%)';
+  document.getElementById('cpa-tasa-l').textContent=cpaTasaL(ind);
   document.getElementById('cpa-f-rezago').hidden=!(flot||ind==='CER');
   document.getElementById('cpa-f-piso').hidden=!flot;
   document.getElementById('cpa-f-cap').hidden=ind!=='Fija';
@@ -37872,8 +37939,11 @@ function cpaFormPoner(b){
 }
 function cpaPintarAltas(){
   const el=document.getElementById('cpa-altas');
-  el.innerHTML=CPA_ALTAS.length?'<span>Agregados acá:</span>'+CPA_ALTAS.map(b=>
+  const altas=CPA_ALTAS.length?'<span>Agregados acá:</span>'+CPA_ALTAS.map(b=>
     `<span class="it">${cpEsc(b.ticker)}<button type="button" onclick="cpaAbrir('${b.ticker}')" title="Editar las condiciones">✎</button><button type="button" onclick="cpaQuitar('${b.ticker}')" title="Quitarlo de Crédito $">✕</button></span>`).join(''):'';
+  const bajas=CPA_BAJAS.length?'<span>Sacados de la lista:</span>'+CPA_BAJAS.map(x=>
+    `<span class="it baja" title="Sacado el ${cpF(x.fecha)}">${cpEsc(x.ticker)}<button type="button" onclick="cpaRestaurar('${x.ticker}')" title="Volver a ponerlo en Crédito $">↺</button></span>`).join(''):'';
+  el.innerHTML=altas&&bajas?altas+'<span style="width:100%"></span>'+bajas:altas+bajas;
 }
 function cpaAbrir(tk){
   if(!isAdmin()){alert('Para agregar bonos a Crédito $ hay que iniciar sesión como administrador.');return;}
@@ -37909,11 +37979,11 @@ function cpaPrevia(){
   try{o=cpCalcular(b,cpContexto(),px);}catch(e){el.innerHTML=`<div class="err">✕ No se pudo calcular: ${cpEsc(e.message)}</div>`+avisos;return;}
   if(o.dias<=0){el.innerHTML='<div class="err">✕ Ese bono ya venció.</div>'+avisos;return;}
   if(o.sinIndice){el.innerHTML=`<div class="err">✕ Falta el ${cpEsc(b.indice)} publicado para calcular los cupones.</div>`+avisos;return;}
-  const fl=o.flujos||[],un=b.indice==='UVA'?'UVA':'VN';
+  const fl=o.flujos||[],un=b.indice==='UVA'?'UVA':b.indice==='DL'?'US$ de VN':'VN';
   const l=[`<div class="ok">✓ Se puede guardar.</div>`,
     `${fl.length} pago${fl.length===1?'':'s'} por cobrar · el próximo, ${cpF(fl[0]&&fl[0].f)} · ${cpFrecuencia(b)} · residual ${cpN(o.residual)}% · valor técnico ${cpN(o.vt)} cada 100 ${un}`];
   if(o.precio>0&&o.tir!=null)l.push(`Con ${pxIn>0?'el precio de prueba':'el precio de mercado'} de ${cpN(o.precio)}: `
-    +(flot?`margen ${cpN(o.margen)}% · TIR proy. ${cpN(o.tir)}%`:`${real?'TIR real':'TIR'} ${cpN(o.tir)}%`)
+    +(flot?`margen ${cpN(o.margen)}% · TIR proy. ${cpN(o.tir)}%`:`${real?'TIR real':b.indice==='DL'?'TIR en dólares':'TIR'} ${cpN(o.tir)}%`)
     +` · duration ${cpN(o.md)}${o.spread!=null?` · spread ${o.spread>0?'+':''}${cpN(o.spread,0)} pb`:''}`);
   else if(o.precio>0)l.push('Con ese precio la tasa no da: revisá las condiciones o el precio.');
   else l.push('Sin precio de mercado para ese ticker todavía: poné uno de prueba para chequear la tasa.');
@@ -37939,14 +38009,27 @@ async function cpaGuardar(){
   if(nb){nb.textContent=`✓ ${b.ticker} ${edita?'actualizado':'agregado'}`;nb.title='Ya lo ve todo el equipo';
     clearTimeout(nb._t);nb._t=setTimeout(()=>{nb.textContent='+ Nuevo bono';nb.title='Cargar las condiciones de un bono que no está en la lista (admin)';},5000);}
 }
+// Una alta se borra; un bono del json va a las bajas, y se puede volver a poner.
 async function cpaQuitar(tk){
   if(!isAdmin())return;
-  if(!confirm(`¿Quitar ${tk} de Crédito $? Se borra para todo el equipo.`))return;
-  const err=await cpaEscribir(CPA_ALTAS.filter(x=>x.ticker!==tk));
+  const alta=cpaEsAlta(tk);
+  if(!alta&&!(CP_DOC&&(CP_DOC.base||[]).some(b=>b.ticker===tk)))return;
+  if(!confirm(alta?`¿Quitar ${tk} de Crédito $? Se borra para todo el equipo.`
+    :`¿Sacar ${tk} de Crédito $? Deja de verse para todo el equipo, en Calculadoras y en Operaciones. Se vuelve a poner desde "+ Nuevo bono".`))return;
+  const err=alta?await cpaEscribir(CPA_ALTAS.filter(x=>x.ticker!==tk))
+    :await cpaEscribir(CPA_BAJAS.filter(x=>x.ticker!==tk).concat([{ticker:tk,fecha:hoyAR()}]),CPA_BAJAS_KEY);
   if(err){alert('No se pudo quitar: '+err);return;}
-  if(CRC.tk===tk)crCerrarLado();
+  if(CP_ABIERTO===tk)crCerrarLado();
   if(CPA_EDITA===tk)cpaCerrar();else cpaPintarAltas();
   cpRender();
+}
+async function cpaRestaurar(tk){
+  if(!isAdmin())return;
+  const err=await cpaEscribir(CPA_BAJAS.filter(x=>x.ticker!==tk),CPA_BAJAS_KEY);
+  if(err){alert('No se pudo volver a poner: '+err);return;}
+  cpaPintarAltas();
+  cpRender();
+  cpPrecios(true);
 }
 
 // ── Operaciones ──────────────────────────────────────────────────────────────
@@ -38038,7 +38121,8 @@ function croPagoEn(b,f,base){
   const fl=cpFlujos(b,ctx);
   const x=fl&&fl.flujos.find(y=>y.f===f);
   if(!x)return null;
-  const u=b.indice==='CER'||b.indice==='UVA'?cpUnidad(b,parseDate(f)):1;
+  // En pesos: los DL, al A3500 del día del pago (BYMA ajusta por lo que se cobró en pesos).
+  const u=b.indice==='CER'||b.indice==='UVA'?cpUnidad(b,parseDate(f)):b.indice==='DL'?cpA3500(f):1;
   return u?x.total*u:null;
 }
 function croDesajustar(b,serie,base){
@@ -38261,8 +38345,9 @@ function croSerie(){
   const flot=croFlot(CRO.cuadro),met=croMetrica();
   const bm=document.getElementById('cro-m-margen'),bt=document.getElementById('cro-m-tir'),bn=document.getElementById('cro-m-tna');
   bm.hidden=!flot;bm.classList.toggle('on',met==='margen');
-  bt.textContent=flot?'TIR proy.':'TIR';bt.classList.toggle('on',met==='tir');
-  bn.textContent=flot?'TNA proy.':'TNA';bn.classList.toggle('on',met==='tna');
+  const dl=CRO.cuadro==='DL';
+  bt.textContent=flot?'TIR proy.':dl?'TIR US$':'TIR';bt.classList.toggle('on',met==='tir');
+  bn.textContent=flot?'TNA proy.':dl?'TNA US$':'TNA';bn.classList.toggle('on',met==='tna');
   document.getElementById('cro-dims').innerHTML=CRO_DIMS.map(([d,t])=>
     `<label class="cro-radio"><input type="radio" name="cro-dim"${CRO.dim===d?' checked':''} onchange="croSet('dim','${d}')"> ${t}</label>`).join('')
     +`<label class="cro-max">Máx. líneas <select onchange="croSet('max',+this.value)">${[5,10,15,25].map(n=>`<option${n===CRO.max?' selected':''}>${n}</option>`).join('')}</select></label>`;
@@ -38294,7 +38379,7 @@ function croSerie(){
       scales:{x:{grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},maxRotation:60,callback:function(v){return cpF(this.getLabelForValue(v));}}},
         y:{grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},callback:v=>(+v).toFixed(1)+'%'},
           title:{display:true,text:met==='margen'?`Margen sobre ${CP_NOMBRE[CRO.cuadro]}, ponderado por monto (%)`
-            :(met==='tir'?(real?'TIR real':flot?'TIR proy.':'TIR'):flot?'TNA proy.':'TNA')+' ponderada por monto (%)',color:gris,font:{size:9}}}}}});
+            :(met==='tir'?(real?'TIR real':flot?'TIR proy.':dl?'TIR en dólares':'TIR'):flot?'TNA proy.':dl?'TNA en dólares':'TNA')+' ponderada por monto (%)',color:gris,font:{size:9}}}}}});
 }
 function croPng(){
   if(!CRO_CHART)return;
@@ -38327,7 +38412,7 @@ function croResumen(per){
     +`<tr class="cro-tot"><td style="text-align:left">Total</td>${subs.map(s=>celda(rs.filter(f=>f.sub===s))).join('')}${celda(rs)}</tr></tbody></table>`
     +`<div class="cp-nota">${flot
       ?`Margen sobre ${CP_NOMBRE[CRO.resTab]} ponderado por monto operado, con el índice constante en el promedio de los 5 días previos a cada rueda; sin los márgenes que no tienen sentido (de menos de ${CRO_MARGEN[0]}% o más de ${CRO_MARGEN[1]}%).`
-      :`${real?'TIR real':'TIR'} ponderada por monto operado, sin las TIR que no tienen sentido (negativas o de más de 150%).`} Debajo, el monto.</div>`;
+      :`${real?'TIR real':CRO.resTab==='DL'?'TIR en dólares (precio al A3500 de cada rueda)':'TIR'} ponderada por monto operado, sin las TIR que no tienen sentido (negativas o de más de 150%).`} Debajo, el monto.</div>`;
 }
 
 // ── Las operaciones, una fila por bono y rueda ───────────────────────────────
