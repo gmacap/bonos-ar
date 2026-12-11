@@ -22553,10 +22553,15 @@ function equivUpdate(i,field,value){
 // manda ese campo; vacío, sigue la regla. EQUIV_D912 es lo que lista data912, para el punto.
 var EQUIV_CRED=null,EQUIV_D912=null,EQUIV_F='todos',EQUIV_CARGANDO=false;
 var EQUIV_TIPO={SOB:'Soberano',PROV:'Provincia',ON:'ON'};
+// equivInit() pinta la tabla al arrancar, antes de que la ejecución llegue a los `let` de
+// BON_BONDS, GLO_BONDS y BOP_BONDS: leerlos ahí es un error de TDZ que corta la carga del
+// resto de la página. Hasta que existen, la fila queda sin tipo; al abrir la solapa ya están.
 function equivTipoUSD(tk){
-  if(BON_BONDS.some(b=>b.ticker===tk))return'Bonar';
-  if(GLO_BONDS.some(b=>b.ticker===tk))return'Global';
-  if(BOP_BONDS.some(b=>b.ticker===tk))return'Bopreal';
+  try{
+    if(BON_BONDS.some(b=>b.ticker===tk))return'Bonar';
+    if(GLO_BONDS.some(b=>b.ticker===tk))return'Global';
+    if(BOP_BONDS.some(b=>b.ticker===tk))return'Bopreal';
+  }catch(e){}
   return null;
 }
 // La base de Equivalencias tal como la usa Crédito USD para buscar sus precios.
