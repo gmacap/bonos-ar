@@ -7501,6 +7501,37 @@ const omitir = (label, motivo) =>
   check(cdl.sinBorrar && cdl.sacado && cdl.vuelve,
         'Crédito $ · un bono de la lista se saca (sólo el admin) y se vuelve a poner', JSON.stringify(cdl));
 
+  // Equivalencias cubre todos los bonos en dólares: las filas de Crédito USD que no están
+  // guardadas se ven con la regla en gris, una sola fila por ticker; escribir un ticker guarda
+  // la fila con ese campo y va a Crédito USD. Todo en memoria: sin sesión no se escribe la base.
+  const eqv = await page.evaluate(async () => {
+    const out = {};
+    switchSection('usd'); switchUsdTab('usd-equiv');
+    await new Promise(r => setTimeout(r, 300));
+    const antes = JSON.stringify(EQUIV_DATA), credAntes = EQUIV_CRED;
+    EQUIV_CRED = [{ ticker: 'ZZ35P', tipo: 'PROV', emisor: 'Provincia de prueba', regla: { ars: 'ZZ35P', mep: 'ZZ5DD', cable: 'ZZ5DC' } },
+                  { ticker: 'GD30', tipo: 'SOB', emisor: 'Tesoro Nacional', regla: { ars: 'GD30', mep: 'GD30D', cable: 'GD30C' } }];
+    equivRender();
+    const filas = equivFilas(), de = tk => filas.filter(f => (f.r || f.c).ticker === tk);
+    out.unaPorTicker = de('GD30').length === 1 && de('GD30')[0].tipo === 'Global';
+    out.provAuto = de('ZZ35P').length === 1 && de('ZZ35P')[0].i == null && de('ZZ35P')[0].tipo === 'Provincia';
+    const inp = [...document.querySelectorAll('#equiv-tbody input')].find(i => i.getAttribute('aria-label') === 'ZZ35P mep');
+    out.gris = inp ? inp.placeholder === 'ZZ5DD' && inp.value === '' : false;
+    equivFiltro('prov');
+    out.filtro = [...document.querySelectorAll('#equiv-tbody tr')].every(tr => tr.textContent.includes('Provincia'));
+    equivFiltro('todos');
+    const n = EQUIV_DATA.length;
+    equivCambiarCred('ZZ35P', 'mep', 'zz5xd');
+    const g = EQUIV_DATA.find(r => r.ticker === 'ZZ35P');
+    out.guardada = EQUIV_DATA.length === n + 1 && !!g && g.mep === 'ZZ5XD' && g.ars === '';
+    out.aOns = equivParaOns().some(r => r.ticker === 'ZZ35P' && r.mep === 'ZZ5XD');
+    EQUIV_DATA = JSON.parse(antes); _origSetItem(EQUIV_LS_KEY, antes); EQUIV_CRED = credAntes; equivRender();
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  check(eqv.unaPorTicker && eqv.provAuto && eqv.gris && eqv.filtro && eqv.guardada && eqv.aOns,
+        'Equivalencias: todos los bonos en dólares, la regla en gris y lo cargado va a Crédito USD', JSON.stringify(eqv));
+
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.
   console.log('\nValor relativo');

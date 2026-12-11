@@ -553,6 +553,21 @@ tr.calc-fuera:hover>td{opacity:.75;}
 .btn.danger{border-color:var(--danger-dim);color:var(--danger);}
 .equiv-inp{width:100%;background:transparent;border:none;border-bottom:1px solid transparent;color:var(--text);font-family:var(--mono);font-size:var(--fs12);padding:2px 0;outline:none;}
 .equiv-inp:focus{border-bottom-color:var(--border2);}
+.equiv-inp::placeholder{color:var(--text3);opacity:.75;}
+.equiv-inp[readonly]{cursor:default;}
+.eq-cel{display:flex;align-items:center;gap:6px;}
+.eq-cel .equiv-inp{width:auto;flex:0 1 7.5em;min-width:0;}
+.eq-ok{color:var(--accent);font-size:var(--fs9);}
+.eq-no{color:var(--text3);font-size:var(--fs9);}
+.eq-filtros{display:flex;gap:2px;margin-left:12px;}
+.eq-f{background:none;border:1px solid transparent;border-radius:3px;color:var(--text3);font-family:var(--mono);font-size:var(--fs10);padding:2px 8px;cursor:pointer;}
+.eq-f:hover{color:var(--text);}
+.eq-f.active{color:var(--accent);border-color:var(--accent-dim);}
+.eq-buscar{background:var(--surface2);border:1px solid var(--border);border-radius:3px;color:var(--text);font-family:var(--mono);font-size:var(--fs10);padding:3px 8px;width:180px;margin-left:8px;}
+.eq-estado{font-size:var(--fs10);color:var(--text3);}
+.eq-nota{font-size:var(--fs10);color:var(--text3);line-height:1.6;margin:0 0 .8rem;max-width:900px;}
+.eq-tipo{color:var(--text2);font-size:var(--fs10);}
+.eq-emisor{color:var(--text2);font-size:var(--fs10);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .api-status{font-size:var(--fs11);color:var(--text3);}
 /* Con la letra más grande el encabezado no entra a 1440 px: el estado de los
    precios se corta con puntos suspensivos (el texto entero queda en el globo)
@@ -3231,14 +3246,25 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
   <div style="display:flex;flex-direction:column;height:100%">
     <div style="display:flex;align-items:center;height:40px;padding:0 1rem;border-bottom:1px solid var(--border);flex-shrink:0;background:var(--surface);gap:8px">
       <span style="font-family:var(--serif);font-size:var(--fs13);font-weight:300;font-style:italic;color:var(--accent)">Equivalencias de Tickers</span>
+      <div class="eq-filtros" role="group" aria-label="Tipo de bono">
+        <button class="eq-f active" data-f="todos" onclick="equivFiltro('todos')">Todos</button>
+        <button class="eq-f" data-f="sob" onclick="equivFiltro('sob')">Soberanos</button>
+        <button class="eq-f" data-f="prov" onclick="equivFiltro('prov')">Provincias</button>
+        <button class="eq-f" data-f="on" onclick="equivFiltro('on')">ONs</button>
+      </div>
+      <input id="eq-buscar" class="eq-buscar" type="search" placeholder="Buscar ticker o emisor" aria-label="Buscar ticker o emisor" oninput="equivRender()">
       <div style="flex:1"></div>
+      <span id="eq-estado" class="eq-estado"></span>
       <button class="btn primary usd-admin-btn" style="padding:2px 9px;font-size:var(--fs10)" onclick="equivAddRow()">+ Agregar</button>
     </div>
     <div style="flex:1;overflow:auto;padding:1rem">
+      <p class="eq-nota">Los tickers de data912 de cada bono en dólares: Bonares, Globales y Bopreales, y los soberanos, provincias y ONs de Crédito USD. Lo gris sale de la regla (ONs: la letra final O, D y C; soberanos: el ticker con D y C; provincias: el símbolo MEP de su ficha). Lo que carga un administrador manda, acá y en Crédito USD. <span class="eq-ok">●</span> data912 lo lista · <span class="eq-no">○</span> no aparece.</p>
       <table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12)">
         <thead>
           <tr style="border-bottom:2px solid var(--border)">
             <th style="text-align:left;padding:6px 12px;color:var(--text3);font-weight:500;font-size:var(--fs10);letter-spacing:.05em">TICKER</th>
+            <th style="text-align:left;padding:6px 12px;color:var(--text3);font-weight:500;font-size:var(--fs10);letter-spacing:.05em">TIPO</th>
+            <th style="text-align:left;padding:6px 12px;color:var(--text3);font-weight:500;font-size:var(--fs10);letter-spacing:.05em">EMISOR</th>
             <th style="text-align:left;padding:6px 12px;color:var(--text3);font-weight:500;font-size:var(--fs10);letter-spacing:.05em">ARS</th>
             <th style="text-align:left;padding:6px 12px;color:var(--text3);font-weight:500;font-size:var(--fs10);letter-spacing:.05em">USD MEP</th>
             <th style="text-align:left;padding:6px 12px;color:var(--text3);font-weight:500;font-size:var(--fs10);letter-spacing:.05em">Cable</th>
@@ -7038,7 +7064,8 @@ function onsCompartir(){
   onsDecir({ons:'comun',a3500:valor?{valor,fuente:dlkTCFuente().etiqueta}:null,soberanos,
     liq:fmtDate(addHabiles(parseDate(!op||op===fmtDate(TODAY)?hoyAR():op),parseInt(document.getElementById('g-plazo').value)||0)),
     feriados:[...FERIADOS_FECHA].filter(f=>f>='2026').sort(),
-    dolar:dlkSendero().puntos.map(p=>[p.fecha,p.v])});
+    dolar:dlkSendero().puntos.map(p=>[p.fecha,p.v]),
+    equiv:equivParaOns()});
 }
 // Cuando cambia algo de eso, una sola vez por tanda de cambios.
 function onsCompartirPronto(){clearTimeout(ONS_TIMER);ONS_TIMER=setTimeout(()=>{if(onsLista)onsCompartir();},300);}
@@ -7192,6 +7219,7 @@ function switchUsdTab(tab){
   if(tab==='usd-bopreales') bopInit();
   if(tab==='usd-globales') gloInit();
   if(tab==='usd-bonares') bonInit();
+  if(tab==='usd-equiv') equivAbrir();
   if(tab==='usd-forwards') usdFwdRecalc();
   if(tab==='usd-retornos') retInit('usd');
   if(tab==='usd-cartera') cartInit('usd');
@@ -22496,6 +22524,8 @@ function equivLoad(){
 }
 function equivSave(){
   localStorage.setItem(EQUIV_LS_KEY,JSON.stringify(EQUIV_DATA));
+  // Crédito USD busca sus precios con esta base: se la manda de nuevo.
+  if(typeof onsCompartirPronto==='function')onsCompartirPronto();
 }
 function equivAddRow(){
   EQUIV_DATA.push({ticker:'',ars:'',mep:'',cable:''});
@@ -22514,28 +22544,110 @@ function equivUpdate(i,field,value){
   if(!EQUIV_DATA[i])return;
   EQUIV_DATA[i][field]=value.trim().toUpperCase();
   equivSave();
+  if(field!=='ticker')equivRender();   // el punto de data912 sigue al ticker nuevo
+}
+// La base cubre todos los bonos en dólares. Las filas guardadas (EQUIV_DATA) son las de
+// Bonares, Globales y Bopreales, que toman el precio sólo de acá, y las correcciones de
+// Crédito USD. Los demás bonos de Crédito USD (EQUIV_CRED, los pide equivAbrir a esa página)
+// se muestran con los tickers de la regla en gris: escribir uno guarda la fila, y desde ahí
+// manda ese campo; vacío, sigue la regla. EQUIV_D912 es lo que lista data912, para el punto.
+var EQUIV_CRED=null,EQUIV_D912=null,EQUIV_F='todos',EQUIV_CARGANDO=false;
+var EQUIV_TIPO={SOB:'Soberano',PROV:'Provincia',ON:'ON'};
+function equivTipoUSD(tk){
+  if(BON_BONDS.some(b=>b.ticker===tk))return'Bonar';
+  if(GLO_BONDS.some(b=>b.ticker===tk))return'Global';
+  if(BOP_BONDS.some(b=>b.ticker===tk))return'Bopreal';
+  return null;
+}
+// La base de Equivalencias tal como la usa Crédito USD para buscar sus precios.
+function equivParaOns(){
+  return((typeof EQUIV_DATA!=='undefined'&&EQUIV_DATA)||[]).filter(r=>r&&r.ticker)
+    .map(r=>({ticker:r.ticker,ars:r.ars||'',mep:r.mep||'',cable:r.cable||''}));
+}
+function equivGrupo(tipo){return tipo==='Provincia'?'prov':tipo==='ON'?'on':'sob';}
+// Las filas de la tabla: una por ticker, la guardada (i) con lo de Crédito USD (c) si está.
+function equivFilas(){
+  const cred=new Map((EQUIV_CRED||[]).map(c=>[c.ticker,c])),filas=[];
+  EQUIV_DATA.forEach((r,i)=>{
+    const c=r.ticker?cred.get(r.ticker):null;
+    if(c)cred.delete(r.ticker);
+    const tipo=equivTipoUSD(r.ticker)||(c?EQUIV_TIPO[c.tipo]:'');
+    filas.push({i,r,c,tipo,emisor:c?c.emisor:tipo==='Bopreal'?'BCRA':tipo?'Tesoro Nacional':''});
+  });
+  cred.forEach(c=>filas.push({i:null,r:null,c,tipo:EQUIV_TIPO[c.tipo],emisor:c.emisor}));
+  const orden={sob:0,prov:1,on:2};
+  // Las guardadas sin ticker (recién agregadas) quedan al final, para completarlas.
+  return filas.sort((a,b)=>{
+    const va=!!(a.r&&!a.r.ticker),vb=!!(b.r&&!b.r.ticker);
+    if(va!==vb)return va?1:-1;
+    return orden[equivGrupo(a.tipo)]-orden[equivGrupo(b.tipo)]||((a.r||a.c).ticker||'').localeCompare((b.r||b.c).ticker||'');
+  });
+}
+function equivFiltro(f){
+  EQUIV_F=f;
+  document.querySelectorAll('#page-usd-equiv .eq-f').forEach(b=>b.classList.toggle('active',b.dataset.f===f));
+  equivRender();
+}
+// Un ticker escrito en una fila de Crédito USD que no estaba guardada: se guarda la fila
+// con ese campo, y los otros siguen la regla.
+function equivCambiarCred(tk,field,value){
+  const v=value.trim().toUpperCase();
+  let i=EQUIV_DATA.findIndex(r=>r.ticker===tk);
+  if(i<0){if(!v)return;EQUIV_DATA.push({ticker:tk,ars:'',mep:'',cable:''});i=EQUIV_DATA.length-1;}
+  equivUpdate(i,field,v);
 }
 function equivRender(){
   const tbody=document.getElementById('equiv-tbody');
   if(!tbody)return;
-  var html='';
-  for(var i=0;i<EQUIV_DATA.length;i++){
+  const adm=isAdmin(),q=((document.getElementById('eq-buscar')||{}).value||'').trim().toUpperCase();
+  const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const td='<td style="padding:5px 12px;text-align:left">',ro=adm?'':' readonly';
+  const punto=sym=>!sym||!EQUIV_D912?'':EQUIV_D912.set.has(sym)
+    ?'<span class="eq-ok" title="data912 lista '+esc(sym)+'">●</span>':'<span class="eq-no" title="data912 no lista '+esc(sym)+'">○</span>';
+  let html='';
+  for(const f of equivFilas()){
+    const tk=(f.r||f.c).ticker||'';
+    if(EQUIV_F!=='todos'&&equivGrupo(f.tipo)!==EQUIV_F&&!(f.r&&!f.r.ticker))continue;
+    if(q&&!tk.includes(q)&&!String(f.emisor||'').toUpperCase().includes(q))continue;
+    const cel=k=>{
+      const val=f.r?(f.r[k]||''):'',regla=f.c?(f.c.regla[k]||''):'';
+      const on=f.i!=null?`equivUpdate(${f.i},'${k}',this.value)`:`equivCambiarCred('${esc(tk)}','${k}',this.value)`;
+      return td+'<div class="eq-cel"><input class="equiv-inp" value="'+esc(val)+'" placeholder="'+esc(regla)+'" aria-label="'+esc(tk)+' '+k+'"'+ro+' onchange="'+on+'">'+punto(val||regla)+'</div></td>';
+    };
     html+='<tr class="bb">'
-      +'<td style="padding:5px 12px"><input class="equiv-inp" id="eqt'+i+'" onchange="equivUpdate('+i+',\'ticker\',this.value)"></td>'
-      +'<td style="padding:5px 12px"><input class="equiv-inp" id="eqa'+i+'" onchange="equivUpdate('+i+',\'ars\',this.value)"></td>'
-      +'<td style="padding:5px 12px"><input class="equiv-inp" id="eqm'+i+'" onchange="equivUpdate('+i+',\'mep\',this.value)"></td>'
-      +'<td style="padding:5px 12px"><input class="equiv-inp" id="eqc'+i+'" onchange="equivUpdate('+i+',\'cable\',this.value)"></td>'
-      +(isAdmin()?'<td style="padding:5px 8px;text-align:center"><button onclick="equivDeleteRow('+i+')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px">&#x2715;</button></td>':'<td></td>')
+      +td+(f.i!=null&&!f.c?'<input class="equiv-inp" value="'+esc(tk)+'" aria-label="Ticker"'+ro+' onchange="equivUpdate('+f.i+',\'ticker\',this.value)">':esc(tk))+'</td>'
+      +td+'<span class="eq-tipo">'+esc(f.tipo||'—')+'</span></td>'
+      +td+'<div class="eq-emisor" title="'+esc(f.emisor)+'">'+esc(f.emisor||'')+'</div></td>'
+      +cel('ars')+cel('mep')+cel('cable')
+      +(adm&&f.i!=null?'<td style="padding:5px 8px;text-align:center"><button onclick="equivDeleteRow('+f.i+')" title="'+(f.c?'Volver a la regla':'Borrar la fila')+'" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:14px">&#x2715;</button></td>':'<td></td>')
       +'</tr>';
   }
   tbody.innerHTML=html;
-  for(var j=0;j<EQUIV_DATA.length;j++){
-    var r=EQUIV_DATA[j];
-    var t=document.getElementById('eqt'+j);if(t)t.value=r.ticker||'';
-    var a=document.getElementById('eqa'+j);if(a)a.value=r.ars||'';
-    var m=document.getElementById('eqm'+j);if(m)m.value=r.mep||'';
-    var c=document.getElementById('eqc'+j);if(c)c.value=r.cable||'';
-  }
+}
+function equivEstado(t){const el=document.getElementById('eq-estado');if(el)el.textContent=t;}
+// Al abrir la solapa: los bonos de Crédito USD (su página se carga de fondo si hace falta) y
+// lo que lista data912.
+async function equivAbrir(){
+  equivRender();
+  equivData912();
+  if(EQUIV_CARGANDO)return;
+  EQUIV_CARGANDO=true;
+  if(!EQUIV_CRED)equivEstado('Trayendo los bonos de Crédito USD…');
+  try{
+    if(!onsLista)onsCargar();
+    for(let k=0;k<120&&!onsLista;k++)await new Promise(r=>setTimeout(r,250));
+    EQUIV_CRED=await onsPreguntar({ons:'simbolos'});
+    equivEstado('');
+  }catch(e){equivEstado(EQUIV_CRED?'':'Sin los bonos de Crédito USD: '+e.message);}
+  EQUIV_CARGANDO=false;
+  equivRender();
+}
+async function equivData912(){
+  if(EQUIV_D912&&Date.now()-EQUIV_D912.ts<10*60e3)return;
+  const ls=await Promise.all(['arg_bonds','arg_notes','arg_corp'].map(p=>fetchData912(p).catch(()=>[])));
+  const set=new Set();
+  ls.forEach(l=>(Array.isArray(l)?l:[]).forEach(x=>{const sym=String(x&&x.symbol||'').trim().toUpperCase();if(sym)set.add(sym);}));
+  if(set.size){EQUIV_D912={set,ts:Date.now()};equivRender();}
 }
 
 // ── USD PRICE FETCH ──────────────────────────────────────────────────────────
