@@ -560,6 +560,10 @@ tr.calc-fuera:hover>td{opacity:.75;}
 .eq-ok{color:var(--accent);font-size:var(--fs9);}
 .eq-no{color:var(--text3);font-size:var(--fs9);}
 .eq-filtros{display:flex;gap:2px;margin-left:12px;}
+/* Abierta desde Crédito USD: sin la fila de calculadoras de dólares, con el título */
+.eq-titulo-cred{display:none;font-family:var(--serif);font-size:var(--fs13);font-weight:300;font-style:italic;color:var(--accent);}
+#page-usd-equiv.en-credito .calc-nav{display:none;}
+#page-usd-equiv.en-credito .calc-nav~.eq-titulo-cred{display:inline;}   /* sólo si las subsolapas reemplazaron al título */
 .eq-f{background:none;border:1px solid transparent;border-radius:3px;color:var(--text3);font-family:var(--mono);font-size:var(--fs10);padding:2px 8px;cursor:pointer;}
 .eq-f:hover{color:var(--text);}
 .eq-f.active{color:var(--accent);border-color:var(--accent-dim);}
@@ -1178,6 +1182,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
   <button class="nav-tab" id="nav-ons-ops" onclick="switchOnsTab('ops')">Operaciones</button>
   <button class="nav-tab" id="nav-ons-lic" onclick="switchOnsTab('lic')">Licitaciones</button>
   <button class="nav-tab" id="nav-ons-byma" onclick="switchOnsTab('byma')">Tasa → Precio</button>
+  <button class="nav-tab" id="nav-ons-equiv" onclick="switchOnsTab('equiv')">Equivalencias</button>
   <button class="nav-tab" id="nav-ons-spread" onclick="switchOnsTab('spread')" style="display:none">Valor relativo</button>
   <button class="nav-tab" id="nav-ons-fci" onclick="switchOnsTab('fci')">Fondos</button>
   <button class="nav-tab" id="nav-ons-proyecciones" onclick="switchOnsTab('proyecciones')">Proyecciones</button>
@@ -3246,6 +3251,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
   <div style="display:flex;flex-direction:column;height:100%">
     <div style="display:flex;align-items:center;height:40px;padding:0 1rem;border-bottom:1px solid var(--border);flex-shrink:0;background:var(--surface);gap:8px">
       <span style="font-family:var(--serif);font-size:var(--fs13);font-weight:300;font-style:italic;color:var(--accent)">Equivalencias de Tickers</span>
+      <span class="eq-titulo-cred">Equivalencias de Tickers</span>
       <div class="eq-filtros" role="group" aria-label="Tipo de bono">
         <button class="eq-f active" data-f="todos" onclick="equivFiltro('todos')">Todos</button>
         <button class="eq-f" data-f="sob" onclick="equivFiltro('sob')">Soberanos</button>
@@ -6912,6 +6918,9 @@ let currentCreditoTab='calc';
 // Proyecciones, Calendario y Feriados son los mismos en las tres secciones: cada barra
 // tiene sus botones y se abren sin salir de la sección.
 const TABS_COMUNES=['proyecciones','calendario','feriados'];
+// Solapas de Crédito USD que son páginas de acá y no del marco: Equivalencias es la misma de
+// dólares (la base de tickers cubre los bonos de las dos secciones).
+const ONS_DE_ACA={equiv:'page-usd-equiv'};
 function comunAbrir(tab){
   document.getElementById('page-'+tab).style.display='block';
   if(tab==='feriados')ferInit();
@@ -6961,7 +6970,7 @@ function onsCargar(){
 // Crédito $ con las licitaciones en pesos) y Fondos, que es la misma página en las cuatro.
 // Lo que tiene que mostrar ahora, o null si no se ve.
 function marcoPedido(){
-  if(currentSection==='ons')return TABS_COMUNES.includes(currentOnsTab)?null:{vista:currentOnsTab,moneda:'USD'};
+  if(currentSection==='ons')return TABS_COMUNES.includes(currentOnsTab)||ONS_DE_ACA[currentOnsTab]?null:{vista:currentOnsTab,moneda:'USD'};
   if(currentSection==='credito')return currentCreditoTab==='lic'||currentCreditoTab==='fci'?{vista:currentCreditoTab,moneda:'ARS'}:null;
   if(currentSection==='pesos')return currentTab==='fondos'?{vista:'fci',moneda:'ARS'}:null;
   if(currentSection==='usd')return currentUsdTab==='usd-fondos'?{vista:'fci',moneda:'USD'}:null;
@@ -6991,6 +7000,11 @@ function switchOnsTab(tab){
   currentOnsTab=tab;
   navMenuCerrar();hideAllPages();onsMarcarTab();
   if(TABS_COMUNES.includes(tab))comunAbrir(tab);
+  else if(ONS_DE_ACA[tab]){
+    const p=document.getElementById(ONS_DE_ACA[tab]);
+    p.classList.add('en-credito');p.style.display='block';   // sin las calculadoras de dólares arriba
+    equivAbrir();
+  }
   else{document.getElementById('page-ons').style.display='block';onsCargar();}
   onsMostrar();
 }
@@ -7002,7 +7016,7 @@ function onsBarra(d){
   document.getElementById('ons-botones').replaceChildren(...d.botones.map(q=>{
     const b=document.createElement('button');
     b.className='nav-tab';b.setAttribute('role','menuitem');b.textContent=q.texto;b.title=q.titulo||'';
-    b.onclick=()=>{navMenuCerrar();if(TABS_COMUNES.includes(currentOnsTab))switchOnsTab(d.vista);onsDecir({ons:'boton',i:q.i});};
+    b.onclick=()=>{navMenuCerrar();if(TABS_COMUNES.includes(currentOnsTab)||ONS_DE_ACA[currentOnsTab])switchOnsTab(d.vista);onsDecir({ons:'boton',i:q.i});};
     return b;
   }));
   // La vista también cambia desde adentro: un enlace de Operaciones, de Licitaciones o de
@@ -7219,7 +7233,7 @@ function switchUsdTab(tab){
   if(tab==='usd-bopreales') bopInit();
   if(tab==='usd-globales') gloInit();
   if(tab==='usd-bonares') bonInit();
-  if(tab==='usd-equiv') equivAbrir();
+  if(tab==='usd-equiv'){document.getElementById('page-usd-equiv').classList.remove('en-credito');equivAbrir();}
   if(tab==='usd-forwards') usdFwdRecalc();
   if(tab==='usd-retornos') retInit('usd');
   if(tab==='usd-cartera') cartInit('usd');

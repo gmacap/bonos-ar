@@ -7271,7 +7271,7 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Fondos|Proyecciones|Riesgo|Comentario|Calendario'
-        && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Tasa → Precio|Valor relativo|Fondos|Proyecciones|Herramientas|Calendario',
+        && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Tasa → Precio|Equivalencias|Valor relativo|Fondos|Proyecciones|Herramientas|Calendario',
         'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Fondos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
   check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
@@ -7526,11 +7526,23 @@ const omitir = (label, motivo) =>
     out.guardada = EQUIV_DATA.length === n + 1 && !!g && g.mep === 'ZZ5XD' && g.ars === '';
     out.aOns = equivParaOns().some(r => r.ticker === 'ZZ35P' && r.mep === 'ZZ5XD');
     EQUIV_DATA = JSON.parse(antes); _origSetItem(EQUIV_LS_KEY, antes); EQUIV_CRED = credAntes; equivRender();
+    // También desde Crédito USD: la misma página, sin el marco ni las calculadoras de dólares
+    switchSection('ons'); switchOnsTab('equiv');
+    const pg = document.getElementById('page-usd-equiv'), nav = pg.querySelector('.calc-nav');
+    const titulos = () => [...pg.querySelectorAll('span')].filter(x => x.textContent === 'Equivalencias de Tickers' && getComputedStyle(x).display !== 'none').length;
+    out.enCredito = pg.style.display === 'block' && !document.body.classList.contains('en-ons')
+      && document.getElementById('nav-ons-equiv').classList.contains('active')
+      && (!nav || getComputedStyle(nav).display === 'none') && titulos() === 1;
+    switchSection('usd'); switchUsdTab('usd-equiv');
+    await new Promise(r => setTimeout(r, 200));
+    out.vuelveUsd = !pg.classList.contains('en-credito') && !!pg.querySelector('.calc-nav') && titulos() === 0;
     switchSection('pesos'); switchTab('breakeven');
     return out;
   });
   check(eqv.unaPorTicker && eqv.provAuto && eqv.gris && eqv.filtro && eqv.guardada && eqv.aOns,
         'Equivalencias: todos los bonos en dólares, la regla en gris y lo cargado va a Crédito USD', JSON.stringify(eqv));
+  check(eqv.enCredito && eqv.vuelveUsd,
+        'Equivalencias también en Crédito USD: la misma página, sin el marco ni las calculadoras de dólares', JSON.stringify(eqv));
 
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.
