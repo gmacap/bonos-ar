@@ -900,6 +900,25 @@ tbody tr.selected .c-ticker{color:var(--accent);}
 .crc-fer span.pas{opacity:.5;}
 .crc-fer i{display:block;font-style:normal;font-size:var(--fs8);color:var(--text3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .crc-anio{font-size:var(--fs10);font-weight:500;letter-spacing:.1em;color:var(--accent);border-bottom:1px solid var(--border);padding-bottom:5px;margin-bottom:8px;}
+.crc-st.con-btn{display:flex;align-items:center;gap:8px;}
+.crc-edit{margin-left:auto;font-family:var(--mono);font-size:var(--fs9);text-transform:none;letter-spacing:0;padding:2px 7px;border-radius:4px;cursor:pointer;border:1px solid var(--border2);background:none;color:var(--accent);}
+.crc-edit:hover{border-color:var(--accent);}
+/* Crédito $ · + Nuevo bono (ver cpaAbrir) */
+#cpa-modal .modal{width:680px;max-height:92vh;overflow-y:auto;}
+#cpa-modal .field-row.c3{grid-template-columns:repeat(3,1fr);}
+#cpa-modal .field-row.c2{grid-template-columns:repeat(2,1fr);}
+#cpa-modal .field textarea{width:100%;min-height:92px;resize:vertical;background:var(--surface2);border:1px solid var(--border2);border-radius:4px;padding:6px 8px;font-family:var(--mono);font-size:var(--fs11);color:var(--text);outline:none;line-height:1.45;}
+#cpa-modal .field textarea:focus{border-color:var(--accent-dim);}
+#cpa-modal .field .cpa-ayuda{font-size:var(--fs9);color:var(--text3);margin-top:3px;}
+#cpa-modal .field[hidden]{display:none;}
+.cpa-sec{font-size:var(--fs10);text-transform:uppercase;letter-spacing:.08em;color:var(--accent);border-bottom:1px solid var(--border);padding-bottom:4px;margin:.9rem 0 .6rem;}
+.cpa-altas{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:.6rem;font-size:var(--fs10);color:var(--text3);align-items:center;}
+.cpa-altas .it{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border2);border-radius:3px;padding:2px 4px 2px 7px;font-family:var(--mono);color:var(--text2);}
+.cpa-altas .it button{background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs10);padding:1px 4px;}
+.cpa-altas .it button:hover{color:var(--accent);}
+.cpa-prev{font-family:var(--mono);font-size:var(--fs11);color:var(--text2);border:1px solid var(--border);border-radius:4px;padding:8px 10px;background:var(--surface2);line-height:1.6;}
+.cpa-prev .err{color:var(--danger);}
+.cpa-prev .ok{color:var(--accent);}
 .cp-pie{display:flex;flex-wrap:wrap;gap:6px 18px;padding:8px 1.5rem 34px;border-top:1px solid var(--border);font-size:var(--fs10);color:var(--text3);}
 /* Crédito $ · Operaciones, con el formato de la de Crédito USD */
 .cro-pag{padding:12px 1.5rem 40px;display:flex;flex-direction:column;gap:12px;}
@@ -1290,6 +1309,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
       </div>
       <button type="button" class="cr-btn" onclick="crExcel()" title="Descargar la tabla como se ve: con los filtros, el orden y las columnas visibles">⬇ Excel</button>
       <button type="button" class="cr-btn" onclick="cpPrecios(true)">↻ Precios</button>
+      <button type="button" class="cr-btn cr-admin" id="cpa-btn" onclick="cpaAbrir()" style="display:none" title="Cargar las condiciones de un bono que no está en la lista (admin)">+ Nuevo bono</button>
       <div class="cr-cnt">Mostrando <b id="cr-n">—</b> de <span id="cr-total">—</span></div>
     </div>
   </div>
@@ -1310,6 +1330,58 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
     </div>
     <div class="cr-lado-cuerpo" id="cr-lado-cuerpo"></div>
   </aside>
+</div>
+<!-- Crédito $ · + Nuevo bono: las condiciones van a shared_data (ver cpaAbrir) -->
+<div class="modal-backdrop" id="cpa-modal" role="dialog" aria-modal="true" aria-labelledby="cpa-titulo">
+  <div class="modal" oninput="cpaPrevia()" onchange="cpaPrevia()">
+    <div class="modal-title" id="cpa-titulo">Nuevo bono en pesos</div>
+    <div class="cpa-altas" id="cpa-altas"></div>
+    <div class="cpa-sec">Bono</div>
+    <div class="field-row c3">
+      <div class="field"><label for="cpa-ticker">Ticker</label><input type="text" id="cpa-ticker" placeholder="Ej: PBA29" autocomplete="off" style="text-transform:uppercase"></div>
+      <div class="field"><label for="cpa-tipo">Tipo de emisor</label><select id="cpa-tipo" onchange="cpaDefectos()">
+        <option value="Provincia">Provincia</option><option value="Ciudad">Ciudad de Buenos Aires</option><option value="Municipio">Municipio</option><option value="Corporativo">Empresa (ON)</option></select></div>
+      <div class="field"><label for="cpa-emisor">Emisor</label><input type="text" id="cpa-emisor" list="cpa-emisores" placeholder="Ej: Buenos Aires" autocomplete="off"><datalist id="cpa-emisores"></datalist></div>
+    </div>
+    <div class="field-row c3">
+      <div class="field"><label for="cpa-indice">Índice</label><select id="cpa-indice" onchange="cpaDefectos()">
+        <option value="TAMAR">TAMAR</option><option value="BADLAR">BADLAR</option><option value="Fija">Tasa fija</option><option value="CER">CER</option><option value="UVA">UVA</option></select></div>
+      <div class="field"><label for="cpa-emision">Fecha de emisión</label><input type="date" id="cpa-emision" onchange="cpaArmarFechas()"></div>
+      <div class="field"><label for="cpa-vto">Vencimiento</label><input type="date" id="cpa-vto" onchange="cpaArmarFechas()"></div>
+    </div>
+    <div class="cpa-sec">Cupón</div>
+    <div class="field-row c3">
+      <div class="field"><label for="cpa-tasa" id="cpa-tasa-l">Margen (%)</label><input type="number" id="cpa-tasa" step="0.0001" placeholder="Ej: 5.50"></div>
+      <div class="field" id="cpa-f-rezago"><label for="cpa-rezago">Rezago del índice (hábiles)</label><input type="number" id="cpa-rezago" step="1" min="0"></div>
+      <div class="field" id="cpa-f-piso"><label for="cpa-piso">Piso de la tasa (%, opcional)</label><input type="number" id="cpa-piso" step="0.01"></div>
+      <div class="field" id="cpa-f-cap" hidden><label for="cpa-cap">Capitaliza: TEM (%, opcional)</label><input type="number" id="cpa-cap" step="0.0001" onchange="cpaArmarFechas()"><div class="cpa-ayuda">Para los que capitalizan y pagan todo al vencimiento, como una LECAP.</div></div>
+    </div>
+    <div class="field-row c3">
+      <div class="field"><label for="cpa-frec">Pago de intereses</label><select id="cpa-frec" onchange="cpaArmarFechas()">
+        <option value="1">Mensual</option><option value="3" selected>Trimestral</option><option value="4">Cuatrimestral</option><option value="6">Semestral</option><option value="12">Anual</option><option value="0">Al vencimiento</option></select></div>
+      <div class="field"><label for="cpa-primer">Primer pago</label><input type="date" id="cpa-primer" onchange="cpaArmarFechas(true)"></div>
+      <div class="field"><label for="cpa-base">Base de días</label><select id="cpa-base"><option value="act365">ACT/365</option><option value="30360">30/360</option></select></div>
+    </div>
+    <div class="field-row c2">
+      <div class="field"><label for="cpa-pagos">Fechas de pago</label><textarea id="cpa-pagos" spellcheck="false" placeholder="dd/mm/aaaa, una por línea"></textarea>
+        <div class="cpa-ayuda">Se arman solas con la emisión, el primer pago y el vencimiento; se pueden corregir a mano.</div></div>
+      <div class="field"><label for="cpa-amort">Amortización</label>
+        <select id="cpa-amtipo" onchange="cpaArmarAmort()" style="margin-bottom:6px"><option value="bullet">Bullet: 100% al vencimiento</option><option value="cuotas">En cuotas iguales</option><option value="mano">A mano</option></select>
+        <div id="cpa-f-cuotas" hidden style="margin-bottom:6px"><input type="number" id="cpa-ncuotas" min="2" step="1" value="4" onchange="cpaArmarAmort()" aria-label="Cantidad de cuotas" title="Cantidad de cuotas: las últimas fechas de pago"></div>
+        <textarea id="cpa-amort" spellcheck="false" placeholder="dd/mm/aaaa  %, una por línea" oninput="document.getElementById('cpa-amtipo').value='mano'"></textarea>
+        <div class="cpa-ayuda">Fecha y porcentaje del valor nominal original; tienen que sumar 100.</div></div>
+    </div>
+    <div class="field-row c2">
+      <div class="field"><label for="cpa-nota">Nota (opcional)</label><input type="text" id="cpa-nota" placeholder="De dónde salen las condiciones" maxlength="300"></div>
+      <div class="field"><label for="cpa-px">Precio de prueba (no se guarda)</label><input type="number" id="cpa-px" step="0.01" placeholder="Para chequear la TIR o el margen"></div>
+    </div>
+    <div class="cpa-sec">Vista previa</div>
+    <div class="cpa-prev" id="cpa-prev" aria-live="polite"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" onclick="cpaCerrar()">Cancelar</button>
+      <button type="button" class="btn primary" id="cpa-guardar" onclick="cpaGuardar()">Agregar</button>
+    </div>
+  </div>
 </div>
 <!-- Crédito $ · Operaciones: el cierre y el monto de cada rueda en BYMA (ver croCargar) -->
 <div id="page-credito-ops" style="display:none">
@@ -3703,6 +3775,10 @@ function authUpdateAdminUI(){
   document.querySelectorAll('.usd-admin-btn').forEach(el=>{
     el.style.display=admin?'':'none';
   });
+  // Crédito $: + Nuevo bono.
+  document.querySelectorAll('.cr-admin').forEach(el=>{
+    el.style.display=admin?'':'none';
+  });
   // Proyecciones GMA: cargarlas es del admin.
   document.querySelectorAll('.proy-admin-btn').forEach(el=>{
     el.style.display=admin?'':'none';
@@ -3828,7 +3904,9 @@ async function authAction(){
 const SUPA_USER_KEYS=['bonosAR_fwd_v1','bonosAR_fwd_anchos_v1','bonosAR_run_v1','bonosAR_pxcierre_v1','bonosAR_cierres_v1','bonosAR_cp_v1','bonosAR_breakeven_v1','bonosAR_be_ref_v1','bonosAR_be_fx_v1','bonosAR_chart_sel_v1','bonosAR_usd_fwd_v1','bonosAR_proy_tamar_v1','bonosAR_proy_tcn_v1','bonosAR_proy_infla_manual_v1','bonosAR_be_tamar_cer_v1','bonosAR_be_tamar_tf_v1','bonosAR_curva_modelo_v1','bonosAR_dual_v1','bonosAR_retornos_v1','bonosAR_retornos_ars_v1','bonosAR_sleg_hist_v1','bonosAR_desvio_v1','bonosAR_series_ab_v1','bonosAR_carteras_v1','bonosAR_tablero_v1',
   'bonosAR_be_tamar_excl_v1','bonosAR_be_colwidths','bonosAR_usd_res_v1','bonosAR_proy_fuente_v1','bonosAR_sint_bonds_v1','bonosAR_sint_tasa_desc_v1','bonosAR_sintusd_v1','bonosAR_series_fwd_v1','bonosAR_futuros_v1','bonosAR_riesgo_v1','bonosAR_lic_ordenes_v1','bonosAR_lic_ordenes_hist_v1','bonosAR_calc_excluidos_v1','bonosAR_res_eventos_v1','bonosAR_res_plegados_v1','bonosAR_escenarios_v1','bonosAR_calc_vista_v1'];
 // Keys que van a Supabase compartidas
-const SUPA_SHARED_KEYS=['bonosAR_lecaps_v1','bonosAR_cer_bonds_v1','bonosAR_tamar_bonds_v1','bonosAR_dlk_bonds_v1','bonosAR_feriados_extra_v1','bonosAR_proyecciones_v1','bonosAR_proy_gma_v1','bonosAR_calendario_v1','bonosAR_glo_v1','bonosAR_bon_v1','bonosAR_bop_v1','bonosAR_equiv_v1','bonosAR_altas_descartadas_v1'];
+// bonosAR_credito_altas_v1 (los bonos de Crédito $ cargados con "+ Nuevo bono") se escribe
+// directo, esperando la respuesta, y no por el localStorage envuelto: ver cpaEscribir.
+const SUPA_SHARED_KEYS=['bonosAR_lecaps_v1','bonosAR_cer_bonds_v1','bonosAR_tamar_bonds_v1','bonosAR_dlk_bonds_v1','bonosAR_feriados_extra_v1','bonosAR_proyecciones_v1','bonosAR_proy_gma_v1','bonosAR_calendario_v1','bonosAR_glo_v1','bonosAR_bon_v1','bonosAR_bop_v1','bonosAR_equiv_v1','bonosAR_altas_descartadas_v1','bonosAR_credito_altas_v1'];
 
 // Trae lo de la cuenta al navegador. Devuelve qué claves tiene la cuenta y si
 // alguna difiere de lo que había, o null si no se pudo leer.
@@ -36513,12 +36591,12 @@ function cpCargar(){
     if(!r.ok)throw new Error('credito_pesos.json HTTP '+r.status);
     const doc=await r.json();
     const desde=fmtDate(new Date(TODAY.getTime()-400*864e5));
-    const[uva,badlar]=await Promise.all([bcraSerieDiaria(31,desde),bcraSerieDiaria(7,desde)]);
+    const[uva,badlar,altas]=await Promise.all([bcraSerieDiaria(31,desde),bcraSerieDiaria(7,desde),cpaLeer()]);
     CP_UVA=uva;CP_BADLAR=badlar;
     if(!CER_INDEX.length){try{await cerFetchIndex();}catch(e){}}
     if(!TAMAR_INDEX.length){try{await tamarFetchIndex();}catch(e){}}
-    CP_DOC=doc;
-    crAplicarRatings();
+    CP_DOC=doc;CP_DOC.base=doc.bonos;CPA_ALTAS=altas;
+    cpaAplicar();
   })();
   CP_PROMESA.catch(()=>{CP_PROMESA=null;});
   return CP_PROMESA;
@@ -37300,11 +37378,13 @@ function crcEstructura(r,ctx){
       (()=>{let res=100;return am.map(([f,p])=>{res-=p;return`<tr${f<=fmtDate(ctx.liq)?' style="opacity:.5"':''}><td>${cpF(f)}</td><td class="a">${cpN(p,p%1?2:0)}%</td><td>${cpN(Math.max(0,res))}%</td></tr>`;}).join('');})()
     }</tbody><tfoot><tr><td>Suma</td><td>${cpN(am.reduce((s,[,p])=>s+p,0))}%</td><td></td></tr></tfoot></table></div>`;
   const notas=(r.supuestos?`<div class="crc-nota sup">Supuesto: ${cpEsc(r.supuestos)}</div>`:'')
-    +(r.nota&&r.nota!==r.supuestos?`<div class="crc-nota">${cpEsc(r.nota)}</div>`:'');
+    +(r.nota&&r.nota!==r.supuestos?`<div class="crc-nota">${cpEsc(r.nota)}</div>`:'')
+    +(r.alta?`<div class="crc-nota">Condiciones cargadas con "+ Nuevo bono" el ${cpF(r.alta.fecha)}${r.alta.editado?`, editadas el ${cpF(r.alta.editado)}`:''}.</div>`:'');
+  const editar=r.alta&&isAdmin()?`<button type="button" class="crc-edit" onclick="cpaAbrir('${r.ticker}')">✎ Editar condiciones</button>`:'';
   return`<div class="crc-pane" id="crc-pane-calc">
     <div class="crc-sec"><div class="crc-st">Precio y tasa</div><div class="crc-grid">${pt.join('')}</div>
       <button type="button" class="crc-calc" onclick="crcEditar(CRC.campo||'crc-precio')">▶ Calcular</button></div>
-    <div class="crc-sec"><div class="crc-st">Datos del bono</div><div class="crc-grid">${datos.join('')}</div></div>
+    <div class="crc-sec"><div class="crc-st${editar?' con-btn':''}">Datos del bono${editar}</div><div class="crc-grid">${datos.join('')}</div></div>
     <div class="crc-sec"><div class="crc-st">Cupón e intereses</div><div class="crc-grid">${cupon.join('')}</div>${notas}</div>
     <div class="crc-sec"><div class="crc-st">Amortizaciones</div>${amort}</div>
     <div class="crc-sec"><div class="crc-st">Resultados</div><div class="crc-res" id="crc-res"></div></div>
@@ -37591,6 +37671,282 @@ async function crExcel(){
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Crédito $');
   XLSX.writeFile(wb,`credito_pesos_${CR.tipos.join('-')}_${CR.fam}_${hoyAR()}.xlsx`.toLowerCase());
+}
+
+// ── + Nuevo bono ─────────────────────────────────────────────────────────────
+// El admin carga las condiciones de un bono que no está en credito_pesos.json. Van a
+// shared_data (lectura pública, escritura sólo admin), como las listas de los soberanos, y se
+// suman a las del json al cargar: las ve todo el equipo, y también la tarea diaria del archivo
+// de Operaciones, que las lee directo de la tabla. Un ticker del json no se pisa desde acá: ése
+// se corrige en el json. Lo guardado no lleva quién lo cargó: la tabla se lee sin sesión.
+var CPA_KEY='bonosAR_credito_altas_v1',CPA_ALTAS=[],CPA_EDITA=null;
+async function cpaLeer(){
+  if(typeof supa!=='undefined'&&supa){
+    try{
+      const{data,error}=await supa.from('shared_data').select('value').eq('key',CPA_KEY).maybeSingle();
+      if(!error){
+        const v=data&&Array.isArray(data.value)?data.value:[];
+        try{_origSetItem(CPA_KEY,JSON.stringify(v));}catch(e){}
+        return v;
+      }
+    }catch(e){}
+  }
+  try{const v=JSON.parse(_origGetItem(CPA_KEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}
+}
+function cpaAplicar(){
+  if(!CP_DOC)return;
+  if(!CP_DOC.base)CP_DOC.base=CP_DOC.bonos;
+  const ya=new Set(CP_DOC.base.flatMap(b=>[b.ticker,...(b.simbolos||[])]));
+  CP_DOC.bonos=[...CP_DOC.base,...CPA_ALTAS.filter(b=>b&&b.ticker&&!ya.has(b.ticker))];
+  crAplicarRatings();
+}
+// Escribe la lista entera y espera la respuesta: si la tabla no la toma, el bono no se agrega.
+async function cpaEscribir(lista){
+  if(typeof supa==='undefined'||!supa)return'sin conexión con la base';
+  try{
+    const{error}=await supa.from('shared_data').upsert({key:CPA_KEY,value:lista,updated_at:new Date().toISOString()},{onConflict:'key'});
+    if(error)return error.message;
+  }catch(e){return e.message||String(e);}
+  CPA_ALTAS=lista;
+  try{_origSetItem(CPA_KEY,JSON.stringify(lista));}catch(e){}
+  cpaAplicar();
+  return null;
+}
+
+// Fechas: ISO por dentro, dd/mm/aaaa en el formulario.
+const cpaDMA=iso=>iso?iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4):'';
+function cpaISO(s){
+  s=String(s||'').trim();
+  const ok=(y,m,d)=>{const t=new Date(Date.UTC(y,m-1,d));
+    return t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d?t.toISOString().slice(0,10):null;};
+  let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(m)return ok(+m[1],+m[2],+m[3]);
+  m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})$/);
+  return m?ok(m[3].length===2?2000+(+m[3]):+m[3],+m[2],+m[1]):null;
+}
+const cpaFinMes=iso=>{const[y,m,d]=iso.split('-').map(Number);return new Date(Date.UTC(y,m,0)).getUTCDate()===d;};
+// n meses después (o antes) con el mismo día, o el último del mes si no existe o si `fin`.
+function cpaMeses(iso,n,fin){
+  const[y,m,d]=iso.split('-').map(Number),t=new Date(Date.UTC(y,m-1+n,1));
+  const ult=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate();
+  t.setUTCDate(fin?ult:Math.min(d,ult));
+  return t.toISOString().slice(0,10);
+}
+// Las fechas de pago. Sin primer pago, para atrás desde el vencimiento con su día, hasta la
+// emisión (el primer cupón sale corto si hace falta). Con primer pago, para adelante con el
+// día de ése hasta el vencimiento, que es siempre el último: una fecha que cae a menos de 10
+// días del vencimiento se deja, porque es la misma cuota (PBA28: paga los 30 y vence el 28).
+function cpaPagos(em,vto,frec,primer){
+  if(!vto)return[];
+  if(!frec)return[vto];
+  const out=[];
+  // Fin de mes sólo si el día es 31: un vencimiento el 30/04 paga los 30 (PBA27), no los 31.
+  const d31=iso=>iso.slice(8,10)==='31';
+  if(!primer){
+    if(!em)return[vto];
+    const fin=d31(vto);
+    for(let k=1;k<600;k++){const f=cpaMeses(vto,-k*frec,fin);if(f<=em)break;out.unshift(f);}
+  }else{
+    const fin=d31(primer)||(cpaFinMes(primer)&&d31(vto)),lim=new Date(Date.parse(vto+'T00:00:00Z')-10*864e5).toISOString().slice(0,10);
+    for(let k=0;k<600;k++){const f=cpaMeses(primer,k*frec,fin);if(f>=vto)break;if(f<=lim)out.push(f);}
+  }
+  out.push(vto);
+  return out;
+}
+// Cuotas iguales en las últimas n fechas de pago; la última se lleva el redondeo.
+function cpaCuotas(pagos,n){
+  n=Math.max(1,Math.min(Math.floor(n)||1,pagos.length));
+  const fs=pagos.slice(-n),p=Math.floor(10000/n)/100;
+  return fs.map((f,i)=>[f,i<n-1?p:+(100-p*(n-1)).toFixed(2)]);
+}
+
+const cpaV=id=>{const e=document.getElementById(id);return e?String(e.value==null?'':e.value):'';};
+const cpaPon=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v==null?'':v;};
+const cpaLineas=id=>cpaV(id).split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+const cpaFlot=i=>i==='TAMAR'||i==='BADLAR';
+function cpaRezagoDefecto(ind,tipo){return cpaFlot(ind)?(ind==='TAMAR'&&tipo==='Corporativo'?7:10):ind==='CER'?10:'';}
+// Lo que cambia con el índice y el tipo de emisor: qué campos se ven y el rezago por defecto.
+function cpaDefectos(){
+  const ind=cpaV('cpa-indice'),tipo=cpaV('cpa-tipo'),flot=cpaFlot(ind);
+  document.getElementById('cpa-tasa-l').textContent=flot?`Margen sobre ${ind} (%)`:ind==='Fija'?'Tasa anual (%)':'Tasa real anual (%)';
+  document.getElementById('cpa-f-rezago').hidden=!(flot||ind==='CER');
+  document.getElementById('cpa-f-piso').hidden=!flot;
+  document.getElementById('cpa-f-cap').hidden=ind!=='Fija';
+  const rz=document.getElementById('cpa-rezago');
+  if(rz.dataset.auto!=='0')rz.value=cpaRezagoDefecto(ind,tipo);
+  cpaArmarFechas();
+}
+function cpaArmarFechas(primerTocado){
+  const pr=document.getElementById('cpa-primer');
+  if(primerTocado===true)pr.dataset.auto=pr.value?'0':'1';
+  const em=cpaV('cpa-emision'),vto=cpaV('cpa-vto'),frec=+cpaV('cpa-frec');
+  const cap=cpaV('cpa-indice')==='Fija'&&+cpaV('cpa-cap')>0,manual=pr.dataset.auto==='0'&&pr.value;
+  const pagos=cap?(vto?[vto]:[]):cpaPagos(em,vto,frec,manual?pr.value:null);
+  if(!manual)pr.value=pagos.length?pagos[0]:'';
+  cpaPon('cpa-pagos',pagos.map(cpaDMA).join('\n'));
+  cpaArmarAmort();
+}
+function cpaArmarAmort(){
+  const t=cpaV('cpa-amtipo');
+  document.getElementById('cpa-f-cuotas').hidden=t!=='cuotas';
+  if(t!=='mano'){
+    const pagos=[...new Set(cpaLineas('cpa-pagos').map(cpaISO).filter(Boolean))].sort(),vto=cpaV('cpa-vto');
+    const am=t==='cuotas'?cpaCuotas(pagos,+cpaV('cpa-ncuotas')):vto?[[vto,100]]:[];
+    cpaPon('cpa-amort',am.map(([f,p])=>cpaDMA(f)+'  '+String(p).replace('.',',')).join('\n'));
+  }
+  cpaPrevia();
+}
+// Lee el formulario: el bono como va al archivo, los errores que no dejan guardarlo y los avisos.
+function cpaLeerForm(){
+  const E=[],A=[];
+  const tk=cpaV('cpa-ticker').toUpperCase().trim(),tipo=cpaV('cpa-tipo'),emisor=cpaV('cpa-emisor').trim().replace(/\s+/g,' ');
+  const ind=cpaV('cpa-indice'),em=cpaV('cpa-emision'),vto=cpaV('cpa-vto'),flot=cpaFlot(ind);
+  const cap=ind==='Fija'&&+cpaV('cpa-cap')>0?+cpaV('cpa-cap'):0;
+  const base=CP_DOC?(CP_DOC.base||CP_DOC.bonos):[];
+  if(!tk)E.push('Falta el ticker.');
+  else if(!TICKER_RX.test(tk))E.push('Ticker inválido: sólo letras, números, punto, guion y guion bajo, hasta 12.');
+  else if(base.some(b=>b.ticker===tk||(b.simbolos||[]).includes(tk)))E.push(`${tk} ya está en la lista de Crédito $ (credito_pesos.json): ése se corrige en el archivo.`);
+  else if(tk!==CPA_EDITA&&CPA_ALTAS.some(b=>b.ticker===tk))E.push(`${tk} ya se agregó: editalo desde la lista de arriba.`);
+  if(!emisor)E.push('Falta el emisor.');
+  if(!em)E.push('Falta la fecha de emisión.');
+  if(!vto)E.push('Falta el vencimiento.');
+  if(em&&vto&&em>=vto)E.push('La emisión tiene que ser anterior al vencimiento.');
+  if(cpaV('cpa-tasa').trim()===''&&!cap)E.push(flot?'Falta el margen.':'Falta la tasa (0 si es cupón cero).');
+  const pl=cpaLineas('cpa-pagos'),malP=pl.find(x=>!cpaISO(x));
+  const pagos=[...new Set(pl.map(cpaISO).filter(Boolean))].sort();
+  if(malP)E.push(`Fecha de pago que no se entiende: "${malP}" (va dd/mm/aaaa).`);
+  if(!pagos.length)E.push('Faltan las fechas de pago.');
+  if(em&&pagos.some(f=>f<=em))E.push('Hay una fecha de pago anterior o igual a la emisión.');
+  if(vto&&pagos.some(f=>f>vto))E.push('Hay una fecha de pago posterior al vencimiento.');
+  if(vto&&pagos.length&&pagos[pagos.length-1]!==vto)A.push('El último pago no es el vencimiento.');
+  const al=cpaLineas('cpa-amort'),am=[];
+  let malA=null;
+  al.forEach(l=>{
+    const m=l.match(/^(\S+)[\s;]+([\d.,]+)\s*%?$/),f=m&&cpaISO(m[1]),p=m?parseFloat(m[2].replace(',','.')):NaN;
+    if(f&&p>0)am.push([f,p]);else malA=malA||l;
+  });
+  am.sort((a,b)=>a[0].localeCompare(b[0]));
+  const suma=am.reduce((s,[,p])=>s+p,0);
+  if(malA)E.push(`Amortización que no se entiende: "${malA}" (va fecha y porcentaje).`);
+  else if(!am.length)E.push('Falta la amortización.');
+  else if(Math.abs(suma-100)>0.01)E.push(`La amortización suma ${cpN(suma)}%: tiene que sumar 100.`);
+  if(vto&&am.some(([f])=>f>vto))E.push('Hay una amortización posterior al vencimiento.');
+  if(em&&am.some(([f])=>f<=em))E.push('Hay una amortización anterior o igual a la emisión.');
+  if(am.some(([f])=>!pagos.includes(f)))A.push('Hay amortizaciones en fechas que no son de pago de intereses.');
+  const b={ticker:tk,simbolos:[tk],tipo,emisor,emision:em,vto,indice:ind,tasa:cap?0:(+cpaV('cpa-tasa')||0),
+    base:cpaV('cpa-base')||'act365',pagos:cap?(vto?[vto]:[]):pagos,amort:am.map(([f,p])=>[f,+p.toFixed(4)])};
+  if(flot||ind==='CER'){const r=cpaV('cpa-rezago').trim();b.rezago=r===''?cpaRezagoDefecto(ind,tipo):Math.max(0,parseInt(r,10)||0);}
+  if(flot&&cpaV('cpa-piso').trim()!=='')b.piso=+cpaV('cpa-piso');
+  if(cap)b.capitaliza=cap;
+  const nota=cpaV('cpa-nota').trim();
+  if(nota)b.nota=nota;
+  const antes=CPA_EDITA&&CPA_ALTAS.find(x=>x.ticker===CPA_EDITA);
+  b.alta=antes&&antes.alta?{fecha:antes.alta.fecha,editado:hoyAR()}:{fecha:hoyAR()};
+  return{b,E,A};
+}
+// Pone un bono en el formulario (o lo deja en blanco), sin abrirlo.
+function cpaFormPoner(b){
+  const pr=document.getElementById('cpa-primer'),rz=document.getElementById('cpa-rezago');
+  cpaPon('cpa-ticker',b?b.ticker:'');cpaPon('cpa-tipo',b?b.tipo:'Provincia');cpaPon('cpa-emisor',b?b.emisor:'');
+  cpaPon('cpa-indice',b?b.indice:'TAMAR');cpaPon('cpa-emision',b?b.emision:'');cpaPon('cpa-vto',b?b.vto:'');
+  cpaPon('cpa-tasa',b&&!b.capitaliza?b.tasa:'');cpaPon('cpa-cap',b&&b.capitaliza?b.capitaliza:'');cpaPon('cpa-piso',b&&b.piso!=null?b.piso:'');
+  cpaPon('cpa-base',b?b.base||'act365':'act365');cpaPon('cpa-nota',b?b.nota||'':'');cpaPon('cpa-px','');
+  rz.value=b&&b.rezago!=null?b.rezago:'';rz.dataset.auto=b?'0':'1';
+  // La frecuencia, de las dos primeras fechas; el primer pago queda como lo escribió quien lo cargó.
+  const pg=(b&&b.pagos)||[];
+  const meses=pg.length>1?Math.round((Date.parse(pg[1])-Date.parse(pg[0]))/(30.44*864e5)):0;
+  cpaPon('cpa-frec',!b?3:[1,3,4,6,12].includes(meses)?meses:pg.length>1?3:0);
+  pr.value=pg[0]||'';pr.dataset.auto=b?'0':'1';
+  cpaPon('cpa-pagos',pg.map(cpaDMA).join('\n'));
+  const am=(b&&b.amort)||[];
+  const bullet=!b||(am.length===1&&+am[0][1]===100&&am[0][0]===b.vto);
+  cpaPon('cpa-amtipo',bullet?'bullet':'mano');
+  cpaPon('cpa-amort',am.map(([f,p])=>cpaDMA(f)+'  '+String(+p).replace('.',',')).join('\n'));
+  const ind=cpaV('cpa-indice'),flot=cpaFlot(ind);
+  document.getElementById('cpa-tasa-l').textContent=flot?`Margen sobre ${ind} (%)`:ind==='Fija'?'Tasa anual (%)':'Tasa real anual (%)';
+  document.getElementById('cpa-f-rezago').hidden=!(flot||ind==='CER');
+  document.getElementById('cpa-f-piso').hidden=!flot;
+  document.getElementById('cpa-f-cap').hidden=ind!=='Fija';
+  document.getElementById('cpa-f-cuotas').hidden=true;
+  if(!b)cpaDefectos();
+}
+function cpaPintarAltas(){
+  const el=document.getElementById('cpa-altas');
+  el.innerHTML=CPA_ALTAS.length?'<span>Agregados acá:</span>'+CPA_ALTAS.map(b=>
+    `<span class="it">${cpEsc(b.ticker)}<button type="button" onclick="cpaAbrir('${b.ticker}')" title="Editar las condiciones">✎</button><button type="button" onclick="cpaQuitar('${b.ticker}')" title="Quitarlo de Crédito $">✕</button></span>`).join(''):'';
+}
+function cpaAbrir(tk){
+  if(!isAdmin()){alert('Para agregar bonos a Crédito $ hay que iniciar sesión como administrador.');return;}
+  if(!CP_DOC){alert('Todavía se están cargando los bonos de Crédito $: probá en un momento.');return;}
+  const b=tk?CPA_ALTAS.find(x=>x.ticker===tk):null;
+  CPA_EDITA=b?b.ticker:null;
+  document.getElementById('cpa-emisores').innerHTML=[...new Set(CP_DOC.bonos.map(x=>x.emisor))].sort((a,c)=>a.localeCompare(c,'es'))
+    .map(e=>`<option value="${cpEsc(e)}"></option>`).join('');
+  document.getElementById('cpa-titulo').textContent=b?`Editar ${b.ticker}`:'Nuevo bono en pesos';
+  document.getElementById('cpa-guardar').textContent=b?'Guardar':'Agregar';
+  const t=document.getElementById('cpa-ticker');t.readOnly=!!b;
+  const rz=document.getElementById('cpa-rezago');rz.oninput=()=>{rz.dataset.auto='0';};
+  document.getElementById('cpa-pagos').oninput=()=>cpaArmarAmort();
+  cpaFormPoner(b);
+  cpaPintarAltas();
+  document.getElementById('cpa-modal').classList.add('open');
+  cpaPrevia();
+  (b?document.getElementById('cpa-tasa'):t).focus();
+}
+function cpaCerrar(){document.getElementById('cpa-modal').classList.remove('open');CPA_EDITA=null;}
+// Lo que daría el bono con esas condiciones: los flujos y, con un precio, la tasa.
+function cpaPrevia(){
+  const el=document.getElementById('cpa-prev');
+  if(!el||!document.getElementById('cpa-modal').classList.contains('open'))return;
+  document.getElementById('cpa-f-cuotas').hidden=cpaV('cpa-amtipo')!=='cuotas';
+  const{b,E,A}=cpaLeerForm();
+  const avisos=A.map(x=>`<div style="color:var(--warn)">! ${cpEsc(x)}</div>`).join('');
+  if(E.length){el.innerHTML=E.map(x=>`<div class="err">✕ ${cpEsc(x)}</div>`).join('')+avisos;return;}
+  const flot=cpaFlot(b.indice),real=b.indice==='CER'||b.indice==='UVA';
+  const pxIn=+cpaV('cpa-px'),vivo=CP_PX.get(b.ticker);
+  const px=pxIn>0?{precio:pxIn,fuente:'prueba'}:vivo&&vivo.precio>0?{...vivo}:{precio:null,fuente:null};
+  let o;
+  try{o=cpCalcular(b,cpContexto(),px);}catch(e){el.innerHTML=`<div class="err">✕ No se pudo calcular: ${cpEsc(e.message)}</div>`+avisos;return;}
+  if(o.dias<=0){el.innerHTML='<div class="err">✕ Ese bono ya venció.</div>'+avisos;return;}
+  if(o.sinIndice){el.innerHTML=`<div class="err">✕ Falta el ${cpEsc(b.indice)} publicado para calcular los cupones.</div>`+avisos;return;}
+  const fl=o.flujos||[],un=b.indice==='UVA'?'UVA':'VN';
+  const l=[`<div class="ok">✓ Se puede guardar.</div>`,
+    `${fl.length} pago${fl.length===1?'':'s'} por cobrar · el próximo, ${cpF(fl[0]&&fl[0].f)} · ${cpFrecuencia(b)} · residual ${cpN(o.residual)}% · valor técnico ${cpN(o.vt)} cada 100 ${un}`];
+  if(o.precio>0&&o.tir!=null)l.push(`Con ${pxIn>0?'el precio de prueba':'el precio de mercado'} de ${cpN(o.precio)}: `
+    +(flot?`margen ${cpN(o.margen)}% · TIR proy. ${cpN(o.tir)}%`:`${real?'TIR real':'TIR'} ${cpN(o.tir)}%`)
+    +` · duration ${cpN(o.md)}${o.spread!=null?` · spread ${o.spread>0?'+':''}${cpN(o.spread,0)} pb`:''}`);
+  else if(o.precio>0)l.push('Con ese precio la tasa no da: revisá las condiciones o el precio.');
+  else l.push('Sin precio de mercado para ese ticker todavía: poné uno de prueba para chequear la tasa.');
+  el.innerHTML=l.map(x=>x.startsWith('<div')?x:`<div>${x}</div>`).join('')+avisos;
+}
+async function cpaGuardar(){
+  const{b,E}=cpaLeerForm();
+  if(E.length){cpaPrevia();return;}
+  if(!isAdmin()){alert('Se cerró la sesión de administrador: volvé a iniciarla.');return;}
+  const edita=CPA_EDITA,lista=CPA_ALTAS.filter(x=>x.ticker!==b.ticker&&x.ticker!==edita).concat([b])
+    .sort((x,y)=>x.ticker.localeCompare(y.ticker));
+  const btn=document.getElementById('cpa-guardar');
+  btn.disabled=true;btn.textContent='Guardando…';
+  const err=await cpaEscribir(lista);
+  btn.disabled=false;btn.textContent=edita?'Guardar':'Agregar';
+  if(err){document.getElementById('cpa-prev').innerHTML=`<div class="err">✕ No se guardó: ${cpEsc(err)}</div>`;return;}
+  cpaCerrar();
+  if(CRC.tk===b.ticker){const l=document.getElementById('cr-lado');if(l)l.dataset.tk='';}
+  cpRender();
+  cpPrecios(true);
+  // La confirmación, unos segundos en el mismo botón: el estado de la barra lo pisan los precios.
+  const nb=document.getElementById('cpa-btn');
+  if(nb){nb.textContent=`✓ ${b.ticker} ${edita?'actualizado':'agregado'}`;nb.title='Ya lo ve todo el equipo';
+    clearTimeout(nb._t);nb._t=setTimeout(()=>{nb.textContent='+ Nuevo bono';nb.title='Cargar las condiciones de un bono que no está en la lista (admin)';},5000);}
+}
+async function cpaQuitar(tk){
+  if(!isAdmin())return;
+  if(!confirm(`¿Quitar ${tk} de Crédito $? Se borra para todo el equipo.`))return;
+  const err=await cpaEscribir(CPA_ALTAS.filter(x=>x.ticker!==tk));
+  if(err){alert('No se pudo quitar: '+err);return;}
+  if(CRC.tk===tk)crCerrarLado();
+  if(CPA_EDITA===tk)cpaCerrar();else cpaPintarAltas();
+  cpRender();
 }
 
 // ── Operaciones ──────────────────────────────────────────────────────────────

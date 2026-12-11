@@ -7396,6 +7396,47 @@ const omitir = (label, motivo) =>
         && cro.nota.startsWith('Margen sobre') && cro.botFija === '-Margen|TIR*|TNA' && cro.thLista,
         'Crédito $ · Operaciones: la serie, el resumen y la lista de TAMAR van en margen; tasa fija sigue en TIR', JSON.stringify(cro));
 
+  // Crédito $ · + Nuevo bono: sólo para el admin; arma las fechas de pago como las de la
+  // lista, y un bono cargado con las condiciones de PBA27 da lo mismo que PBA27. Todo en
+  // memoria: sin sesión no se escribe nada en la base.
+  const cpa = await page.evaluate(async () => {
+    const out = {};
+    switchSection('credito'); switchCreditoTab('calc');
+    for (let k = 0; k < 120 && !(CP_DOC && CP_DATA.length); k++) await new Promise(r => setTimeout(r, 250));
+    out.boton = !!document.getElementById('cpa-btn') && getComputedStyle(document.getElementById('cpa-btn')).display === 'none';
+    out.leidas = Array.isArray(CPA_ALTAS);
+    const j = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    out.atras = j(cpaPagos('2026-04-30', '2027-04-30', 3), ['2026-07-30', '2026-10-30', '2027-01-30', '2027-04-30']);
+    out.adelante = j(cpaPagos('2026-04-30', '2028-04-28', 6, '2026-10-30'), ['2026-10-30', '2027-04-30', '2027-10-30', '2028-04-28']);
+    out.finDeMes = j(cpaPagos('2026-03-31', '2027-03-31', 3), ['2026-06-30', '2026-09-30', '2026-12-31', '2027-03-31']);
+    out.cuotas = j(cpaCuotas(['a', 'b', 'c', 'd'], 3), [['b', 33.33], ['c', 33.33], ['d', 33.34]]);
+    const orig = CP_DOC.bonos.find(b => b.ticker === 'PBA27');
+    if (orig) {
+      cpaFormPoner({ ...orig, ticker: 'ZZPRUEBA', simbolos: ['ZZPRUEBA'] });
+      const f = cpaLeerForm();
+      out.errores = f.E;
+      out.igual = ['emision', 'vto', 'indice', 'tasa', 'rezago', 'base', 'tipo', 'emisor'].every(k => f.b[k] === orig[k])
+        && j(f.b.pagos, orig.pagos) && j(f.b.amort, orig.amort.map(([d, p]) => [d, +p]));
+      const ctx = cpContexto(), px = { precio: 104, fuente: 'prueba' };
+      const a = cpCalcular(f.b, ctx, px), o = cpCalcular(orig, ctx, px);
+      out.mismoMargen = a.margen != null && Math.abs(a.margen - o.margen) < 1e-9;
+      cpaPon('cpa-ticker', 'PBA27');
+      out.repetido = cpaLeerForm().E.some(e => e.includes('ya está en la lista'));
+      const antes = CPA_ALTAS;
+      CPA_ALTAS = [f.b]; cpaAplicar(); cpRender();
+      out.sumado = CP_DATA.some(r => r.ticker === 'ZZPRUEBA') && CP_DOC.bonos.length === CP_DOC.base.length + 1;
+      CPA_ALTAS = antes; cpaAplicar(); cpRender();
+      out.vuelve = !CP_DATA.some(r => r.ticker === 'ZZPRUEBA');
+      cpaFormPoner(null);
+    }
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  check(cpa.boton && cpa.leidas && cpa.atras && cpa.adelante && cpa.finDeMes && cpa.cuotas,
+        'Crédito $ · + Nuevo bono: sólo para el admin, y arma las fechas de pago y las cuotas', JSON.stringify(cpa));
+  check(cpa.errores && !cpa.errores.length && cpa.igual && cpa.mismoMargen && cpa.repetido && cpa.sumado && cpa.vuelve,
+        'Crédito $ · + Nuevo bono: cargado con las condiciones de PBA27 da lo mismo, y no pisa uno de la lista', JSON.stringify(cpa));
+
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.
   console.log('\nValor relativo');
