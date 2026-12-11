@@ -1336,7 +1336,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
         <h2 class="cro-h2">Serie de tiempo de la tasa</h2>
         <div class="cro-bar">
           <label>Cuadro <select id="cro-cuadro" onchange="croSet('cuadro',this.value)"></select></label>
-          <span><button type="button" class="cr-b" id="cro-m-tir" onclick="croSet('metrica','tir')">TIR</button><button type="button" class="cr-b" id="cro-m-tna" onclick="croSet('metrica','tna')">TNA</button></span>
+          <span><button type="button" class="cr-b" id="cro-m-margen" onclick="croSetMet('margen')" hidden>Margen</button><button type="button" class="cr-b" id="cro-m-tir" onclick="croSetMet('tir')">TIR</button><button type="button" class="cr-b" id="cro-m-tna" onclick="croSetMet('tna')">TNA</button></span>
           <label>Desde <input type="date" id="cro-sDesde" onchange="croSet('sDesde',this.value)"></label>
           <label>Hasta <input type="date" id="cro-sHasta" onchange="croSet('sHasta',this.value)"></label>
           <button type="button" class="cr-btn cr-btn-chico" onclick="croPng()">⤓ PNG</button>
@@ -36708,11 +36708,14 @@ function cpCalcular(b,ctx,px){
   const u=cpUnidad(b,liq);o.unidad=u;
   o.vt=fl.residual+fl.cc;
   const flot=b.indice==='TAMAR'||b.indice==='BADLAR';
+  let pc=ctx;
   if(flot){
-    // Los mismos flujos con el índice constante: de ahí sale el margen.
-    const fp=cpFlujos(b,{...ctx,plano:true});
+    // Los mismos flujos con el índice constante: de ahí sale el margen. ctx.al, en una rueda
+    // vieja de Operaciones: los índices como se conocían ese día (ver croIndicesAl).
+    pc={...ctx,plano:true,...(ctx.al||{})};
+    const fp=cpFlujos(b,pc);
     o.flPlano=fp?fp.flujos:null;
-    o.refIdx=b.indice==='TAMAR'?ctx.refTam:ctx.refBad;
+    o.refIdx=b.indice==='TAMAR'?pc.refTam:pc.refBad;
   }
   if(!(o.precio>0)||!u||!fl.flujos.length)return o;
   let pu=o.precio/u;
@@ -36730,7 +36733,7 @@ function cpCalcular(b,ctx,px){
       const temP=(Math.pow(1+tp/100,1/12)-1)*100;
       if(o.refIdx!=null)o.margen=(temP-tamarTEM(o.refIdx))*12;
       // Sobre TAMAR, también las BADLAR: es lo que se compara con los soberanos.
-      if(ctx.refTam!=null)o.margenT=(temP-tamarTEM(ctx.refTam))*12;
+      if(pc.refTam!=null)o.margenT=(temP-tamarTEM(pc.refTam))*12;
     }
   }
   if(isFinite(o.md)){
@@ -37594,10 +37597,16 @@ async function crExcel(){
 // Las de Crédito USD salen de un reporte diario (market_ops) que no trae los bonos en pesos.
 // Acá van el cierre y el monto de cada rueda en BYMA (24 hs) de los bonos de la tabla, unas
 // cien ruedas para atrás, con la TIR calculada con ese cierre, la liquidación de esa rueda y
-// los índices publicados hasta ese día (lo que falta, con el sendero de Proyecciones de hoy).
+// los índices publicados hasta hoy (lo que falta, con el sendero de Proyecciones de hoy).
+// TAMAR y BADLAR se miden por el margen, como en Calculadoras, pero con los índices que se
+// conocían antes de esa rueda: así el margen de cada día no depende de lo que pasó después.
 // Es una fila por bono y rueda —no operación por operación— y no incluye el bilateral ni el MAE.
-var CRO={desde:null,hasta:null,tab:'main',sDesde:null,sHasta:null,cuadro:'TAMAR',metrica:'tir',dim:'sub',max:10,
+var CRO={desde:null,hasta:null,tab:'main',sDesde:null,sHasta:null,cuadro:'TAMAR',metrica:'tir',metricaF:'margen',dim:'sub',max:10,
   resTab:null,orden:{col:'fecha',asc:false},pag:0,tam:100};
+const croFlot=g=>g==='TAMAR'||g==='BADLAR';
+// La medida de la serie: en TAMAR y BADLAR, el margen, salvo que se pida la TIR proyectada.
+function croMetrica(){return croFlot(CRO.cuadro)?CRO.metricaF:CRO.metrica;}
+function croSetMet(m){if(croFlot(CRO.cuadro))CRO.metricaF=m;else CRO.metrica=m==='margen'?'tir':m;croRender();}
 var CRO_FILAS=null,CRO_PROMESA=null,CRO_CHART=null,CRO_FALLAS=0,CRO_AVANCE='';
 var CRO_DIMS=[['sub','Emisor tipo'],['emisor','Emisor'],['anio','Año vto.'],['ticker','Ticker']];
 const croMonto=v=>!isFinite(v)?'—':v>=1e9?'$ '+cpN(v/1e9,1)+' mil M':v>=1e6?'$ '+cpN(v/1e6,1)+' M':'$ '+cpN(v/1e3,0)+' k';
@@ -37697,13 +37706,35 @@ function croDesajustar(b,serie,base){
     return[fe,cl/F2,v];
   });
 }
-// La TIR, la TNA y la duration de un cierre, con la liquidación de esa rueda.
+// Los índices como se conocían antes de una rueda: los publicados hasta el día anterior, y el
+// promedio de los últimos 5 de esos como el índice constante del margen. Uno por fecha.
+function croIndicesAl(base,fecha){
+  const c=base._al||(base._al=new Map());
+  if(c.has(fecha))return c.get(fecha);
+  const corte=m=>{
+    const fs=cpFechas(m);
+    let lo=0,hi=fs.length-1,k=-1;
+    while(lo<=hi){const mid=(lo+hi)>>1;if(fs[mid]<fecha){k=mid;lo=mid+1;}else hi=mid-1;}
+    if(k<0)return{ult:null,ref:null};
+    const u=fs.slice(Math.max(0,k-4),k+1);
+    return{ult:fs[k],ref:u.reduce((s,x)=>s+m.get(x),0)/u.length};
+  };
+  const t=corte(base.tam),bd=corte(CP_BADLAR),h={ultTam:t.ult,refTam:t.ref,ultBad:bd.ult,refBad:bd.ref};
+  c.set(fecha,h);
+  return h;
+}
+// La TIR, la TNA y la duration de un cierre, con la liquidación de esa rueda; en TAMAR y
+// BADLAR, también el margen sobre su índice.
 function croValuar(b,fecha,c,base){
   let o=null;
-  try{o=cpCalcular(b,{...base,liq:addHabiles(parseDate(fecha),1)},{precio:c,fuente:'byma',bid:null,ask:null,pct:null});}catch(e){}
+  const al=croFlot(b.indice)?croIndicesAl(base,fecha):null;
+  try{o=cpCalcular(b,{...base,liq:addHabiles(parseDate(fecha),1),al},{precio:c,fuente:'byma',bid:null,ask:null,pct:null});}catch(e){}
   const ok=v=>v!=null&&isFinite(v)?v:null;
-  return{tir:ok(o&&o.tir),tna:ok(o&&o.tna),md:ok(o&&o.md)};
+  return{tir:ok(o&&o.tir),tna:ok(o&&o.tna),md:ok(o&&o.md),margen:ok(o&&o.margen)};
 }
+// Fuera de rango, no entra en los promedios: en TAMAR y BADLAR, por el margen.
+const CRO_MARGEN=[-10,40];
+const croFuera=(b,x)=>croFlot(b.indice)?x.margen==null||x.margen<CRO_MARGEN[0]||x.margen>CRO_MARGEN[1]:x.tir==null||x.tir<0||x.tir>150;
 // series: {ticker: [[fecha, cierre, nominales, fuente]]}. Las de BYMA vienen ajustadas por
 // pagos y se corrigen acá; las del archivo ya se guardaron corregidas.
 function croArmar(series,deArchivo){
@@ -37714,10 +37745,10 @@ function croArmar(series,deArchivo){
     if(!deArchivo)try{serie=croDesajustar(b,serie,base);}catch(e){console.warn('[crédito $] ajuste',b.ticker,e.message);}
     for(const[fecha,c,v,fuente]of serie){
       if(!(c>0&&v>0))continue;
-      const{tir,tna,md}=croValuar(b,fecha,c,base);
+      const x=croValuar(b,fecha,c,base);
       filas.push({fecha,ticker:b.ticker,emisor:b.emisor,tipo:b.tipo,sub:croSub(b),indice:b.indice,vto:b.vto,
-        anio:String(b.vto).slice(0,4),precio:c,vn:v,monto:v*c/100,tir,tna,md,
-        outlier:tir==null||tir<0||tir>150,fuente:fuente||'BYMA Mercado'});
+        anio:String(b.vto).slice(0,4),precio:c,vn:v,monto:v*c/100,tir:x.tir,tna:x.tna,md:x.md,margen:x.margen,
+        outlier:croFuera(b,x),fuente:fuente||'BYMA Mercado'});
     }
   }
   filas.sort((a,b)=>a.fecha.localeCompare(b.fecha)||a.ticker.localeCompare(b.ticker));
@@ -37834,7 +37865,7 @@ function croEstadoPintar(){
     +(CRO_FALLAS&&!CRO_LEYENDO?` · <span class="api-status err">${CRO_FALLAS} bono${CRO_FALLAS>1?'s':''} sin respuesta: probá ↻ en un rato</span>`:'');
 }
 const croEnRango=(f,a,b)=>(!a||f.fecha>=a)&&(!b||f.fecha<=b);
-// Promedio ponderado por monto, sin las TIR que no tienen sentido.
+// Promedio ponderado por monto, sin las tasas que no tienen sentido.
 function croProm(rs,m){
   let n=0,d=0;
   for(const r of rs){if(r.outlier||r[m]==null||!(r.monto>0))continue;n+=r[m]*r.monto;d+=r.monto;}
@@ -37871,8 +37902,11 @@ function croSerie(){
   const inds=CP_GRUPOS.filter(g=>CRO_FILAS.some(f=>f.indice===g));
   if(!inds.includes(CRO.cuadro))CRO.cuadro=inds.includes('TAMAR')?'TAMAR':inds[0];
   document.getElementById('cro-cuadro').innerHTML=inds.map(g=>`<option value="${g}"${g===CRO.cuadro?' selected':''}>${CP_NOMBRE[g]}</option>`).join('');
-  document.getElementById('cro-m-tir').classList.toggle('on',CRO.metrica==='tir');
-  document.getElementById('cro-m-tna').classList.toggle('on',CRO.metrica==='tna');
+  const flot=croFlot(CRO.cuadro),met=croMetrica();
+  const bm=document.getElementById('cro-m-margen'),bt=document.getElementById('cro-m-tir'),bn=document.getElementById('cro-m-tna');
+  bm.hidden=!flot;bm.classList.toggle('on',met==='margen');
+  bt.textContent=flot?'TIR proy.':'TIR';bt.classList.toggle('on',met==='tir');
+  bn.textContent=flot?'TNA proy.':'TNA';bn.classList.toggle('on',met==='tna');
   document.getElementById('cro-dims').innerHTML=CRO_DIMS.map(([d,t])=>
     `<label class="cro-radio"><input type="radio" name="cro-dim"${CRO.dim===d?' checked':''} onchange="croSet('dim','${d}')"> ${t}</label>`).join('')
     +`<label class="cro-max">Máx. líneas <select onchange="croSet('max',+this.value)">${[5,10,15,25].map(n=>`<option${n===CRO.max?' selected':''}>${n}</option>`).join('')}</select></label>`;
@@ -37886,11 +37920,11 @@ function croSerie(){
   const ds=grupos.map((g,i)=>{
     const c=CR_COLORES[i%CR_COLORES.length];
     const dia=new Map();g.v.forEach(f=>{if(!dia.has(f.fecha))dia.set(f.fecha,[]);dia.get(f.fecha).push(f);});
-    return{label:g.k,data:fechas.map(d=>dia.has(d)?croProm(dia.get(d),CRO.metrica):null),borderColor:c,backgroundColor:c,
+    return{label:g.k,data:fechas.map(d=>dia.has(d)?croProm(dia.get(d),met):null),borderColor:c,backgroundColor:c,
       borderWidth:1.6,pointRadius:2,spanGaps:true,tension:.15,datalabels:{display:false}};
   });
   const tot=new Map();rs.forEach(f=>{if(!tot.has(f.fecha))tot.set(f.fecha,[]);tot.get(f.fecha).push(f);});
-  if(grupos.length>1)ds.push({label:'Total',data:fechas.map(d=>croProm(tot.get(d)||[],CRO.metrica)),borderColor:colGris(),
+  if(grupos.length>1)ds.push({label:'Total',data:fechas.map(d=>croProm(tot.get(d)||[],met)),borderColor:colGris(),
     borderDash:[4,4],borderWidth:1.4,pointRadius:0,spanGaps:true,datalabels:{display:false}});
   if(CRO_CHART){CRO_CHART.destroy();CRO_CHART=null;}
   const vacio=document.getElementById('cro-serie-vacia');
@@ -37903,7 +37937,8 @@ function croSerie(){
         tooltip:{callbacks:{title:it=>it[0]?cpF(it[0].label):'',label:it=>it.parsed.y==null?null:`${it.dataset.label}: ${cpN(it.parsed.y)}%`}}},
       scales:{x:{grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},maxRotation:60,callback:function(v){return cpF(this.getLabelForValue(v));}}},
         y:{grid:{color:colGrilla()},ticks:{color:gris,font:{size:9},callback:v=>(+v).toFixed(1)+'%'},
-          title:{display:true,text:(CRO.metrica==='tir'?(real?'TIR real':'TIR'):'TNA')+' ponderada por monto (%)',color:gris,font:{size:9}}}}}});
+          title:{display:true,text:met==='margen'?`Margen sobre ${CP_NOMBRE[CRO.cuadro]}, ponderado por monto (%)`
+            :(met==='tir'?(real?'TIR real':flot?'TIR proy.':'TIR'):flot?'TNA proy.':'TNA')+' ponderada por monto (%)',color:gris,font:{size:9}}}}}});
 }
 function croPng(){
   if(!CRO_CHART)return;
@@ -37928,18 +37963,20 @@ function croResumen(per){
   const rs=per.filter(f=>f.indice===CRO.resTab);
   const subs=['Provincias','Ciudad de Buenos Aires','Municipios','ONs'].filter(s=>rs.some(f=>f.sub===s));
   const anios=[...new Set(rs.map(f=>f.anio))].sort();
-  const real=CRO.resTab==='CER'||CRO.resTab==='UVA';
-  const celda=xs=>{const v=croProm(xs,'tir'),m=xs.reduce((s,f)=>s+f.monto,0);
+  const real=CRO.resTab==='CER'||CRO.resTab==='UVA',flot=croFlot(CRO.resTab);
+  const celda=xs=>{const v=croProm(xs,flot?'margen':'tir'),m=xs.reduce((s,f)=>s+f.monto,0);
     return xs.length?`<td title="${croMonto(m)} en ${xs.length} rueda${xs.length>1?'s':''}-bono">${v!=null?cpN(v)+'%':'—'}<span class="cro-m">${croMonto(m)}</span></td>`:'<td></td>';};
   el.innerHTML=`<table class="cro-res"><thead><tr><th style="text-align:left">Año vto.</th>${subs.map(s=>`<th>${s}</th>`).join('')}<th>Total</th></tr></thead><tbody>`
     +anios.map(a=>{const ra=rs.filter(f=>f.anio===a);return`<tr><td style="text-align:left">${a}</td>${subs.map(s=>celda(ra.filter(f=>f.sub===s))).join('')}${celda(ra)}</tr>`;}).join('')
     +`<tr class="cro-tot"><td style="text-align:left">Total</td>${subs.map(s=>celda(rs.filter(f=>f.sub===s))).join('')}${celda(rs)}</tr></tbody></table>`
-    +`<div class="cp-nota">${real?'TIR real':'TIR'} ponderada por monto operado, sin las TIR que no tienen sentido (negativas o de más de 150%). Debajo, el monto.</div>`;
+    +`<div class="cp-nota">${flot
+      ?`Margen sobre ${CP_NOMBRE[CRO.resTab]} ponderado por monto operado, con el índice constante en el promedio de los 5 días previos a cada rueda; sin los márgenes que no tienen sentido (de menos de ${CRO_MARGEN[0]}% o más de ${CRO_MARGEN[1]}%).`
+      :`${real?'TIR real':'TIR'} ponderada por monto operado, sin las TIR que no tienen sentido (negativas o de más de 150%).`} Debajo, el monto.</div>`;
 }
 
 // ── Las operaciones, una fila por bono y rueda ───────────────────────────────
 var CRO_COLS=[['fecha','Fecha','left'],['ticker','Ticker','left'],['sub','Tipo','left'],['emisor','Emisor','left'],['indice','Índice','left'],
-  ['vto','Vto.'],['precio','Precio'],['tir','TIR'],['tna','TNA'],['md','MD'],['monto','Monto $'],['vn','VN'],['fuente','Fuente','left']];
+  ['vto','Vto.'],['precio','Precio'],['margen','Margen'],['tir','TIR'],['tna','TNA'],['md','MD'],['monto','Monto $'],['vn','VN'],['fuente','Fuente','left']];
 function croOrdenar(c){CRO.orden=CRO.orden.col===c?{col:c,asc:!CRO.orden.asc}:{col:c,asc:c!=='fecha'&&c!=='monto'};CRO.pag=0;croRender();}
 function croPagina(d){CRO.pag=Math.max(0,CRO.pag+d);croRender();}
 function croLista(per){
@@ -37956,9 +37993,14 @@ function croLista(per){
   const ini=CRO.pag*CRO.tam,vis=rs.slice(ini,ini+CRO.tam);
   document.getElementById('cro-pag').textContent=rs.length?`Pág. ${CRO.pag+1}/${pags} · ${ini+1}-${Math.min(ini+CRO.tam,rs.length)} de ${rs.length}`:'—';
   const pct=v=>v!=null&&isFinite(v)?cpN(v)+'%':'—';
+  const fuera=(f,v,q)=>f.outlier&&v!=null?`<span class="cp-sup" style="margin:0 4px 0 0" title="${q} fuera de rango: no entra en los promedios">!</span>`:'';
+  const proy='Proyectada con el sendero de TAMAR de Proyecciones';
   const val={fecha:f=>cpF(f.fecha),ticker:f=>`<span class="c-ticker">${f.ticker}</span>`,sub:f=>f.sub,emisor:f=>cpEsc(f.emisor),indice:f=>CP_NOMBRE[f.indice]||f.indice,
-    vto:f=>cpF(f.vto),precio:f=>cpN(f.precio),tir:f=>f.outlier&&f.tir!=null?`<span class="cp-sup" style="margin:0 4px 0 0" title="TIR fuera de rango: no entra en los promedios">!</span>${pct(f.tir)}`:pct(f.tir),
-    tna:f=>pct(f.tna),md:f=>f.md!=null?cpN(f.md):'—',monto:f=>croMonto(f.monto),vn:f=>cpN(f.vn,0),fuente:f=>f.fuente};
+    vto:f=>cpF(f.vto),precio:f=>cpN(f.precio),
+    margen:f=>croFlot(f.indice)?`<span title="Sobre ${CP_NOMBRE[f.indice]}, con el índice constante en el promedio de los 5 días previos a la rueda">${fuera(f,f.margen,'Margen')}${pct(f.margen)}</span>`:'—',
+    tir:f=>croFlot(f.indice)?`<span title="${proy}">${pct(f.tir)}</span>`:fuera(f,f.tir,'TIR')+pct(f.tir),
+    tna:f=>croFlot(f.indice)?`<span title="${proy}">${pct(f.tna)}</span>`:pct(f.tna),
+    md:f=>f.md!=null?cpN(f.md):'—',monto:f=>croMonto(f.monto),vn:f=>cpN(f.vn,0),fuente:f=>f.fuente};
   document.getElementById('cro-thead').innerHTML='<tr>'+CRO_COLS.map(([k,t,al])=>
     `<th onclick="croOrdenar('${k}')" class="${k===col?'sorted':''}" style="${al==='left'?'text-align:left':''}">${t}${k===col?(asc?' ↑':' ↓'):''}</th>`).join('')+'</tr>';
   document.getElementById('cro-tbody').innerHTML=vis.map(f=>'<tr>'+CRO_COLS.map(([k,,al])=>

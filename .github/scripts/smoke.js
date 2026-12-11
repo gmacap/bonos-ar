@@ -7356,6 +7356,44 @@ const omitir = (label, motivo) =>
         && crt.res === 10 && crt.campos && crt.feriados > 5),
         'Crédito $: la calculadora del costado tiene el formato de la de ONs, con feriados', JSON.stringify(crt));
 
+  // Crédito $ · Operaciones: TAMAR y BADLAR también por margen, cada rueda con los
+  // índices que se conocían antes de ella; tasa fija, CER y UVA siguen en TIR.
+  const cro = await page.evaluate(async () => {
+    const out = {};
+    switchSection('credito'); switchCreditoTab('ops');
+    for (let k = 0; k < 360 && !(CRO_FILAS && CRO_FILAS.length); k++) await new Promise(r => setTimeout(r, 250));
+    out.filas = CRO_FILAS ? CRO_FILAS.length : 0;
+    if (!out.filas) { switchSection('pesos'); switchTab('breakeven'); return out; }
+    const flot = CRO_FILAS.filter(f => f.indice === 'TAMAR' || f.indice === 'BADLAR');
+    out.flot = flot.length;
+    out.flotConMargen = flot.filter(f => f.tir != null).every(f => f.margen != null);
+    out.otrasSinMargen = CRO_FILAS.filter(f => !(f.indice === 'TAMAR' || f.indice === 'BADLAR')).every(f => f.margen == null);
+    // El índice de una rueda vieja: los 5 publicados antes de esa fecha.
+    const base = cpContexto(), fecha = [...new Set(CRO_FILAS.map(f => f.fecha))].sort()[0];
+    const al = croIndicesAl(base, fecha), fs = cpFechas(base.tam).filter(x => x < fecha).slice(-5);
+    out.al = al.ultTam < fecha && fs.length === 5 && Math.abs(al.refTam - fs.reduce((s, x) => s + base.tam.get(x), 0) / 5) < 1e-9;
+    CRO.tab = 'main'; CRO.cuadro = 'TAMAR'; CRO.resTab = 'TAMAR'; croRender();
+    const bot = () => [...document.querySelectorAll('#cro-m-margen,#cro-m-tir,#cro-m-tna')]
+      .map(b => (b.hidden ? '-' : '') + b.textContent + (b.classList.contains('on') ? '*' : '')).join('|');
+    out.botTamar = bot();
+    out.eje = CRO_CHART ? CRO_CHART.options.scales.y.title.text : '(sin gráfico)';
+    const nota = document.querySelector('#cro-resumen .cp-nota');
+    out.nota = nota ? nota.textContent.slice(0, 20) : '';
+    CRO.cuadro = 'Fija'; croRender();
+    out.botFija = bot();
+    CRO.tab = 'list'; croRender();
+    const th = [...document.querySelectorAll('#cro-thead th')].map(t => t.textContent.replace(/[↑↓]/g, '').trim());
+    out.thLista = th.indexOf('Margen') >= 0 && th.indexOf('TIR') > th.indexOf('Margen');
+    CRO.tab = 'main'; CRO.cuadro = 'TAMAR'; croRender();
+    switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  check(cro.filas > 0 && (cro.flot === 0 || (cro.flotConMargen && cro.otrasSinMargen)) && cro.al,
+        'Crédito $ · Operaciones: TAMAR y BADLAR con margen, con los índices que se conocían antes de cada rueda', JSON.stringify(cro));
+  check(cro.filas > 0 && cro.botTamar === 'Margen*|TIR proy.|TNA proy.' && (cro.eje === '(sin gráfico)' || cro.eje.startsWith('Margen sobre TAMAR'))
+        && cro.nota.startsWith('Margen sobre') && cro.botFija === '-Margen|TIR*|TNA' && cro.thLista,
+        'Crédito $ · Operaciones: la serie, el resumen y la lista de TAMAR van en margen; tasa fija sigue en TIR', JSON.stringify(cro));
+
   // Valor relativo: la curva con recorte de atípicos, la banda de cada bono
   // contra su historia, y la página con el gráfico y el ciclo de la licitación.
   console.log('\nValor relativo');
