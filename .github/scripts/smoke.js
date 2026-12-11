@@ -32,7 +32,9 @@ const omitir = (label, motivo) =>
 
 (async () => {
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  // En hora argentina, como los usuarios: el runner está en UTC, y entre las 21 y la
+  // medianoche la fecha del navegador ya sería la de mañana (TODAY) y no la de hoyAR.
+  const page = await browser.newPage({ timezoneId: 'America/Argentina/Buenos_Aires' });
   page.setDefaultTimeout(60000);
 
   const errores = [];
