@@ -1181,9 +1181,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
   <button class="nav-tab active" id="nav-ons-calc" onclick="switchOnsTab('calc')">Calculadoras</button>
   <button class="nav-tab" id="nav-ons-ops" onclick="switchOnsTab('ops')">Operaciones</button>
   <button class="nav-tab" id="nav-ons-lic" onclick="switchOnsTab('lic')">Licitaciones</button>
-  <button class="nav-tab" id="nav-ons-byma" onclick="switchOnsTab('byma')">Tasa → Precio</button>
   <button class="nav-tab" id="nav-ons-equiv" onclick="switchOnsTab('equiv')">Equivalencias</button>
-  <button class="nav-tab" id="nav-ons-spread" onclick="switchOnsTab('spread')" style="display:none">Valor relativo</button>
   <button class="nav-tab" id="nav-ons-fci" onclick="switchOnsTab('fci')">Fondos</button>
   <button class="nav-tab" id="nav-ons-proyecciones" onclick="switchOnsTab('proyecciones')">Proyecciones</button>
   <span id="ons-estado"></span>
@@ -7010,7 +7008,6 @@ function switchOnsTab(tab){
 }
 function onsBarra(d){
   ONS_ADMIN=!!d.admin;
-  document.getElementById('nav-ons-spread').style.display=d.admin?'':'none';
   const est=document.getElementById('ons-estado');est.textContent=est.title=d.texto||'';
   document.getElementById('ons-herr').style.display=d.botones.length?'':'none';
   document.getElementById('ons-botones').replaceChildren(...d.botones.map(q=>{

@@ -7271,7 +7271,7 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Fondos|Proyecciones|Riesgo|Comentario|Calendario'
-        && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Tasa → Precio|Equivalencias|Valor relativo|Fondos|Proyecciones|Herramientas|Calendario',
+        && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Equivalencias|Fondos|Proyecciones|Herramientas|Calendario',
         'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Fondos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
   check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
