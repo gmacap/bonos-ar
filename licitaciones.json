@@ -1,5 +1,5 @@
 {
- "generado": "2026-12-10T01:29:03+00:00",
+ "generado": "2026-12-12T04:09:50+00:00",
  "fuente": "Secretaría de Finanzas (argentina.gob.ar) · respaldo: MAE",
  "cronograma": [
   ["2025-01-13", "2025-01-15", "2025-01-17"],
@@ -49,16 +49,7 @@
   ["2026-11-24", "2026-11-26", "2026-11-30"],
   ["2026-12-09", "2026-12-11", "2026-12-15"]
  ],
- "llamado": {"fecha": "2026-12-11", "liquidacion": "2026-12-15", "publicado": "2026-12-09", "url": "https://www.argentina.gob.ar/noticias/llamado-licitacion-de-instrumentos-del-tesoro-nacional-denominados-en-pesos-y-en-dolares-18", "fuente": "Finanzas", "instrumentos": [
-  {"nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 16 DE ABRIL DE 2027", "clase": "fija", "estado": "nuevo", "vencimiento": "2027-04-16"},
-  {"nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 31 DE AGOSTO DE 2027", "clase": "fija", "estado": "nuevo", "vencimiento": "2027-08-31"},
-  {"ticker": "TZXY7", "nombre": "BONO DEL TESORO NACIONAL EN PESOS CERO CUPÓN CON AJUSTE POR CER VENCIMIENTO 31 DE MAYO DE 2027", "clase": "cer", "estado": "reapertura", "vencimiento": "2027-05-31"},
-  {"ticker": "TZXO7", "nombre": "BONO DEL TESORO NACIONAL EN PESOS CERO CUPÓN CON AJUSTE POR CER VENCIMIENTO 29 DE OCTUBRE DE 2027", "clase": "cer", "estado": "reapertura", "vencimiento": "2027-10-29"},
-  {"ticker": "TXMD8", "nombre": "BONO DEL TESORO NACIONAL EN PESOS DUAL CER / TAMAR CON VENCIMIENTO 15 DE DICIEMBRE DE 2028", "clase": "dual", "dual": "cer", "estado": "reapertura", "vencimiento": "2028-12-15"},
-  {"ticker": "TXMJ9", "nombre": "BONO DEL TESORO NACIONAL EN PESOS DUAL CER / TAMAR CON VENCIMIENTO 29 DE JUNIO DE 2029", "clase": "dual", "dual": "cer", "estado": "reapertura", "vencimiento": "2029-06-29"},
-  {"ticker": "D31M7", "nombre": "LETRA DEL TESORO NACIONAL VINCULADA AL DÓLAR ESTADOUNIDENSE CERO CUPÓN CON VENCIMIENTO 31 DE MARZO DE 2027", "clase": "dl", "estado": "reapertura", "vencimiento": "2027-03-31"},
-  {"nombre": "LETRA DEL TESORO NACIONAL VINCULADA AL DÓLAR ESTADOUNIDENSE CERO CUPÓN CON VENCIMIENTO 30 DE NOVIEMBRE DE 2027", "clase": "dl", "estado": "nuevo", "vencimiento": "2027-11-30"}
- ]},
+ "llamado": null,
  "licitaciones": [
   {"ofertas": 2855, "ofertadoVE": 4103161.0, "adjudicadoVE": 3487488.0, "vencimientos": 1690000.0, "fecha": "2025-01-15", "url": "https://www.argentina.gob.ar/noticias/resultado-de-la-licitacion-de-lecap-boncap-y-boncer-0", "fuente": "Finanzas", "liquidacion": "2025-01-17", "vencEst": {"desde": "2024-12-13", "total": 1690940, "detalle": [["S17E5", 1289957, 131.085, 1690940, "BYMA 2025-01-15"]]}, "rolloverEst": 206.25, "instrumentos": [
    {"ticker": "S31L5", "nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 31 DE JULIO DE 2025", "clase": "fija", "estado": "reapertura", "vencimiento": "2025-07-31", "ronda": 1, "moneda": "ARS", "vnoOfertado": 850908.0, "vnoAdjudicado": 735917.0, "circulacion": 1844422.0, "veAdjudicado": 940502.0, "veMoneda": "ARS", "precio": 1278.0, "tem": 2.27},
@@ -502,6 +493,16 @@
    {"ticker": "TMVE8", "nombre": "BONO DEL TESORO NACIONAL EN MONEDA DUAL TAMAR / DÓLAR LINKED CON VENCIMIENTO 31 DE ENERO DE 2028", "clase": "dual", "dual": "dl", "estado": "reapertura", "vencimiento": "2028-01-31", "ronda": 1, "moneda": "USD", "vnoOfertado": 1307.0, "vnoAdjudicado": 1047.0, "circulacion": 5241.0, "veAdjudicado": 1546715.0, "veMoneda": "ARS", "precio": 918.0, "tirea": 7.61, "tireaPata": "DL"},
    {"ticker": "D12M7", "nombre": "LETRA DEL TESORO NACIONAL VINCULADA AL DÓLAR ESTADOUNIDENSE CERO CUPÓN CON VENCIMIENTO 12 DE MARZO DE 2027", "clase": "dl", "estado": "nuevo", "vencimiento": "2027-03-12", "ronda": 1, "moneda": "USD", "vnoOfertado": 394.0, "vnoAdjudicado": 317.0, "circulacion": 317.0, "veAdjudicado": 502760.0, "veMoneda": "ARS", "precio": 985.15, "tirea": 5.42},
    {"ticker": "D10Y7", "nombre": "LETRA DEL TESORO NACIONAL VINCULADA AL DÓLAR ESTADOUNIDENSE CERO CUPÓN CON VENCIMIENTO 10 DE MAYO DE 2027", "clase": "dl", "estado": "reapertura", "vencimiento": "2027-05-10", "ronda": 1, "moneda": "USD", "vnoOfertado": 684.0, "vnoAdjudicado": 636.0, "circulacion": 1239.0, "veAdjudicado": 998818.0, "veMoneda": "ARS", "precio": 976.66, "tirea": 5.46}
+  ]},
+  {"ofertas": 4783, "ofertadoVE": 14525833.0, "adjudicadoVE": 13588773.0, "a3500": 1628.0915, "fecha": "2026-12-11", "url": "https://www.argentina.gob.ar/noticias/resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-19", "fuente": "Finanzas", "liquidacion": "2026-12-15", "vencEst": {"desde": "2026-11-30", "total": 40375131, "detalle": [["TTD26", 4624063, 180.67, 8354295, "BYMA 2026-12-11"], ["TZXD6", 9889384, 323.79, 32020836, "BYMA 2026-12-11"]]}, "rolloverEst": 33.66, "instrumentos": [
+   {"ticker": "S16A7", "nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 16 DE ABRIL DE 2027", "clase": "fija", "estado": "nuevo", "vencimiento": "2027-04-16", "ronda": 1, "moneda": "ARS", "vnoOfertado": 3870022.0, "vnoAdjudicado": 3723549.0, "circulacion": 3723549.0, "veAdjudicado": 3723549.0, "veMoneda": "ARS", "tem": 2.36, "tirea": 32.3},
+   {"ticker": "S31G7", "nombre": "LETRA DEL TESORO NACIONAL CAPITALIZABLE EN PESOS CON VENCIMIENTO 31 DE AGOSTO DE 2027", "clase": "fija", "estado": "nuevo", "vencimiento": "2027-08-31", "ronda": 1, "moneda": "ARS", "vnoOfertado": 1910049.0, "vnoAdjudicado": 1863839.0, "circulacion": 1863839.0, "veAdjudicado": 1863839.0, "veMoneda": "ARS", "tem": 2.6, "tirea": 36.07},
+   {"ticker": "TZXY7", "nombre": "BONO DEL TESORO NACIONAL EN PESOS CERO CUPÓN CON AJUSTE POR CER VENCIMIENTO 31 DE MAYO DE 2027", "clase": "cer", "estado": "reapertura", "vencimiento": "2027-05-31", "ronda": 1, "moneda": "ARS", "vnoOfertado": 868699.0, "vnoAdjudicado": 836646.0, "circulacion": 5858334.0, "veAdjudicado": 1084712.0, "veMoneda": "ARS", "precio": 1296.5, "tirea": 5.93},
+   {"ticker": "TZXO7", "nombre": "BONO DEL TESORO NACIONAL EN PESOS CERO CUPÓN CON AJUSTE POR CER VENCIMIENTO 29 DE OCTUBRE DE 2027", "clase": "cer", "estado": "reapertura", "vencimiento": "2027-10-29", "ronda": 1, "moneda": "ARS", "vnoOfertado": 2368587.0, "vnoAdjudicado": 2294290.0, "circulacion": 3617478.0, "veAdjudicado": 2382620.0, "veMoneda": "ARS", "precio": 1038.5, "tirea": 7.9},
+   {"ticker": "TXMD8", "nombre": "BONO DEL TESORO NACIONAL EN PESOS DUAL CER / TAMAR CON VENCIMIENTO 15 DE DICIEMBRE DE 2028", "clase": "dual", "dual": "cer", "estado": "reapertura", "vencimiento": "2028-12-15", "ronda": 1, "moneda": "ARS", "vnoOfertado": 2784917.0, "vnoAdjudicado": 2703409.0, "circulacion": 10173867.0, "veAdjudicado": 2600680.0, "veMoneda": "ARS", "precio": 962.0, "tirea": 8.2, "tireaPata": "CER"},
+   {"ticker": "TXMJ9", "nombre": "BONO DEL TESORO NACIONAL EN PESOS DUAL CER / TAMAR CON VENCIMIENTO 29 DE JUNIO DE 2029", "clase": "dual", "dual": "cer", "estado": "reapertura", "vencimiento": "2029-06-29", "ronda": 1, "moneda": "ARS", "vnoOfertado": 1317420.0, "vnoAdjudicado": 1265812.0, "circulacion": 5187451.0, "veAdjudicado": 1208851.0, "veMoneda": "ARS", "precio": 955.0, "tirea": 8.57, "tireaPata": "CER"},
+   {"ticker": "D31M7", "nombre": "LETRA DEL TESORO NACIONAL VINCULADA AL DÓLAR ESTADOUNIDENSE CERO CUPÓN CON VENCIMIENTO 31 DE MARZO DE 2027", "clase": "dl", "estado": "reapertura", "vencimiento": "2027-03-31", "ronda": 1, "moneda": "USD", "vnoOfertado": 391.0, "vnoAdjudicado": 256.0, "circulacion": 1197.0, "veAdjudicado": 409805.0, "veMoneda": "ARS", "precio": 984.57, "tirea": 5.42},
+   {"ticker": "D30N7", "nombre": "LETRA DEL TESORO NACIONAL VINCULADA AL DÓLAR ESTADOUNIDENSE CERO CUPÓN CON VENCIMIENTO 30 DE NOVIEMBRE DE 2027", "clase": "dl", "estado": "nuevo", "vencimiento": "2027-11-30", "ronda": 1, "moneda": "USD", "vnoOfertado": 332.0, "vnoAdjudicado": 208.0, "circulacion": 208.0, "veAdjudicado": 314718.0, "veMoneda": "ARS", "precio": 929.0, "tirea": 7.99}
   ]}
  ]
 }
