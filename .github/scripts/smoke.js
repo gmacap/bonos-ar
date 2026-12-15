@@ -4676,7 +4676,10 @@ const omitir = (label, motivo) =>
     out.secciones = ['prox', 'res', 'col', 'plz', 'pre', 'cro'].filter(k => (document.getElementById('lic-' + k + '-c') || {}).innerHTML).length;
     out.meses = document.querySelectorAll('#lic-cro-c > div:last-child > div').length;
     out.graficos = Object.keys(LIC_CHARTS.ars).length;
-    out.proxima = document.getElementById('lic-prox-c').textContent.includes('Licitación');
+    // Entre la última licitación del año y el cronograma nuevo (Finanzas publica el de
+    // 2027 después de la del 11/12/2026) la tarjeta dice que no hay más, y está bien.
+    out.proxima = licProxima() ? document.getElementById('lic-prox-c').textContent.includes('Licitación')
+      : /No hay más licitaciones en el cronograma publicado/.test(document.getElementById('lic-prox-c').textContent);
     // Las explicaciones van detrás de botones "i": al pasar el mouse, el globo.
     const bi = document.querySelector('#page-licitaciones .ayuda');
     if (bi) bi.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
