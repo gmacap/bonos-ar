@@ -219,8 +219,9 @@ function armar(d) {
       + `<td align="right" width="84" style="font-family:${MONO};font-size:13px;color:${C.tinta3};white-space:nowrap;padding:3px 0 3px 8px;${raya}">${r[2]}</td></tr>`;
   }).join('')}</table>` : nada('Sin los cierres de ayer: la app no tiene la rueda archivada.');
 
-  // Liquidez: el semáforo y sus tres datos en un renglón; el comentario, plegado.
-  // Outlook de escritorio no despliega <details>: ahí va un enlace a la solapa.
+  // Liquidez: el semáforo y sus tres datos en un renglón; el comentario, en la app.
+  // Plegado con <details> no sirve: Gmail lo mostraba abierto y Outlook de escritorio
+  // no lo despliega.
   const S = d.sem;
   let bloqueSem = nada('Sin el semáforo: no hay datos de liquidez.'), notaSem = '', sc = null;
   if (S) {
@@ -234,13 +235,7 @@ function armar(d) {
   <td valign="top" width="1" style="padding-right:10px"><span style="display:inline-block;background:${sc[0]};border-radius:999px;padding:2px 10px;font-family:${SANS};font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:${sc[1]};white-space:nowrap">&#9679;&nbsp;${sc[2]}</span></td>
   <td valign="top" style="font-family:${SANS};font-size:13px;line-height:19px;color:${C.tinta}">${esc(linea)}</td>
 </tr></table>
-<!--[if !mso]><!-->
-<details style="margin-top:6px">
-  <summary style="cursor:pointer;font-family:${SANS};font-size:12px;font-weight:600;color:${C.acento}">Ver el comentario</summary>
-  <p style="margin:6px 0 0 0;font-family:${SANS};font-size:13px;line-height:19px;color:${C.tinta2}">${esc(S.texto)}</p>
-</details>
-<!--<![endif]-->
-<!--[if mso]><p style="margin:6px 0 0 0;font-family:${SANS};font-size:12px"><a href="${PUBLICADA}#liquidez" style="color:${C.acento}">Ver el comentario en la app &rsaquo;</a></p><![endif]-->`;
+<p style="margin:6px 0 0 0;font-family:${SANS};font-size:12px;line-height:17px"><a href="${PUBLICADA}#liquidez" style="color:${C.acento};font-weight:600;text-decoration:none">Ver el comentario en la app &rsaquo;</a></p>`;
   }
 
   // Hoy: el tipo a la izquierda, lo que hay a la derecha.
@@ -272,7 +267,12 @@ function armar(d) {
     } else if (e.tipo === 'liquidacion') emis.push(item(esc(e.titulo)));
     else if (e.tipo === 'licitacion') emis.push(item('<b>Licitación del Tesoro</b>', esc(e.desc || e.titulo)));
     else if (e.tipo === 'llamado') emis.push(item(esc(e.titulo)));
-    else if (e.tipo === 'lic_on') emis.push(item(esc(e.corto), esc(e.titulo)));
+    else if (e.tipo === 'lic_on') {
+      // La página de ONs las manda en un solo texto, separadas por " · ": una por renglón.
+      const ls = String(e.titulo || '').split(' · ').map(x => x.trim()).filter(Boolean);
+      emis.push(item(ls.length > 1 ? `<b>Licitaciones del MAE</b> <span style="color:${C.tinta3}">${ls.length}</span>` : '<b>Licitación del MAE</b>')
+        + ls.map(x => `<div style="font-size:12px;line-height:17px;color:${C.tinta2};padding:1px 0 1px 22px;text-indent:-12px">&middot;&nbsp; ${esc(x)}</div>`).join(''));
+    }
   }
   const vtos = [];
   const tk = e => `<b>${esc(e.ticker)}</b> <span style="color:${C.tinta3}">${esc(e.desc)}</span>`;
