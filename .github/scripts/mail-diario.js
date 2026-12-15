@@ -242,6 +242,12 @@ function armar(d) {
   // Hoy: el tipo a la izquierda, lo que hay a la derecha.
   const sub = t => t ? `<div style="font-size:12px;line-height:17px;color:${C.tinta3}">${t}</div>` : '';
   const item = (txt, s) => `<div style="padding:2px 0">${txt}${sub(s)}</div>`;
+  // Un título con la cantidad y un renglón por cosa; si el renglón se parte (en el
+  // celular), la sangría lo deja abajo del texto y no del punto.
+  const renglon = x => `<div style="font-size:12px;line-height:17px;color:${C.tinta2};padding:1px 0 1px 22px;text-indent:-12px">&middot;&nbsp; ${x}</div>`;
+  const lista = (uno, varios, filas) => filas.length
+    ? item(filas.length > 1 ? `<b>${varios}</b> <span style="color:${C.tinta3}">${filas.length}</span>` : `<b>${uno}</b>`) + filas.map(renglon).join('')
+    : null;
   const fila = (et, items, primera) => `<tr>
   <td valign="top" width="92" style="font-family:${SANS};font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:${C.tinta3};padding:7px 8px 5px 0;${primera ? '' : `border-top:1px solid ${C.linea};`}">${et}</td>
   <td valign="top" style="font-family:${SANS};font-size:13px;line-height:19px;color:${C.tinta};padding:5px 0;${primera ? '' : `border-top:1px solid ${C.linea};`}">${items.join('')}</td></tr>`;
@@ -271,17 +277,27 @@ function armar(d) {
     else if (e.tipo === 'lic_on') {
       // La página de ONs las manda en un solo texto, separadas por " · ": una por renglón.
       const ls = String(e.titulo || '').split(' · ').map(x => x.trim()).filter(Boolean);
-      emis.push(item(ls.length > 1 ? `<b>Licitaciones del MAE</b> <span style="color:${C.tinta3}">${ls.length}</span>` : '<b>Licitación del MAE</b>')
-        + ls.map(x => `<div style="font-size:12px;line-height:17px;color:${C.tinta2};padding:1px 0 1px 22px;text-indent:-12px">&middot;&nbsp; ${esc(x)}</div>`).join(''));
+      if (ls.length) emis.push(lista('Licitación del MAE', 'Licitaciones del MAE', ls.map(esc)));
     }
   }
-  const vtos = [];
-  const tk = e => `<b>${esc(e.ticker)}</b> <span style="color:${C.tinta3}">${esc(e.desc)}</span>`;
-  const vence = evHoy.filter(e => e.tipo === 'vencimiento'), pagan = evHoy.filter(e => e.tipo === 'pago');
-  if (vence.length) vtos.push(item('Vencen ' + vence.map(tk).join(', ')));
-  if (pagan.length) vtos.push(item('Pagan ' + pagan.map(tk).join(', ')));
-  for (const e of evHoy.filter(e => e.tipo === 'pago_on')) vtos.push(item('ONs: ' + esc(e.desc).replace('Renta o amortización', 'renta o amortización').replace('Vence:', 'vence')));
-  for (const e of evHoy.filter(e => e.tipo === 'futuro')) vtos.push(item(esc(e.titulo)));
+  // Vencen y pagan: como las licitaciones, un renglón por bono, ON o futuro.
+  const tk = (t, d) => `<b style="color:${C.tinta}">${esc(t)}</b>${d ? ` <span style="color:${C.tinta3}">${esc(d)}</span>` : ''}`;
+  // Las ONs llegan de la página de ONs en un texto: "Vence: A, B · Renta o amortización: C".
+  const onsDe = (e, clave) => {
+    const parte = String(e.desc || '').split(' · ').find(x => x.startsWith(clave));
+    return parte ? parte.slice(parte.indexOf(':') + 1).split(',').map(x => x.trim()).filter(Boolean) : [];
+  };
+  const pagoOn = evHoy.filter(e => e.tipo === 'pago_on');
+  const filasVence = [
+    ...evHoy.filter(e => e.tipo === 'vencimiento').map(e => tk(e.ticker, e.desc)),
+    ...pagoOn.flatMap(e => onsDe(e, 'Vence')).map(t => tk(t, 'ON')),
+    ...evHoy.filter(e => e.tipo === 'futuro').map(e => tk(String(e.titulo || '').replace(/^Vence el f/, 'F'), 'A3')),
+  ];
+  const filasPaga = [
+    ...evHoy.filter(e => e.tipo === 'pago').map(e => tk(e.ticker, e.desc)),
+    ...pagoOn.flatMap(e => onsDe(e, 'Renta')).map(t => tk(t, 'ON · renta o amortización')),
+  ];
+  const vtos = [lista('Vence', 'Vencen', filasVence), lista('Paga', 'Pagan', filasPaga)].filter(Boolean);
   const filasHoy = [['Datos', datos], ['Emisiones', emis], ['Vencen y pagan', vtos]].filter(r => r[1].length);
   const bloqueHoy = filasHoy.length
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filasHoy.map((r, i) => fila(r[0], r[1], i === 0)).join('')}</table>`
@@ -299,7 +315,7 @@ function armar(d) {
   const titular = fechaLarga(hoy).replace(/^./, c => c.toUpperCase());
   const asunto = `bonos-ar · ${diaCorto(hoy)}${S ? ' · liquidez en ' + sc[2].toLowerCase() : ''}`;
   const pre = [S ? `Liquidez en ${sc[2].toLowerCase()}` : '', ...evHoy.filter(e => e.tipo === 'ipc_nacion').map(e => `${e.corto} a las ${e.hora}`),
-    vence.length ? `vencen ${vence.map(e => e.ticker).join(' y ')}` : ''].filter(Boolean).join(' · ');
+    ...(() => { const v = evHoy.filter(e => e.tipo === 'vencimiento'); return v.length ? [`vencen ${v.map(e => e.ticker).join(' y ')}`] : []; })()].filter(Boolean).join(' · ');
 
   const html = `<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
