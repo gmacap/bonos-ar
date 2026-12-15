@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // royal-resonance-d470  —  worker.js
 // Rutas: /mae · /byma · /brief (POST) · /t0 (POST) · /test-snapshot (POST) · BCRA proxy (default)
-//        scheduled cron (weekdays 20:15 UTC = 17:15 ART)
+//        scheduled cron (weekdays 20:15 UTC = 17:15 ART: snapshot; 11:20 UTC = 08:20 ART: mail)
 //
 // /rofex y /iol se eliminaron: /rofex apuntaba al entorno demo de Primary
 // (api.remarkets.primary.com.ar) y /iol exigía credenciales personales de IOL que
@@ -22,6 +22,10 @@
 //                         Sin esta variable, /t0 devuelve 503. El mismo valor
 //                         va en la variable de usuario BONOS_T0_TOKEN de la PC
 //                         donde corre tools/t0-puente.ps1, y sólo ahí.
+//   GH_DISPATCH_TOKEN     token de GitHub que dispara el mail     [encrypted]
+//                         de la mañana (fine-grained, sólo gmacap/bonos-ar, permiso
+//                         Actions: read and write). Sin esta variable, el cron
+//                         del mail no hace nada.
 //
 // Seguridad (ver ALLOWED_ORIGINS / MAE_ALLOWED_PATHS más abajo):
 //   · CORS restringido a los orígenes de la app (antes era '*')
@@ -30,10 +34,31 @@
 //   · /test-snapshot exige X-Snapshot-Token (antes: sin autenticación)
 //   · Los parámetros del proxy BCRA se validan antes de interpolarse
 //
-// Cron trigger: 15 20 * * 1-5
+// Cron triggers: 15 20 * * 1-5 (snapshot) y 20 11 * * 1-5 (mail de la mañana)
 //   Cloudflare Dashboard → Workers & Pages → royal-resonance-d470
-//   → Triggers → Cron Triggers → Add Cron Trigger → "15 20 * * 1-5"
+//   → Triggers → Cron Triggers → Add Cron Trigger
 // ═══════════════════════════════════════════════════════════════════════════════
+
+// ── Mail de la mañana ─────────────────────────────────────────────────────
+// Lo arma y lo manda el workflow mail-diario.yml. Los horarios de GitHub llegan
+// con horas de demora (el lunes 14/12/2026 no corrió ninguno), los de Cloudflare
+// no: el Worker sólo le pide a GitHub que lo corra ahora.
+const MAIL_CRON = '20 11 * * 1-5';
+async function mailDisparar(env) {
+  if (!env.GH_DISPATCH_TOKEN) { console.log('mail: falta GH_DISPATCH_TOKEN'); return; }
+  const r = await fetch('https://api.github.com/repos/gmacap/bonos-ar/actions/workflows/mail-diario.yml/dispatches', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${env.GH_DISPATCH_TOKEN}`,
+      'Accept': 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'bonos-ar-worker',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ref: 'main' }),
+  });
+  console.log('mail: GitHub respondió', r.status, r.status === 204 ? '' : (await r.text()).slice(0, 200));
+}
 
 // Devuelve 'YYYY-MM-DD' en hora argentina (UTC-3, sin DST)
 function todayAR() {
@@ -403,9 +428,11 @@ export default {
     return new Response(body, { status: resp.status, headers: { 'Content-Type': 'application/json', ...cors } });
   },
 
-  // Cron: 15 20 * * 1-5  (lunes-viernes 20:15 UTC = 17:15 ART)
+  // Cron: 15 20 * * 1-5  (lunes-viernes 20:15 UTC = 17:15 ART): snapshot
+  //       20 11 * * 1-5  (lunes-viernes 11:20 UTC = 08:20 ART): mail de la mañana
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(takeDailySnapshot(env));
+    if (event.cron === MAIL_CRON) ctx.waitUntil(mailDisparar(env));
+    else ctx.waitUntil(takeDailySnapshot(env));
   },
 };
 

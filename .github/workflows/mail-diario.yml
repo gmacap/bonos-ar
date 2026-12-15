@@ -1,0 +1,67 @@
+name: Mail de la mañana
+
+# Lo dispara el Worker de Cloudflare a las 8:20 de lunes a viernes (mailDisparar en
+# worker.js). No usa los horarios de GitHub: llegan con horas de demora y el lunes
+# 14/12/2026 no corrió ninguno. A mano, desde Actions, sirve para probarlo: sin
+# "enviar" sólo lo arma y deja el HTML para bajar.
+#
+# Secretos del repo (Settings → Secrets and variables → Actions):
+#   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET   la app de Microsoft 365 de GMA
+#   MAIL_DE                                        la casilla que manda
+#   MAIL_PARA                                      quién lo recibe (varios con coma)
+# El repo es público: ni el mail ni las direcciones se imprimen en el log.
+on:
+  workflow_dispatch:
+    inputs:
+      enviar:
+        description: 'Mandarlo (si no, sólo lo arma)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mail-diario
+  cancel-in-progress: false
+
+jobs:
+  mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+
+      # El REPO de ayer, aunque el workflow de liquidez todavía no haya corrido: el
+      # semáforo lo lee del liquidez.json del runner. No se commitea.
+      - name: Liquidez al día
+        run: python .github/scripts/liquidez.py || echo "::warning::No se pudo actualizar la liquidez; va la del repo."
+
+      - run: npm install playwright && npx playwright install --with-deps chromium
+
+      - name: Servir el repo
+        run: python3 -m http.server 8000 --directory . &
+      - name: Esperar al servidor
+        run: for i in $(seq 1 20); do curl -sf http://localhost:8000/ >/dev/null && break || sleep 1; done
+
+      - name: Armar el mail${{ inputs.enviar && ' y mandarlo' || '' }}
+        env:
+          APP_URL: http://localhost:8000/
+          MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
+          MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
+          MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
+          MAIL_DE: ${{ secrets.MAIL_DE }}
+          MAIL_PARA: ${{ secrets.MAIL_PARA }}
+        run: node .github/scripts/mail-diario.js --salida mail.html ${{ inputs.enviar && '--enviar' || '' }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mail
+          path: mail.html
+          if-no-files-found: ignore
+          retention-days: 3

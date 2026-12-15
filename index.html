@@ -38588,6 +38588,9 @@ async function croExcel(){
 
 // La sección que pide la dirección. Va al final: necesita toda la app declarada.
 if(['#usd','#ons','#credito'].includes(location.hash))switchSection(location.hash.slice(1));
+// Liquidez, desde el mail de la mañana: Outlook de escritorio no despliega el comentario
+// del semáforo adentro del mail, así que lo enlaza.
+else if(location.hash==='#liquidez')switchTab('liquidez');
 </script>
 </body>
 </html>

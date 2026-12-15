@@ -9614,6 +9614,19 @@ const omitir = (label, motivo) =>
     await page.evaluate(() => switchSection('pesos'));
   }
 
+  // El mail de la mañana enlaza a #liquidez: es donde se lee el comentario del
+  // semáforo en Outlook de escritorio, que no lo despliega adentro del mail.
+  console.log('\nEnlace a Liquidez');
+  {
+    const p2 = await browser.newPage({ timezoneId: 'America/Argentina/Buenos_Aires' });
+    await p2.goto(APP.replace(/#.*$/, '') + '#liquidez', { waitUntil: 'domcontentloaded' });
+    const abre = await p2.waitForFunction(() => typeof currentTab !== 'undefined' && currentTab === 'liquidez'
+      && document.getElementById('page-liquidez').style.display === 'block', null, { timeout: 30000 }).then(() => true, () => false);
+    const donde = await p2.evaluate(() => `${currentSection}/${currentTab}`).catch(e => e.message);
+    check(abre, '#liquidez abre la solapa Liquidez', donde);
+    await p2.close();
+  }
+
   console.log(`\n${ok} OK · ${bad} fallas\n`);
   await browser.close();
   process.exit(bad ? 1 : 0);
