@@ -9,13 +9,15 @@
 // las implícitas, liqSemaforo y liqSemTexto para la liquidez, calEventosRango para el
 // día. Así el mail dice lo mismo que la app.
 //
-// Lo manda Microsoft Graph desde la cuenta de GMA, con una app registrada en Microsoft
-// 365 que sólo puede enviar desde esa casilla. El servidor de correo con contraseña
-// (SMTP AUTH) no sirve: Microsoft lo apaga por defecto desde fines de 2026. Variables:
-//   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET   la app de Microsoft 365
-//   MAIL_DE                                        la casilla que manda
-//   MAIL_PARA                                      quién lo recibe (varios con coma)
-// Sin ellas, --enviar avisa y termina sin error: el mail queda en --salida.
+// Se manda de dos maneras, según qué secretos haya:
+//   · Gmail, con una contraseña de aplicación de Google (hace falta la verificación
+//     en dos pasos): MAIL_DE es la cuenta de Gmail y GMAIL_APP_PASSWORD la contraseña.
+//   · Microsoft Graph, desde la cuenta de GMA, con una app de Microsoft 365 que sólo
+//     puede enviar desde esa casilla: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET y
+//     MAIL_DE. El servidor de Microsoft con contraseña (SMTP AUTH) no sirve: lo apaga
+//     por defecto desde fines de 2026.
+// MAIL_PARA es quién lo recibe (varios con coma). Si están las dos, va por Gmail.
+// Sin secretos, --enviar avisa y termina sin error: el mail queda en --salida.
 //
 // Los feriados de acá no sale. Lo dispara el Worker (ver worker.js, mailDisparar):
 // los horarios de GitHub llegan con horas de demora, y el lunes 14/12/2026 no corrió
@@ -256,10 +258,30 @@ ${ferTxt ? bloque('Feriados que vienen', '', `<div style="font-family:${SANS};fo
 }
 
 // ── El envío ────────────────────────────────────────────────────────────────
+const destinatarios = () => process.env.MAIL_PARA.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+
+// Gmail por SMTP, con nodemailer (el workflow lo instala junto con playwright).
+async function enviarGmail(html, asunto) {
+  let nodemailer = null;
+  for (const c of ['nodemailer', PW_FIJO && path.join(PW_FIJO, 'node_modules', 'nodemailer'), path.join(process.cwd(), 'node_modules', 'nodemailer')].filter(Boolean)) {
+    try { nodemailer = require(c); break; } catch (e) { /* el siguiente */ }
+  }
+  if (!nodemailer) throw new Error('falta nodemailer: npm install nodemailer');
+  const de = process.env.MAIL_DE;
+  const t = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true,
+    auth: { user: de, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s+/g, '') } });
+  try {
+    await t.sendMail({ from: { name: 'bonos-ar', address: de }, to: destinatarios(), subject: asunto, html });
+  } catch (e) {
+    // 535 / 534: la contraseña de aplicación no vale o falta la verificación en dos pasos.
+    throw new Error(`Gmail no mandó el mail: ${e.responseCode || ''} ${String(e.response || e.message).split('\n')[0]}`);
+  }
+}
+
 // Microsoft Graph con credenciales de aplicación: un token y un sendMail. La app
 // de Microsoft 365 tiene que tener Mail.Send limitado a la casilla que manda.
-async function enviar(html, asunto) {
-  const { MS_TENANT_ID: tenant, MS_CLIENT_ID: id, MS_CLIENT_SECRET: secreto, MAIL_DE: de, MAIL_PARA: para } = process.env;
+async function enviarGraph(html, asunto) {
+  const { MS_TENANT_ID: tenant, MS_CLIENT_ID: id, MS_CLIENT_SECRET: secreto, MAIL_DE: de } = process.env;
   const r1 = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: id, client_secret: secreto, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }),
@@ -270,7 +292,7 @@ async function enviar(html, asunto) {
     method: 'POST', headers: { Authorization: 'Bearer ' + t.access_token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ saveToSentItems: true, message: {
       subject: asunto, body: { contentType: 'HTML', content: html },
-      toRecipients: para.split(/[,;]/).map(s => s.trim()).filter(Boolean).map(address => ({ emailAddress: { address } })),
+      toRecipients: destinatarios().map(address => ({ emailAddress: { address } })),
     } }),
   });
   if (r2.status !== 202) {
@@ -289,11 +311,13 @@ async function enviar(html, asunto) {
   if (d.errores.length) console.log(`  errores de la página: ${d.errores.slice(0, 3).join(' | ')}`);
   if (SALIDA) { fs.writeFileSync(SALIDA, html); console.log(`  → ${SALIDA} (${html.length} bytes)`); }
   if (!flag('enviar')) return;
-  const faltan = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MAIL_DE', 'MAIL_PARA'].filter(k => !process.env[k]);
+  const hay = k => !!process.env[k];
+  const gmail = hay('GMAIL_APP_PASSWORD'), graph = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET'].every(hay);
+  const faltan = [...(gmail || graph ? [] : ['GMAIL_APP_PASSWORD']), ...['MAIL_DE', 'MAIL_PARA'].filter(k => !hay(k))];
   if (faltan.length) {
     console.log(`::warning::No se mandó: faltan ${faltan.join(', ')} en los secretos del repo.`);
     return;
   }
-  await enviar(html, asunto);
-  console.log('  ✓ mandado');
+  if (gmail) await enviarGmail(html, asunto); else await enviarGraph(html, asunto);
+  console.log(`  ✓ mandado por ${gmail ? 'Gmail' : 'Microsoft 365'}`);
 })().catch(e => { console.error('✗', e.message); process.exit(1); });

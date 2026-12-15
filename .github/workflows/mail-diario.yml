@@ -6,9 +6,10 @@ name: Mail de la mañana
 # "enviar" sólo lo arma y deja el HTML para bajar.
 #
 # Secretos del repo (Settings → Secrets and variables → Actions):
-#   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET   la app de Microsoft 365 de GMA
 #   MAIL_DE                                        la casilla que manda
 #   MAIL_PARA                                      quién lo recibe (varios con coma)
+#   GMAIL_APP_PASSWORD                             si manda Gmail: la contraseña de aplicación
+#   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET   si manda GMA: la app de Microsoft 365
 # El repo es público: ni el mail ni las direcciones se imprimen en el log.
 on:
   workflow_dispatch:
@@ -41,7 +42,7 @@ jobs:
       - name: Liquidez al día
         run: python .github/scripts/liquidez.py || echo "::warning::No se pudo actualizar la liquidez; va la del repo."
 
-      - run: npm install playwright && npx playwright install --with-deps chromium
+      - run: npm install playwright nodemailer && npx playwright install --with-deps chromium
 
       - name: Servir el repo
         run: python3 -m http.server 8000 --directory . &
@@ -51,6 +52,7 @@ jobs:
       - name: Armar el mail${{ inputs.enviar && ' y mandarlo' || '' }}
         env:
           APP_URL: http://localhost:8000/
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
           MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
           MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
