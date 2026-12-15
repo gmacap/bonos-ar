@@ -166,7 +166,8 @@ async function juntar() {
 
 // ── El HTML ─────────────────────────────────────────────────────────────────
 // Para Outlook: tablas y estilos en línea, sin hojas de estilo ni fuentes de afuera.
-const C = { fondo: '#d5ded5', hoja: '#ffffff', banda: '#145e10', tinta: '#071007', tinta2: '#2c4a2c', tinta3: '#5b6f5b', linea: '#e3eae3', acento: '#145e10' };
+// Azules (15/12/2026; antes, el verde de la app). El semáforo no: ahí el color es el nivel.
+const C = { fondo: '#d6dee9', hoja: '#ffffff', banda: '#12406f', bandaNota: '#c8dbf0', tinta: '#07101c', tinta2: '#2c3f55', tinta3: '#5b6b7e', linea: '#e2e8f0', acento: '#1a5296' };
 const SEM = { verde: ['#dcfce7', '#166534', 'Verde'], amarillo: ['#fef3c7', '#92400e', 'Amarillo'], rojo: ['#fee2e2', '#b91c1c', 'Rojo'] };
 const SANS = "'Segoe UI',Arial,Helvetica,sans-serif", SERIF = "Georgia,'Times New Roman',serif", MONO = "Consolas,'DM Mono','Courier New',monospace";
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -198,7 +199,7 @@ function armar(d) {
   const bloque = (titulo, nota, cuerpo) => `
 <tr><td style="padding:0 0 8px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.hoja};border-radius:6px">
-  <tr><td style="background:${C.banda};border-radius:6px 6px 0 0;padding:6px 14px;font-family:${SANS};font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#ffffff">${titulo}${nota ? `<span style="font-weight:400;letter-spacing:0;text-transform:none;color:#cfe6cc">&nbsp;&nbsp;${nota}</span>` : ''}</td></tr>
+  <tr><td style="background:${C.banda};border-radius:6px 6px 0 0;padding:6px 14px;font-family:${SANS};font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#ffffff">${titulo}${nota ? `<span style="font-weight:400;letter-spacing:0;text-transform:none;color:${C.bandaNota}">&nbsp;&nbsp;${nota}</span>` : ''}</td></tr>
   <tr><td style="padding:8px 14px 10px 14px">${cuerpo}</td></tr>
 </table></td></tr>`;
 
