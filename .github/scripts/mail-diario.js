@@ -9,19 +9,27 @@
 // las implícitas, liqSemaforo y liqSemTexto para la liquidez, calEventosRango para el
 // día. Así el mail dice lo mismo que la app.
 //
-// Se manda de dos maneras, según qué secretos haya:
-//   · Gmail, con una contraseña de aplicación de Google (hace falta la verificación
-//     en dos pasos): MAIL_DE es la cuenta de Gmail y GMAIL_APP_PASSWORD la contraseña.
+// Se manda de dos maneras:
+//   · Gmail, con una contraseña de aplicación de Google: MAIL_DE es la cuenta y
+//     GMAIL_APP_PASSWORD la contraseña. Con --env <archivo> las lee de un .env con
+//     SMTP_USER y SMTP_PASSWORD (y SMTP_HOST y SMTP_PORT, si no es Gmail), el formato
+//     del agente de ONs. Del archivo no toma nada más, ni lo pasa al entorno.
 //   · Microsoft Graph, desde la cuenta de GMA, con una app de Microsoft 365 que sólo
 //     puede enviar desde esa casilla: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET y
 //     MAIL_DE. El servidor de Microsoft con contraseña (SMTP AUTH) no sirve: lo apaga
 //     por defecto desde fines de 2026.
-// MAIL_PARA es quién lo recibe (varios con coma). Si están las dos, va por Gmail.
-// Sin secretos, --enviar avisa y termina sin error: el mail queda en --salida.
+// MAIL_PARA o --para es quién lo recibe, varios con coma; si falta, la misma casilla
+// que lo manda. Si hay credenciales de los dos, va por Gmail.
 //
-// Los feriados de acá no sale. Lo dispara el Worker (ver worker.js, mailDisparar):
-// los horarios de GitHub llegan con horas de demora, y el lunes 14/12/2026 no corrió
-// ninguno.
+// Sale todos los días desde la PC, con la tarea programada que instala
+// tools/mail-manana-instalar.ps1 (ver tools/mail-manana.ps1): los horarios de GitHub
+// llegan con horas de demora, y el lunes 14/12/2026 no corrió ninguno. Los feriados
+// de acá no sale.
+//
+// --servir <carpeta> sirve esa copia del repo en localhost y abre la app ahí, no la
+// publicada: así lee el liquidez.json recién actualizado. El Worker sólo le contesta
+// a localhost en los puertos 8000 y 5500 (ALLOWED_ORIGINS en worker.js): prueba esos
+// dos y, si están ocupados, va contra la publicada.
 const fs = require('fs');
 const path = require('path');
 
@@ -45,8 +53,68 @@ const args = process.argv.slice(2);
 const flag = n => args.includes('--' + n);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const { appUrl, PUBLICADA } = require('./app-url');
-const APP = flag('local') ? 'http://localhost:8000/index.html' : appUrl();
+let APP = flag('local') ? 'http://localhost:8000/index.html' : appUrl();
 const SALIDA = opt('salida', null);
+
+// Las credenciales del mail. Del .env de --env se leen sólo estas cuatro claves, y
+// quedan acá: no van al entorno, que heredaría Chromium.
+const MAIL = (() => {
+  const e = process.env;
+  const m = { de: e.MAIL_DE, pass: e.GMAIL_APP_PASSWORD, para: opt('para', e.MAIL_PARA), host: e.SMTP_HOST, port: e.SMTP_PORT };
+  const archivo = opt('env', null);
+  if (archivo) {
+    let texto;
+    try { texto = fs.readFileSync(archivo, 'utf8'); } catch (err) { console.error(`✗ No puedo leer el .env de --env (${err.code}).`); process.exit(2); }
+    const kv = {};
+    for (const l of texto.split(/\r?\n/)) {
+      const r = l.match(/^\uFEFF?\s*(SMTP_USER|SMTP_PASSWORD|SMTP_HOST|SMTP_PORT)\s*=\s*(.*?)\s*$/);
+      if (r) kv[r[1]] = r[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+    m.de = m.de || kv.SMTP_USER; m.pass = m.pass || kv.SMTP_PASSWORD;
+    m.host = m.host || kv.SMTP_HOST; m.port = m.port || kv.SMTP_PORT;
+  }
+  return m;
+})();
+
+// ── La copia del repo, en localhost (--servir) ──────────────────────────────
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json' };
+function servir(carpeta) {
+  const http = require('http');
+  const raiz = path.resolve(carpeta);
+  const srv = http.createServer((req, res) => {
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { res.writeHead(400); return res.end(); }
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(raiz, p);
+    if (!f.startsWith(raiz + path.sep)) { res.writeHead(403); return res.end(); }
+    fs.readFile(f, (err, b) => {
+      if (err) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': TIPOS[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+      res.end(b);
+    });
+  });
+  // Windows deja abrir un puerto en el que ya escucha otro programa, y entonces no se
+  // sabe cuál de los dos contesta: antes de usarlo, se fija que nadie atienda ahí.
+  const ocupado = puerto => new Promise(ok => {
+    const c = require('net').connect(puerto, '127.0.0.1');
+    c.once('connect', () => { c.destroy(); ok(true); });
+    c.once('error', () => ok(false));
+    c.setTimeout(1500, () => { c.destroy(); ok(true); });
+  });
+  const probar = async ([puerto, ...resto]) => {
+    if (!puerto) throw new Error('los puertos 8000 y 5500 están ocupados');
+    if (await ocupado(puerto)) return probar(resto);
+    const listo = await new Promise(ok => {
+      srv.once('error', () => ok(false));
+      srv.listen(puerto, '127.0.0.1', () => { srv.removeAllListeners('error'); ok(true); });
+    });
+    return listo ? { srv, url: `http://127.0.0.1:${puerto}/` } : probar(resto);
+  };
+  return probar([8000, 5500]);
+}
 
 // ── Los datos, de la app ────────────────────────────────────────────────────
 async function juntar() {
@@ -258,7 +326,7 @@ ${ferTxt ? bloque('Feriados que vienen', '', `<div style="font-family:${SANS};fo
 }
 
 // ── El envío ────────────────────────────────────────────────────────────────
-const destinatarios = () => process.env.MAIL_PARA.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+const destinatarios = () => (MAIL.para || MAIL.de).split(/[,;]/).map(s => s.trim()).filter(Boolean);
 
 // Gmail por SMTP, con nodemailer (el workflow lo instala junto con playwright).
 async function enviarGmail(html, asunto) {
@@ -267,11 +335,12 @@ async function enviarGmail(html, asunto) {
     try { nodemailer = require(c); break; } catch (e) { /* el siguiente */ }
   }
   if (!nodemailer) throw new Error('falta nodemailer: npm install nodemailer');
-  const de = process.env.MAIL_DE;
-  const t = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true,
-    auth: { user: de, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s+/g, '') } });
+  // 465 es TLS directo; 587 (el del agente de ONs) arranca en claro y pasa a TLS.
+  const port = Number(MAIL.port) || 465;
+  const t = nodemailer.createTransport({ host: MAIL.host || 'smtp.gmail.com', port, secure: port === 465, requireTLS: port !== 465,
+    auth: { user: MAIL.de, pass: MAIL.pass.replace(/\s+/g, '') } });
   try {
-    await t.sendMail({ from: { name: 'bonos-ar', address: de }, to: destinatarios(), subject: asunto, html });
+    await t.sendMail({ from: { name: 'bonos-ar', address: MAIL.de }, to: destinatarios(), subject: asunto, html });
   } catch (e) {
     // 535 / 534: la contraseña de aplicación no vale o falta la verificación en dos pasos.
     throw new Error(`Gmail no mandó el mail: ${e.responseCode || ''} ${String(e.response || e.message).split('\n')[0]}`);
@@ -281,7 +350,7 @@ async function enviarGmail(html, asunto) {
 // Microsoft Graph con credenciales de aplicación: un token y un sendMail. La app
 // de Microsoft 365 tiene que tener Mail.Send limitado a la casilla que manda.
 async function enviarGraph(html, asunto) {
-  const { MS_TENANT_ID: tenant, MS_CLIENT_ID: id, MS_CLIENT_SECRET: secreto, MAIL_DE: de } = process.env;
+  const { MS_TENANT_ID: tenant, MS_CLIENT_ID: id, MS_CLIENT_SECRET: secreto } = process.env, de = MAIL.de;
   const r1 = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: id, client_secret: secreto, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }),
@@ -302,24 +371,30 @@ async function enviarGraph(html, asunto) {
 }
 
 (async () => {
-  const d = await juntar();
-  if (!d.habil) { console.log(`${d.hoy}: hoy no hay rueda, no sale el mail.`); return; }
-  const { html, asunto } = armar(d);
-  console.log(`${d.hoy} · ${asunto}`);
-  console.log(`  dólar: ${d.ficha ? d.ficha.ini + ' → ' + d.ficha.fin : 'SIN DATOS'} · liquidez: ${d.sem ? d.sem.nivel + (d.sem.atrasado ? ' (atrasada, ' + d.sem.ultima + ')' : '') : 'SIN DATOS'}`
-    + ` · eventos de hoy: ${(d.ev[d.hoy] || []).length} · agenda de ONs: ${d.onsAgenda ? 'sí' : 'NO'}`);
-  if (d.errores.length) console.log(`  errores de la página: ${d.errores.slice(0, 3).join(' | ')}`);
-  if (SALIDA) { fs.writeFileSync(SALIDA, html); console.log(`  → ${SALIDA} (${html.length} bytes)`); }
-  if (!flag('enviar')) return;
-  const hay = k => !!process.env[k];
-  const gmail = hay('GMAIL_APP_PASSWORD'), graph = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET'].every(hay);
-  const faltan = [...(gmail || graph ? [] : ['GMAIL_APP_PASSWORD']), ...['MAIL_DE', 'MAIL_PARA'].filter(k => !hay(k))];
-  if (faltan.length) {
-    console.log(`::warning::No se mandó: faltan ${faltan.join(', ')} en los secretos del repo.`);
-    return;
+  let servidor = null;
+  if (opt('servir', null)) {
+    try { servidor = await servir(opt('servir')); APP = servidor.url; }
+    catch (e) { APP = PUBLICADA; console.log(`  ! ${e.message}: va contra la app publicada.`); }
   }
-  if (gmail) await enviarGmail(html, asunto); else await enviarGraph(html, asunto);
-  console.log(`  ✓ mandado por ${gmail ? 'Gmail' : 'Microsoft 365'}`);
+  try {
+    const d = await juntar();
+    if (!d.habil) { console.log(`${d.hoy}: hoy no hay rueda, no sale el mail.`); return; }
+    const { html, asunto } = armar(d);
+    console.log(`${d.hoy} · ${asunto}`);
+    console.log(`  app: ${APP} · dólar: ${d.ficha ? d.ficha.ini + ' → ' + d.ficha.fin : 'SIN DATOS'} · liquidez: ${d.sem ? d.sem.nivel + (d.sem.atrasado ? ' (atrasada, ' + d.sem.ultima + ')' : '') : 'SIN DATOS'}`
+      + ` · eventos de hoy: ${(d.ev[d.hoy] || []).length} · agenda de ONs: ${d.onsAgenda ? 'sí' : 'NO'}`);
+    if (d.errores.length) console.log(`  errores de la página: ${d.errores.slice(0, 3).join(' | ')}`);
+    if (SALIDA) { fs.writeFileSync(SALIDA, html); console.log(`  → ${SALIDA} (${html.length} bytes)`); }
+    if (!flag('enviar')) return;
+    const gmail = !!MAIL.pass, graph = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET'].every(k => !!process.env[k]);
+    const faltan = [...(gmail || graph ? [] : ['la contraseña (GMAIL_APP_PASSWORD, o SMTP_PASSWORD en --env)']),
+      ...(MAIL.de ? [] : ['la casilla que lo manda (MAIL_DE, o SMTP_USER en --env)'])];
+    if (faltan.length) throw new Error(`No se mandó: falta ${faltan.join(' y ')}.`);
+    if (gmail) await enviarGmail(html, asunto); else await enviarGraph(html, asunto);
+    console.log(`  ✓ mandado por ${gmail ? 'Gmail' : 'Microsoft 365'}`);
+  } finally {
+    if (servidor) { servidor.srv.closeAllConnections(); servidor.srv.close(); }
+  }
 // El log del repo público es de cualquiera: si el servidor de correo devuelve una
 // dirección (un destinatario rechazado), se tapa antes de imprimirla.
 })().catch(e => { console.error('✗', String(e.message).replace(/[^\s<>"'@,;:]+@[^\s<>"'@,;:]+/g, '<dirección>')); process.exit(1); });

@@ -1,24 +1,12 @@
-name: Mail de la mañana
+name: Mail de la mañana (prueba)
 
-# Lo dispara el Worker de Cloudflare a las 8:20 de lunes a viernes (mailDisparar en
-# worker.js). No usa los horarios de GitHub: llegan con horas de demora y el lunes
-# 14/12/2026 no corrió ninguno. A mano, desde Actions, sirve para probarlo: sin
-# "enviar" sólo lo arma y deja el HTML para bajar.
-#
-# Secretos del repo (Settings → Secrets and variables → Actions):
-#   MAIL_DE                                        la casilla que manda
-#   MAIL_PARA                                      quién lo recibe (varios con coma)
-#   GMAIL_APP_PASSWORD                             si manda Gmail: la contraseña de aplicación
-#   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET   si manda GMA: la app de Microsoft 365
-# El repo es público: las direcciones no se imprimen en el log, y el HTML del mail
-# sólo se sube como artefacto en las corridas de prueba (sin "enviar").
+# Arma el mail de la mañana con el código de main y deja el HTML para bajar, sin
+# mandarlo: sirve para verlo sin la PC. El de todos los días sale desde la PC, con la
+# tarea programada de tools/mail-manana-instalar.ps1; los horarios de GitHub llegan con
+# horas de demora y el lunes 14/12/2026 no corrió ninguno. Acá no hay secretos: el
+# mail sólo trae lo que la app publicada le muestra a cualquiera.
 on:
   workflow_dispatch:
-    inputs:
-      enviar:
-        description: 'Mandarlo (si no, sólo lo arma)'
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -43,27 +31,20 @@ jobs:
       - name: Liquidez al día
         run: python .github/scripts/liquidez.py || echo "::warning::No se pudo actualizar la liquidez; va la del repo."
 
-      # Versiones fijas: estos dos paquetes corren con la contraseña del mail a mano.
-      - run: npm install playwright@1.63.0 nodemailer@10.6.7 && npx playwright install --with-deps chromium
+      - run: npm install playwright@1.63.0 && npx playwright install --with-deps chromium
 
       - name: Servir el repo
         run: python3 -m http.server 8000 --directory . &
       - name: Esperar al servidor
         run: for i in $(seq 1 20); do curl -sf http://localhost:8000/ >/dev/null && break || sleep 1; done
 
-      - name: Armar el mail${{ inputs.enviar && ' y mandarlo' || '' }}
+      - name: Armar el mail
         env:
           APP_URL: http://localhost:8000/
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          MS_TENANT_ID: ${{ secrets.MS_TENANT_ID }}
-          MS_CLIENT_ID: ${{ secrets.MS_CLIENT_ID }}
-          MS_CLIENT_SECRET: ${{ secrets.MS_CLIENT_SECRET }}
-          MAIL_DE: ${{ secrets.MAIL_DE }}
-          MAIL_PARA: ${{ secrets.MAIL_PARA }}
-        run: node .github/scripts/mail-diario.js --salida mail.html ${{ inputs.enviar && '--enviar' || '' }}
+        run: node .github/scripts/mail-diario.js --salida mail.html
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && !inputs.enviar }}
+        if: always()
         with:
           name: mail
           path: mail.html
