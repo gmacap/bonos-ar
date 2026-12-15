@@ -10,7 +10,8 @@ name: Mail de la mañana
 #   MAIL_PARA                                      quién lo recibe (varios con coma)
 #   GMAIL_APP_PASSWORD                             si manda Gmail: la contraseña de aplicación
 #   MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET   si manda GMA: la app de Microsoft 365
-# El repo es público: ni el mail ni las direcciones se imprimen en el log.
+# El repo es público: las direcciones no se imprimen en el log, y el HTML del mail
+# sólo se sube como artefacto en las corridas de prueba (sin "enviar").
 on:
   workflow_dispatch:
     inputs:
@@ -42,7 +43,8 @@ jobs:
       - name: Liquidez al día
         run: python .github/scripts/liquidez.py || echo "::warning::No se pudo actualizar la liquidez; va la del repo."
 
-      - run: npm install playwright nodemailer && npx playwright install --with-deps chromium
+      # Versiones fijas: estos dos paquetes corren con la contraseña del mail a mano.
+      - run: npm install playwright@1.63.0 nodemailer@10.6.7 && npx playwright install --with-deps chromium
 
       - name: Servir el repo
         run: python3 -m http.server 8000 --directory . &
@@ -61,7 +63,7 @@ jobs:
         run: node .github/scripts/mail-diario.js --salida mail.html ${{ inputs.enviar && '--enviar' || '' }}
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && !inputs.enviar }}
         with:
           name: mail
           path: mail.html

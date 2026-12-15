@@ -320,4 +320,6 @@ async function enviarGraph(html, asunto) {
   }
   if (gmail) await enviarGmail(html, asunto); else await enviarGraph(html, asunto);
   console.log(`  ✓ mandado por ${gmail ? 'Gmail' : 'Microsoft 365'}`);
-})().catch(e => { console.error('✗', e.message); process.exit(1); });
+// El log del repo público es de cualquiera: si el servidor de correo devuelve una
+// dirección (un destinatario rechazado), se tapa antes de imprimirla.
+})().catch(e => { console.error('✗', String(e.message).replace(/[^\s<>"'@,;:]+@[^\s<>"'@,;:]+/g, '<dirección>')); process.exit(1); });
