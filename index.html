@@ -359,6 +359,8 @@ tr.run-fuera>td{opacity:.38;}
 .fx-spot-var .fx-liq{display:inline;margin-left:6px;}
 .fx-sub{font-size:var(--fs10);color:var(--text3);font-family:var(--mono);margin-bottom:6px;}
 .fx-aviso{font-size:var(--fs11);color:var(--warn);font-family:var(--mono);}
+/* El vivo del Trader cortado en plena rueda: que se vea, no una línea más. */
+.fx-aviso.fx-aviso-vivo{font-size:var(--fs12);line-height:1.45;padding:8px 12px;border:1px solid var(--warn);border-radius:6px;background:var(--warn-dim);}
 /* Las tasas de cada punta: calculadas, no se editan; las ve quien arma el run. */
 .run-cuerpo.con-tasas{grid-template-columns:repeat(auto-fill,minmax(min(600px,100%),1fr));}
 .run-tabla td.run-tasa{padding:4px 8px 4px 2px;text-align:right;color:var(--info);font-size:var(--fs11);white-space:nowrap;}
@@ -3761,7 +3763,7 @@ async function authOnCambio(event,session){
     SUPA_USER=null;
     SESION_ESTADO='anonimo';
     briefOlvidar();
-    try{FX.vivo=null;FX.vivoErr=null;fxPintar();}catch(e){}
+    try{FX.vivo=null;FX.vivoErr=null;FX.vivoLeido=false;fxPintar();}catch(e){}
     sesionPintar();
     authUpdateUI(null);
     authUpdateAdminUI();
@@ -17487,15 +17489,48 @@ function fxVivoFresco(){
   return!!V&&fxEquipo()&&FX_SIM.every(([,k])=>V.libro[k]&&ahora-V.rec[k]<FX_VIVO_MS);
 }
 function fxHoraAR(ts){return new Date(ts).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});}
+// Cuándo llegó lo último del vivo (la especie más reciente), o null.
+function fxVivoUltimo(){const r=FX.vivo?Object.values(FX.vivo.rec).filter(x=>x>0):[];return r.length?Math.max(...r):null;}
+// "las 10:42:05" si es de hoy; "el mar 09/12 a las 17:05" si es de otro día. Sin
+// el día, un corte de una semana se leía como uno de esta mañana.
+function fxDesdeTxt(ts){
+  const f=new Date(ts).toLocaleDateString('en-CA',{timeZone:'America/Argentina/Buenos_Aires'});
+  if(f===hoyAR())return'las '+fxHoraAR(ts);
+  const h=new Date(ts).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hour:'2-digit',minute:'2-digit',hour12:false});
+  return'el '+parseDate(f).toLocaleDateString('es-AR',{weekday:'short'}).replace('.','')+' '+cantFec(f)+' a las '+h;
+}
+// De 11:00 a 17:00 de un día hábil, hora argentina: cuando el contado opera y
+// el vivo tiene que estar llegando.
+function fxEnRueda(){
+  const ar=new Date(new Date().toLocaleString('en-US',{timeZone:'America/Argentina/Buenos_Aires'}));
+  const h=ar.getHours()+ar.getMinutes()/60;
+  return esHabil(ar)&&h>=11&&h<17;
+}
+// El vivo cortado en plena rueda, para el aviso de la solapa. Del 10 al
+// 16/12/2026 no llegó y nadie lo notó: la app volvió sola a BYMA y el corte se
+// decía sólo en la línea gris de abajo, con la hora y sin el día. Avisa con más
+// de 5 minutos sin llegar, contados desde las 11:00 como mucho; antes lo dice
+// esa línea, y fuera de la rueda el vivo no tiene por qué llegar.
+const FX_VIVO_AVISO_MS=5*60*1000;
+function fxVivoCortado(){
+  if(!fxEquipo()||!FX.vivoLeido||fxVivoFresco()||!fxEnRueda())return null;
+  const ar=new Date(new Date().toLocaleString('en-US',{timeZone:'America/Argentina/Buenos_Aires'}));
+  const ini=new Date(ar);ini.setHours(11,0,0,0);
+  const apertura=Date.now()-(ar-ini),ult=fxVivoUltimo();
+  if(Date.now()-Math.max(ult||0,apertura)<FX_VIVO_AVISO_MS)return null;
+  return{ult,err:FX.vivoErr||null};
+}
 // Pide el vivo y dice si cambió algo de lo que se ve. Fuera del equipo ni se pide.
 async function fxTraerVivo(){
-  const firma=()=>(FX.vivo?FX.vivo.firma:'')+'|'+fxVivoFresco()+'|'+(FX.vivoErr||'');
+  // Con el aviso de corte adentro: cruzar los 5 minutos también repinta.
+  const firma=()=>(FX.vivo?FX.vivo.firma:'')+'|'+fxVivoFresco()+'|'+(FX.vivoErr||'')+'|'+!!fxVivoCortado();
   const antes=firma();
   if(!fxEquipo()){FX.vivo=null;FX.vivoErr=null;}
   else{
     FX_VIVO_PEDIDO=Date.now();
     try{FX.vivo=fxDeVivo(await fxLeerVivo());FX.vivoErr=null;}
     catch(e){FX.vivo=null;FX.vivoErr=e.message||String(e);}
+    FX.vivoLeido=true;
   }
   return firma()!==antes;
 }
@@ -17638,6 +17673,10 @@ function fxPintarSec(s){
     +`<thead><tr><th class="fx-izq">Plazo</th><th>Bid</th><th>Offer</th><th title="${e('Contra el cierre de la rueda anterior ('+antTxt+') en el mismo plazo')}">Var.</th></tr></thead><tbody>${filas}</tbody></table></section>`;
   const fu1=K1.fuentes.join(' y ')||'—',fu0=K0.fuentes.join(' y ')||'—';
   let h='';
+  const cor=fxVivoCortado();
+  if(cor)h+=`<div class="fx-aviso fx-aviso-vivo" role="alert">⚠ ${cor.err?e('No se pudo leer el T+0 en vivo ('+cor.err+')')
+    :cor.ult?'El T+0 en vivo del Trader no llega desde '+e(fxDesdeTxt(cor.ult)):'El T+0 en vivo del Trader no llegó todavía'}: `
+    +`T+0 sale de BYMA, con unos 20 minutos de demora. En la PC de la mesa tienen que estar abiertos Trader y FX.xlsx, sincronizando; el puente anota qué falta en puente.log.</div>`;
   if(L1&&FX.fuente==='archivo')h+=`<div class="fx-aviso">⚠ Ni data912 ni BYMA responden: los precios archivados no tienen puntas, así que no hay bid ni offer.</div>`;
   // El spot: uno solo, el último operado, con la variación del MAE.
   const spVar=sp&&spC?`<span class="fx-spot-var" title="${e('La variación que informa el MAE contra el cierre anterior del contado, '+px(spC))}">${fv(sp.variacion,false)}<span class="fx-liq">contra el cierre, ${px(spC)}</span></span>`:'';
@@ -17673,7 +17712,7 @@ function fxPintarSec(s){
       viv?`T+0 en vivo del Trader${hV?', último operado '+hV:''}`
         :L0?`T+0 de BYMA${FX.ciHora?' hasta las '+FX.ciHora:''} (unos 20 minutos de demora)`:FX.ciErr?'T+0: BYMA no responde':null,
       // Al equipo se le dice por qué no está el vivo.
-      !viv&&fxEquipo()&&FX.vivo?`el vivo del Trader está cortado desde las ${fxHoraAR(Math.max(...Object.values(FX.vivo.rec)))}`
+      !viv&&fxEquipo()&&FX.vivo?(fxVivoUltimo()?`el vivo del Trader está cortado desde ${fxDesdeTxt(fxVivoUltimo())}`:'el vivo del Trader no llega')
         :!viv&&fxEquipo()&&FX.vivoErr?`T+0 en vivo: ${FX.vivoErr}`:null,
       sp&&sp.hora?`mayorista de las ${sp.hora}`:null].filter(Boolean).join(' · ');
   }

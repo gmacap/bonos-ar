@@ -9285,7 +9285,7 @@ const omitir = (label, motivo) =>
     const f = x => (x >= 0 ? '+' : '') + n2(x) + '%';
     for (let k = 0; k < 120 && FX.pidiendo; k++) await espera(250);
     // Ni el pedido real ni el reloj de 10 segundos pisan los datos de prueba.
-    const traer = fxTraer, leer = fxLeerVivo, tic = fxVivoTic;
+    const traer = fxTraer, leer = fxLeerVivo, tic = fxVivoTic, enRueda = fxEnRueda;
     let pedidos = 0, filas = [];
     fxTraer = async () => {}; fxVivoTic = async () => {};
     fxLeerVivo = async () => { pedidos++; return filas.map(x => ({ ...x })); };
@@ -9332,6 +9332,31 @@ const omitir = (label, motivo) =>
       out.cortado = { plazo: celdas('mep', 0)[0].textContent, hora: document.querySelector('#page-fx .fx-hora').textContent };
       out.cortado.ok = /BYMA 11:27/.test(out.cortado.plazo) && !/en vivo/.test(out.cortado.plazo) && /cortado desde las \d\d:\d\d:\d\d/.test(out.cortado.hora)
         && /BYMA/.test(celdas('mep', 0)[3].title);
+      // En plena rueda, más de 5 minutos sin llegar: el aviso arriba, en pesos y
+      // en dólares, con el día si el corte es de otro día; fuera de la rueda, no.
+      const aviso = sel => { const a = document.querySelector(`${sel} .fx-aviso-vivo`); return a ? a.textContent : null; };
+      fxEnRueda = () => false; await fxTraerVivo(); fxPintar();
+      out.aviso = { fuera: aviso('#page-fx') };
+      fxEnRueda = () => true;
+      filas = filas.map(x => ({ ...x, recibido: new Date(Date.now() - 10 * 60000).toISOString() }));
+      out.aviso.cambia = await fxTraerVivo(); fxPintar();
+      out.aviso.hoy = aviso('#page-fx');
+      filas = filas.map(x => ({ ...x, recibido: '2026-12-09T20:05:00Z' }));
+      await fxTraerVivo(); fxPintar();
+      out.aviso.otroDia = aviso('#page-fx'); out.aviso.hora = document.querySelector('#page-fx .fx-hora').textContent;
+      switchSection('usd'); switchUsdTab('usd-fx'); await espera(200); fxPintar();
+      out.aviso.usd = aviso('#page-usd-fx');
+      switchSection('pesos'); switchTab('fx'); await espera(200);
+      filas = filas.map(x => ({ ...x, recibido: new Date().toISOString() }));
+      await fxTraerVivo(); fxPintar();
+      out.aviso.vuelve = aviso('#page-fx');
+      fxEnRueda = enRueda;
+      out.aviso.ok = out.aviso.fuera === null && out.aviso.cambia === true
+        && /no llega desde las \d\d:\d\d:\d\d: T\+0 sale de BYMA/.test(out.aviso.hoy || '')
+        && /no llega desde el \S+ 09\/12 a las 17:05/.test(out.aviso.otroDia || '')
+        && /cortado desde el \S+ 09\/12 a las 17:05/.test(out.aviso.hora)
+        && /no llega desde el/.test(out.aviso.usd || '') && out.aviso.vuelve === null;
+      filas = filas.map(x => ({ ...x, recibido: viejo }));
       // Sin la tabla todavía, el equipo ve qué falta.
       fxLeerVivo = async () => { throw new Error(fxVivoErr({ message: 'relation "public.fx_t0" does not exist' })); };
       await fxTraerVivo(); fxPintar();
@@ -9343,7 +9368,7 @@ const omitir = (label, motivo) =>
       out.olvido = FX.vivo === null && fxLibro(0) === FX.ci && !/Trader|en vivo/.test(document.querySelector('#page-fx .fx-hora').textContent);
     } catch (e) { out.err = e.message; }
     finally {
-      fxTraer = traer; fxLeerVivo = leer; fxVivoTic = tic; BRIEF_EQUIPO = bk.eq;
+      fxTraer = traer; fxLeerVivo = leer; fxVivoTic = tic; fxEnRueda = enRueda; BRIEF_EQUIPO = bk.eq;
       Object.assign(FX, { libro: bk.libro, ci: bk.ci, ciHora: bk.ciHora, ciErr: bk.ciErr, cierreByma: bk.cb, hist: bk.hist, fuente: bk.fuente, vivo: bk.vivo, vivoErr: bk.vivoErr });
       A3500_LIVE = bk.sp; fxPintar(); switchSection('pesos'); switchTab('breakeven');
     }
@@ -9353,6 +9378,8 @@ const omitir = (label, motivo) =>
         'FX: para el equipo, T+0 en vivo del Trader de la mesa, con la hora del último operado y sus cierres; afuera ni se pide', JSON.stringify(fxw));
   check(fxw.mezcla && fxw.cortado && fxw.cortado.ok && fxw.sinTabla && fxw.olvido,
         'FX: si el Trader deja de mandar (aunque sea una especie) T+0 vuelve entero a BYMA, y al equipo se le dice por qué', JSON.stringify(fxw));
+  check(fxw.aviso && fxw.aviso.ok,
+        'FX: en plena rueda, con el vivo cortado más de 5 minutos, el equipo ve un aviso con desde cuándo (y el día si no es hoy), en pesos y en dólares', JSON.stringify(fxw.aviso || fxw.err));
   // Con BYMA de verdad: el contado tiene que andar cerca del 24 hs.
   const fxr = await page.evaluate(async () => {
     try { await Promise.race([fxTraer(true), new Promise(r => setTimeout(r, 30000))]); } catch (e) {}

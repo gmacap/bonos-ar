@@ -11,6 +11,9 @@
 # Manda cuando cambia algo de esas tres filas (puntas, cantidades, volumen), a
 # lo sumo cada 5 segundos. Si la hoja se congela (Trader cerrado o sin
 # conexión), deja de mandar y la app vuelve sola a BYMA a los 90 segundos.
+# Si eso pasa en plena rueda (11:00 a 17:00 de un día hábil) y sigue 5 minutos,
+# sale un aviso de Windows con el motivo; se repite cada hora mientras siga, y
+# otro avisa cuando vuelve.
 # Arranca solo al iniciar sesión y cada vez que se desbloquea la PC (la tarea
 # programada que instala tools	0-puente-instalar.ps1), y puede hacerlo antes
 # que Excel y Trader: espera a que la hoja se mueva. Corre uno solo por sesión:
@@ -26,12 +29,14 @@
 #   -Prueba    lee la hoja una vez y muestra lo que mandaría, sin mandar nada
 #   -Archivo   otra ruta para la hoja (por defecto %USERPROFILE%\bonos-ar-t0\FX.xlsx)
 #   -CadaSeg   cada cuántos segundos se lee (por defecto 5)
+#   -ProbarAviso  muestra un aviso de Windows de prueba y sale
 # ═══════════════════════════════════════════════════════════════════════════
 param(
   [string]$Archivo = (Join-Path $env:USERPROFILE 'bonos-ar-t0\FX.xlsx'),
   [string]$Worker  = 'https://royal-resonance-d470.santosechezarreta5.workers.dev/t0',
   [ValidateRange(2, 300)][int]$CadaSeg = 5,
-  [switch]$Prueba
+  [switch]$Prueba,
+  [switch]$ProbarAviso
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -77,6 +82,72 @@ function Log([string]$m) {
   $l = '{0:dd/MM HH:mm:ss}  {1}' -f (Get-Date), $m
   Write-Host $l
   try { Add-Content -LiteralPath $REGISTRO -Value $l -Encoding UTF8 } catch {}
+}
+
+# ── Aviso de Windows cuando el vivo se corta en plena rueda ──
+# Hasta el 16/12/2026 el corte quedaba sólo en este registro y en una línea gris
+# de la solapa FX: del 10 al 16/12 la hoja no se leyó (el archivo no estaba bien
+# abierto) y nadie se enteró, porque la app volvió sola a BYMA.
+function Avisar([string]$titulo, [string]$texto) {
+  try {
+    $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+    $t = [Security.SecurityElement]::Escape($titulo); $c = [Security.SecurityElement]::Escape($texto)
+    # Recordatorio: queda en pantalla hasta que se cierra, que es el punto.
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml("<toast scenario='reminder'><visual><binding template='ToastGeneric'><text>$t</text><text>$c</text></binding></visual><actions><action activationType='system' arguments='dismiss' content=''/></actions></toast>")
+    $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+    return $true
+  } catch { Log "No pude mostrar el aviso de Windows: $($_.Exception.Message.Trim())"; return $false }
+}
+
+# Los feriados, de la lista de la app (index.html, al lado de esta carpeta), una
+# vez por día. Sin el archivo, cuenta de lunes a viernes.
+$INDEX = Join-Path $PSScriptRoot '..\index.html'
+$feriados = @{}; $feriadosDia = $null
+function EnRueda {
+  $ahora = Get-Date
+  if ([int]$ahora.DayOfWeek -in 0, 6) { return $false }
+  if ($ahora.TimeOfDay -lt [TimeSpan]'11:00' -or $ahora.TimeOfDay -ge [TimeSpan]'17:00') { return $false }
+  if ($script:feriadosDia -ne $ahora.Date) {
+    $script:feriadosDia = $ahora.Date; $script:feriados = @{}
+    try {
+      $txt = [IO.File]::ReadAllText($INDEX, [Text.Encoding]::UTF8)
+      $i = $txt.IndexOf('const FERIADOS_BASE=['); $j = if ($i -ge 0) { $txt.IndexOf('];', $i) } else { -1 }
+      if ($j -gt $i) {
+        foreach ($m in [regex]::Matches($txt.Substring($i, $j - $i), "fecha:'(\d{4}-\d{2}-\d{2})'")) { $script:feriados[$m.Groups[1].Value] = $true }
+      }
+    } catch {}
+  }
+  return -not $script:feriados.ContainsKey($ahora.ToString('yyyy-MM-dd'))
+}
+
+# Se llama en cada vuelta con el estado de la anterior. Cuenta los 5 minutos
+# desde las 11:00 como mucho: lo que pasó antes de la rueda no es un corte.
+$caidoDesde = Get-Date; $avisado = $null
+function RevisarCorte {
+  if ($estado -eq 'ok') {
+    if ($script:avisado) {
+      [void](Avisar 'Volvió el T+0 en vivo' 'El puente vuelve a mandar el contado del Trader.')
+      Log 'Avisé en Windows que el vivo volvió.'
+    }
+    $script:caidoDesde = $null; $script:avisado = $null
+    return
+  }
+  if (-not $script:caidoDesde) { $script:caidoDesde = Get-Date }
+  if (-not (EnRueda)) { return }
+  $ahora = Get-Date
+  $desde = $ahora.Date.AddHours(11)
+  if ($script:caidoDesde -gt $desde) { $desde = $script:caidoDesde }
+  if (($ahora - $desde).TotalMinutes -lt 5) { return }
+  if ($script:avisado -and ($ahora - $script:avisado).TotalMinutes -lt 60) { return }
+  $cuando = if ($script:caidoDesde.Date -eq $ahora.Date) { 'las {0:HH:mm}' -f $script:caidoDesde } else { 'el {0:dd/MM} a las {0:HH:mm}' -f $script:caidoDesde }
+  $motivo = if ($estado) { $estado } else { 'Todavía no pude leer la hoja.' }
+  if (Avisar 'T+0 en vivo cortado' "$motivo Sin mandar desde $cuando; la solapa FX usa BYMA, con unos 20 minutos de demora.") {
+    Log 'Avisé en Windows que el vivo está cortado.'
+  }
+  $script:avisado = $ahora
 }
 
 function Num($x) {
@@ -141,6 +212,11 @@ function Leer {
 
 function Json($filas) { ConvertTo-Json -InputObject @{ filas = $filas } -Depth 4 -Compress }
 
+if ($ProbarAviso) {
+  if (Avisar 'T+0 en vivo: aviso de prueba' 'Así se ve el aviso cuando el puente deja de mandar en plena rueda.') { Write-Host 'Aviso mostrado.' }
+  exit 0
+}
+
 if ($Prueba) {
   $d = Leer
   if ($d -is [string]) { Log $d; exit 1 }
@@ -186,6 +262,7 @@ $previa = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0
 try {
 while ($true) {
   Start-Sleep -Seconds ([Math]::Max($CadaSeg, $pausa)); $pausa = 0
+  RevisarCorte
   try { $d = Leer } catch { $d = "Excel no respondió ($($_.Exception.Message.Trim())); reintento." }
   if ($d -is [string]) {
     if ($estado -ne $d) { Log $d; $estado = $d }
