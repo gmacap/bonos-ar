@@ -1,8 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // royal-resonance-d470  —  worker.js
 // Rutas: /mae · /byma · /brief (POST) · /t0 (POST) · /test-snapshot (POST) · BCRA proxy (default)
-//        scheduled crons (lunes a viernes): 17:15 ART snapshot de precios; 17:20 y
-//        18/19/20 ART disparan workflows de GitHub (ver DISPAROS)
+//        scheduled crons (lunes a viernes): 17:20 y 18/19/20 ART disparan
+//        workflows de GitHub (ver DISPAROS)
 //
 // /rofex y /iol se eliminaron: /rofex apuntaba al entorno demo de Primary
 // (api.remarkets.primary.com.ar) y /iol exigía credenciales personales de IOL que
@@ -37,11 +37,15 @@
 //
 // Cron triggers (Cloudflare Dashboard → Workers & Pages → royal-resonance-d470
 // → Settings → Trigger events → Cron Triggers), en UTC:
-//   15 20 * * 1-5     17:15 ART  snapshot de precios (takeDailySnapshot)
 //   20 20 * * 1-5     17:20 ART  dispara daily-snapshot.yml
 //   0 21-23 * * 1-5   18, 19 y 20 ART  dispara licitaciones.yml
 // La ruta sale de la hora del disparo, no del texto del cron: escribirlo de otra
 // forma ("MON-FRI") no cambia nada.
+// El de las 17:15 (takeDailySnapshot) no está puesto, y el 16/12/2026 se vio que
+// no lo estaba desde hacía tiempo: el archivo no tiene ni una fila sin TIR, que
+// es lo que deja. No conviene volver a ponerlo: pisa sólo el precio, y si la
+// corrida de las 17:20 falla, el cierre queda con precio de las 17:15 y TIR de
+// otro momento. La ruta queda por /test-snapshot.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Devuelve 'YYYY-MM-DD' en hora argentina (UTC-3, sin DST)
