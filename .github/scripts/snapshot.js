@@ -14,6 +14,16 @@ const { appUrl } = require('./app-url');
 const APP_URL = appUrl();
 const EMAIL = process.env.SUPABASE_BOT_EMAIL;
 const PASSWORD = process.env.SUPABASE_BOT_PASSWORD;
+const FORZAR = /^(1|true)$/i.test(process.env.FORZAR || '');
+
+// Desde las 17:10 hasta la medianoche, hora argentina. GitHub atrasa las
+// corridas programadas: entre el 01 y el 16/12/2026 ésta salió con 12,7 horas de
+// mediana, casi siempre a la mañana siguiente. A esa hora la app valúa con
+// precios de otro momento y los guarda con la fecha de ese día, así que fuera de
+// la ventana no se archiva. La corrida que llega a horario la pide el Worker a
+// las 17:20 (workflow_dispatch). FORZAR=1 —el input "forzar" del workflow—
+// saltea esta ventana; la app igual no archiva antes de las 11:00.
+const VENTANA_DESDE = 17 * 60 + 10;
 
 function fatal(msg) {
   console.error(`\n✗ ${msg}\n`);
@@ -21,6 +31,16 @@ function fatal(msg) {
 }
 
 (async () => {
+  const ahoraAR = new Date(Date.now() - 3 * 3600e3);
+  const minAR = ahoraAR.getUTCHours() * 60 + ahoraAR.getUTCMinutes();
+  const hhmm = ahoraAR.toISOString().slice(11, 16);
+  if (minAR < VENTANA_DESDE && !FORZAR) {
+    console.log(`\nSon las ${hhmm} en Argentina, fuera de la ventana del cierre (17:10 a 23:59).`);
+    console.log('Corrida atrasada: no se archiva. Para forzarla, workflow_dispatch con "forzar".\n');
+    process.exit(0);
+  }
+  if (minAR < VENTANA_DESDE) console.log(`→ Forzado fuera de la ventana (${hhmm} en Argentina).`);
+
   if (!EMAIL || !PASSWORD)
     fatal('Faltan los secrets SUPABASE_BOT_EMAIL / SUPABASE_BOT_PASSWORD.');
 

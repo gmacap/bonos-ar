@@ -1,9 +1,24 @@
 name: Daily Market Snapshot
 
+# La corrida que llega a horario la pide el Worker a las 17:20 ART, con
+# workflow_dispatch: GitHub atrasa las programadas horas (12,7 h de mediana entre
+# el 01 y el 16/12/2026), y una atrasada guardaba precios de la mañana siguiente
+# con la fecha del día. El cron queda de respaldo; fuera de la ventana del cierre
+# (17:10 a 23:59) el script sale sin archivar.
 on:
   schedule:
     - cron: '20 20 * * 1-5'   # 17:20 ART (20:20 UTC), lunes a viernes
-  workflow_dispatch:            # también se puede disparar manualmente desde GitHub
+  workflow_dispatch:
+    inputs:
+      forzar:
+        description: 'Archivar aunque sea fuera de la ventana del cierre (17:10 a 23:59)'
+        type: boolean
+        default: false
+
+# El disparo del Worker y el cron de respaldo pueden coincidir: uno espera al otro.
+concurrency:
+  group: daily-snapshot
+  cancel-in-progress: false
 
 jobs:
   snapshot:
@@ -26,4 +41,5 @@ jobs:
         env:
           SUPABASE_BOT_EMAIL: ${{ secrets.SUPABASE_BOT_EMAIL }}
           SUPABASE_BOT_PASSWORD: ${{ secrets.SUPABASE_BOT_PASSWORD }}
+          FORZAR: ${{ inputs.forzar && '1' || '' }}
         run: node .github/scripts/snapshot.js

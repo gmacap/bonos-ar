@@ -1,7 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // royal-resonance-d470  —  worker.js
 // Rutas: /mae · /byma · /brief (POST) · /t0 (POST) · /test-snapshot (POST) · BCRA proxy (default)
-//        scheduled cron (weekdays 20:15 UTC = 17:15 ART)
+//        scheduled crons (lunes a viernes): 17:15 ART snapshot de precios; 17:20 y
+//        18/19/20 ART disparan workflows de GitHub (ver DISPAROS)
 //
 // /rofex y /iol se eliminaron: /rofex apuntaba al entorno demo de Primary
 // (api.remarkets.primary.com.ar) y /iol exigía credenciales personales de IOL que
@@ -22,6 +23,10 @@
 //                         Sin esta variable, /t0 devuelve 503. El mismo valor
 //                         va en la variable de usuario BONOS_T0_TOKEN de la PC
 //                         donde corre tools/t0-puente.ps1, y sólo ahí.
+//   GH_DISPATCH_TOKEN     token de GitHub para disparar workflows  [encrypted]
+//                         Fine-grained, sólo gmacap/bonos-ar, permiso
+//                         Actions: Read and write (nada más). Sin esta variable
+//                         los crons de disparo no hacen nada y lo dejan en el log.
 //
 // Seguridad (ver ALLOWED_ORIGINS / MAE_ALLOWED_PATHS más abajo):
 //   · CORS restringido a los orígenes de la app (antes era '*')
@@ -30,9 +35,13 @@
 //   · /test-snapshot exige X-Snapshot-Token (antes: sin autenticación)
 //   · Los parámetros del proxy BCRA se validan antes de interpolarse
 //
-// Cron trigger: 15 20 * * 1-5
-//   Cloudflare Dashboard → Workers & Pages → royal-resonance-d470
-//   → Triggers → Cron Triggers → Add Cron Trigger → "15 20 * * 1-5"
+// Cron triggers (Cloudflare Dashboard → Workers & Pages → royal-resonance-d470
+// → Settings → Trigger events → Cron Triggers), en UTC:
+//   15 20 * * 1-5     17:15 ART  snapshot de precios (takeDailySnapshot)
+//   20 20 * * 1-5     17:20 ART  dispara daily-snapshot.yml
+//   0 21-23 * * 1-5   18, 19 y 20 ART  dispara licitaciones.yml
+// La ruta sale de la hora del disparo, no del texto del cron: escribirlo de otra
+// forma ("MON-FRI") no cambia nada.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Devuelve 'YYYY-MM-DD' en hora argentina (UTC-3, sin DST)
@@ -148,6 +157,46 @@ async function takeDailySnapshot(env) {
 
   if (deduped.length) await supaUpsert(env, 'bond_price_snapshots', deduped, 'snapshot_date,ticker,sector');
   return deduped.length;
+}
+
+// ── Disparos a horario ─────────────────────────────────────────────────────────
+// GitHub atrasa las corridas programadas, y mucho: entre el 01 y el 16/12/2026 el
+// snapshot de las 17:20 salió con 12,7 horas de mediana y el resultado de la
+// licitación del 11/12 recién entró el 12 a la 01:09. El cron de Cloudflare sale
+// en el minuto; desde acá se le pide la corrida a GitHub (workflow_dispatch) y
+// arranca en segundos. Los crons de GitHub siguen como respaldo.
+// Clave: minuto del día en UTC de la hora programada.
+const GH_REPO = 'gmacap/bonos-ar';
+const DISPAROS = {
+  [20 * 60 + 20]: 'daily-snapshot.yml',   // 17:20 ART
+  [21 * 60]:      'licitaciones.yml',     // 18:00 ART
+  [22 * 60]:      'licitaciones.yml',     // 19:00 ART
+  [23 * 60]:      'licitaciones.yml',     // 20:00 ART
+};
+const SNAPSHOT_MIN = 20 * 60 + 15;        // 17:15 ART
+
+async function ghDispatch(env, workflow) {
+  if (!env.GH_DISPATCH_TOKEN) {
+    console.warn(`[cron] falta GH_DISPATCH_TOKEN: ${workflow} no se dispara`);
+    return false;
+  }
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${workflow}/dispatches`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.GH_DISPATCH_TOKEN}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'bonos-ar-worker',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ ref: 'main' }),
+  });
+  if (r.status !== 204) {
+    console.error(`[cron] ${workflow}: GitHub respondió ${r.status} ${(await r.text()).slice(0, 200)}`);
+    return false;
+  }
+  console.log(`[cron] ${workflow} disparado`);
+  return true;
 }
 
 // ── Seguridad ──────────────────────────────────────────────────────────────────
@@ -403,9 +452,14 @@ export default {
     return new Response(body, { status: resp.status, headers: { 'Content-Type': 'application/json', ...cors } });
   },
 
-  // Cron: 15 20 * * 1-5  (lunes-viernes 20:15 UTC = 17:15 ART)
+  // Crons: ver el encabezado. Cada uno hace lo suyo según su hora programada.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(takeDailySnapshot(env));
+    const t = new Date(event.scheduledTime);
+    const min = t.getUTCHours() * 60 + t.getUTCMinutes();
+    const wf = DISPAROS[min];
+    if (wf) { ctx.waitUntil(ghDispatch(env, wf)); return; }
+    if (min === SNAPSHOT_MIN) { ctx.waitUntil(takeDailySnapshot(env)); return; }
+    console.warn(`[cron] "${event.cron}" (${t.toISOString()}) no tiene tarea asignada`);
   },
 };
 

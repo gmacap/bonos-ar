@@ -5,6 +5,8 @@ name: Actualizar licitaciones
 # programadas, a veces horas, y más las que caen en punto o y media: van en
 # minutos sueltos. Dos a la tarde, dos a la noche —el resultado del 28/10/2026
 # todavía no estaba a las 23:35— y una a la mañana, que levanta lo de la noche.
+# Las que llegan a horario las pide el Worker a las 18, 19 y 20 ART con
+# workflow_dispatch; estas quedan de respaldo.
 on:
   schedule:
     - cron: '17 11 * * 1-5'   # 08:17 ART
@@ -21,6 +23,11 @@ on:
 
 permissions:
   contents: write
+
+# Un disparo del Worker y un cron atrasado pueden coincidir: uno espera al otro.
+concurrency:
+  group: licitaciones
+  cancel-in-progress: false
 
 jobs:
   licitaciones:
@@ -60,4 +67,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add licitaciones.json circulacion.json
           git commit -m "data(licitaciones): al ${ultima}"
+          git pull --rebase
           git push
