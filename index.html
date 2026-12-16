@@ -17520,11 +17520,12 @@ function fxVivoCortado(){
   if(Date.now()-Math.max(ult||0,apertura)<FX_VIVO_AVISO_MS)return null;
   return{ult,err:FX.vivoErr||null};
 }
-// Pide el vivo y dice si cambió algo de lo que se ve. Fuera del equipo ni se pide.
+// Pide el vivo y dice si cambió algo de lo que se ve desde la vez anterior.
+// Fuera del equipo ni se pide. La comparación es contra la vuelta anterior, no
+// contra el momento previo al pedido: el aviso de corte cambia con el reloj
+// (cruzar los 5 minutos), y entre el antes y el después de un pedido no cambia.
 async function fxTraerVivo(){
-  // Con el aviso de corte adentro: cruzar los 5 minutos también repinta.
   const firma=()=>(FX.vivo?FX.vivo.firma:'')+'|'+fxVivoFresco()+'|'+(FX.vivoErr||'')+'|'+!!fxVivoCortado();
-  const antes=firma();
   if(!fxEquipo()){FX.vivo=null;FX.vivoErr=null;}
   else{
     FX_VIVO_PEDIDO=Date.now();
@@ -17532,7 +17533,9 @@ async function fxTraerVivo(){
     catch(e){FX.vivo=null;FX.vivoErr=e.message||String(e);}
     FX.vivoLeido=true;
   }
-  return firma()!==antes;
+  const f=firma(),cambio=f!==FX.vivoFirma;
+  FX.vivoFirma=f;
+  return cambio;
 }
 async function fxVivoTic(){
   if(!fxVisible()||document.hidden||!fxEquipo()||FX.pidiendo)return;
