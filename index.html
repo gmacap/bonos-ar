@@ -3976,16 +3976,10 @@ async function supaLoadUserData(){
   }catch(e){console.warn('supaLoadUserData:',e);return null;}
 }
 
-// El día de la última vez que las listas de bonos llegaron de la base. El archivo
-// de Curvas exige que sean de hoy: una pestaña abierta desde días atrás sigue
-// valuando con las listas de cuando se abrió (ver _curvasSnapshotTodayImpl).
-let SUPA_LISTAS_DIA=null;
-let _supaListasReintento=0;
 async function supaLoadSharedData(){
   try{
     const{data,error}=await supa.from('shared_data').select('key,value');
     if(error)throw error;
-    SUPA_LISTAS_DIA=hoyAR();
     // Los precios escritos a mano no viajan en la lista compartida, y la lista
     // que llega pisaba la de este navegador: el precio de un bono que ninguna
     // fuente trae (D29E7, 24/11/2026) se perdía en cada recarga. Se toman antes
@@ -27262,17 +27256,14 @@ async function _curvasSnapshotTodayImpl(){
   if(!esHabil(parseDate(today)))return;
   // Antes de la apertura no hay precio de hoy: lo que está en pantalla es el
   // cierre anterior, y guardarlo con la fecha de hoy inventa una rueda. El
-  // 16/12/2026 una pestaña que quedó abierta de la noche archivó a las 00:31 los
-  // precios del 15 como del 16. Hora argentina, UTC-3 todo el año.
+  // 16/12/2026 a las 00:31 se archivaron los precios del 15 como del 16. Hora
+  // argentina, UTC-3 todo el año.
   if((new Date().getUTCHours()+21)%24<11)return;
-  // Y con las listas de la base bajadas hoy. Esa misma pestaña valuaba con las
-  // listas de cuando se abrió, y X29E7 —una LECER— quedó guardado como tasa fija
-  // desde el 29/10. Si no son de hoy se vuelven a bajar (como mucho cada 10
-  // minutos); la actualización de precios que eso dispara archiva de nuevo.
-  if(SUPA_LISTAS_DIA!==today){
-    if(Date.now()-_supaListasReintento>10*60*1000){_supaListasReintento=Date.now();supaLoadSharedData();}
-    return;
-  }
+  // Una pestaña abierta desde otro día sigue con la fecha de cuando se abrió:
+  // liquida a T+1 de ese día, con las listas y el índice CER de entonces. Ese
+  // mismo 16/12, una abierta desde el 15 archivó X29E7 a las 10:01 con el precio
+  // del 15 y 44 días en vez de 43. Hasta que se recargue, no archiva.
+  if(fmtDate(TODAY)!==today)return;
   // Cooldown per-sector (1 hora): cada sector tiene su propio timer independiente.
   // Así fetchPrices (TF) y usdRefreshPrices (GLO/BON/BOP) no se bloquean mutuamente.
   let sectorTs={};

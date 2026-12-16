@@ -45,7 +45,9 @@ function fatal(msg) {
     fatal('Faltan los secrets SUPABASE_BOT_EMAIL / SUPABASE_BOT_PASSWORD.');
 
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  // En hora argentina, como el equipo: la app fija el día al abrirse con la zona
+  // del navegador, y en UTC —la del runner— desde las 21:00 ya sería mañana.
+  const page = await browser.newPage({ timezoneId: 'America/Argentina/Buenos_Aires' });
   page.setDefaultTimeout(120000);
 
   page.on('console', m => {
