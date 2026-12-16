@@ -57,7 +57,7 @@ también.
 ### 2. Leer las referencias
 
 Si existe la carpeta de referencias —`../../Referencias comentario` desde la raíz
-del repo; la mantiene la skill `referencias`—, leé `INDICE.md`, `marcos.md` y
+del repo; la mantiene la skill `informes`—, leé `INDICE.md`, `marcos.md` y
 `estilo.md` antes de redactar. Son cortos a propósito. Después, con los temas del
 día a la vista —una licitación, un dato de inflación, una movida del BCRA, la
 Fed—, abrí sólo las notas **vigentes** de esos temas; el documento original,
