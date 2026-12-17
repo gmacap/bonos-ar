@@ -7274,8 +7274,8 @@ const omitir = (label, motivo) =>
     return out;
   });
   check(nav.pesos === 'Resumen|Análisis|Calculadoras|Gráficos|Fondos|Proyecciones|Riesgo|Comentario|Calendario'
-        && nav.usd === nav.pesos && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Equivalencias|Fondos|Proyecciones|Herramientas|Calendario',
-        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Fondos, Proyecciones, Riesgo y Comentario', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
+        && nav.usd === nav.pesos.replace('Resumen|', 'Resumen|Monitor NY|') && nav.ons === 'Calculadoras|Operaciones|Licitaciones|Equivalencias|Fondos|Proyecciones|Herramientas|Calendario',
+        'la barra va agrupada: Resumen, Análisis, Calculadoras, Gráficos, Fondos, Proyecciones, Riesgo y Comentario (en dólares, también el Monitor NY)', `${nav.pesos} · ${nav.usd} · ${nav.ons}`);
   check(nav.menus.join(' ') === ['nav-pesos:Análisis=forwards,valor,retornos,cartera,dual,escenarios,licitaciones,futuros,liquidez', 'nav-pesos:Calculadoras=lecap,cer,tamar,dlk,sintetico,sintusd,run,pxcierre,descuento,fx',
         'nav-pesos:Gráficos=curvas-ars,series-ars', 'nav-pesos:Calendario=calendario,feriados',
         'nav-usd:Análisis=usd-forwards,usd-retornos,usd-cartera,usd-spreadleg,usd-licitaciones,usd-futuros,usd-liquidez,usd-riesgo', 'nav-usd:Calculadoras=usd-bonares,usd-globales,usd-bopreales,usd-equiv,usd-sintusd,usd-descuento,usd-fx',
@@ -9643,6 +9643,98 @@ const omitir = (label, motivo) =>
     check(uso.feriados === true, 'los feriados cargados en ONs valen acá', JSON.stringify(uso));
     await page.evaluate(() => switchSection('pesos'));
   }
+
+  // Monitor NY (USD): Globales, provincias y ONs de ley Nueva York en clean cable. Primero con
+  // precios armados, para ver las cuentas: el bid se pasa con el offer del dólar y el offer con el
+  // bid, a limpio cada 100 de residual, y la TIR al medio. Después, con lo que manda Crédito USD.
+  console.log('\nMonitor NY');
+  const mny = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const out = {}, traer = mnyTraer, bk = { px: MNY.px, ts: MNY.ts, cred: MNY.cred, credLiq: MNY.credLiq, credTs: MNY.credTs, credErr: MNY.credErr, todos: MNY.todos };
+    const bkFx = { ci: FX.ci, ciHora: FX.ciHora, ciErr: FX.ciErr, vivo: FX.vivo };
+    const n2 = v => v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    try {
+      mnyTraer = async () => {};
+      switchSection('usd'); switchUsdTab('usd-monitor'); await espera(300);
+      const liq = mnyLiq(), liqD = parseDate(liq);
+      const en = a => fmtDate(new Date(liqD.getTime() + a * 365 * 86400000));
+      const it = (symbol, b, a) => ({ symbol, px_bid: b, px_ask: a, c: b || a });
+      MNY.px = new Map([it('AL30', 86000, 86100), it('AL30D', 52.0, 52.1), it('AL30C', 49.2, 49.3),
+        it('GD30', 89300, 89400), it('GD30C', 51.1, 51.2), it('GD30D', 54.1, 54.2), it('PRUEB', 0, 104000), it('PRUBC', 49, 50)]
+        .map(x => [x.symbol, x]));
+      MNY.ts = Date.now(); MNY.todos = false;
+      // El contado (T+0) de la solapa FX, distinto del de 24 hs: va en su fila y no pasa los bonos
+      FX.vivo = null; FX.ciErr = null; FX.ciHora = '11:27';
+      FX.ci = { al30: { bid: 85000, ask: 85200, c: 85100 }, al30d: { bid: 51.5, ask: 51.7, c: 51.6 }, al30c: { bid: 48.8, ask: 49.0, c: 48.9 } };
+      MNY.cred = [
+        { ticker: 'PRUEB', tipo: 'PROV', emisor: 'Prueba', venc: en(2), simbolos: { ars: 'PRUEB', mep: 'PRUBD', cable: 'PRUBC' }, saldo: 50, corrido: 1, flujos: [[en(1), 5], [en(2), 55]] },
+        { ticker: 'SINPO', tipo: 'ON', emisor: 'Sin precio', venc: en(3), simbolos: { ars: 'SINPO', mep: 'SINPD', cable: 'SINPC' }, saldo: 100, corrido: 0, flujos: [[en(3), 108]] },
+      ];
+      MNY.credLiq = liq; MNY.credTs = Date.now(); MNY.credErr = null;
+      mnyPintar();
+      const pg = document.getElementById('page-usd-monitor');
+      out.listas = [...pg.querySelectorAll('.mny-lista-tit')].map(x => x.firstChild.textContent).join('|');
+      out.visible = getComputedStyle(pg).display !== 'none' && getComputedStyle(document.getElementById('usd-subbar')).display === 'none'
+        && document.getElementById('nav-usd-monitor').classList.contains('active');
+      // El dólar de la franja: los cruces del AL30, como en FX, en T+0 (contado de BYMA, con su
+      // hora) y en T+1 (la tanda de data912 de los bonos)
+      const fxTxt = (pl, k) => pg.querySelector(`.mny-fx tr[data-plazo="${pl}"] [data-fx="${k}"]`).textContent;
+      const fila0 = pg.querySelector('.mny-fx tr[data-plazo="0"]').textContent;
+      out.fx = fxTxt(1, 'cable').includes(n2(86000 / 49.3)) && fxTxt(1, 'cable').includes(n2(86100 / 49.2)) && fxTxt(1, 'canje').includes(n2((52.0 / 49.3 - 1) * 100) + '%')
+        && fxTxt(0, 'cable') === n2(85000 / 49.0) + '/' + n2(85200 / 48.8) && fxTxt(0, 'mep') === n2(85000 / 51.7) + '/' + n2(85200 / 51.5)
+        && fxTxt(0, 'canje').includes(n2((51.5 / 49.0 - 1) * 100) + '%') && /^T\+0/.test(fila0) && fila0.includes('BYMA 11:27')
+        && /^T\+1/.test(pg.querySelector('.mny-fx tr[data-plazo="1"]').textContent) && !!pg.querySelector('.mny-fx [data-fx="spot"]') && !!pg.querySelector('.mny-fx [data-fx="riesgo"]');
+      // GD30: pesos con el cable, MEP con el canje; el bid con el offer y el offer con el bid
+      const gd = GLO_BONDS.find(b => b.ticker === 'GD30'), fl = bopGenFlows(gd);
+      const saldo = bopGetOutstanding(fl, liqD), cc = bopAccrued(gd, liqD, fl), lim = v => n2(v * 100 / saldo - cc);
+      const celdas = (tk, lib) => [...pg.querySelectorAll(`tbody[data-tk="${tk}"] tr[data-lib="${lib}"] td.mny-px`)].map(x => x.textContent);
+      out.gd30 = { ars: celdas('GD30', 'ars').join('/'), arsE: [lim(89300 / (86100 / 49.2)), lim(89400 / (86000 / 49.3))].join('/'),
+        mep: celdas('GD30', 'mep').join('/'), mepE: [lim(54.1 / (52.1 / 49.2)), lim(54.2 / (52.0 / 49.3))].join('/'),
+        cable: celdas('GD30', 'cable').join('/'), cableE: [lim(51.1), lim(51.2)].join('/') };
+      out.gd30.ok = out.gd30.ars === out.gd30.arsE && out.gd30.mep === out.gd30.mepE && out.gd30.cable === out.gd30.cableE && saldo > 0 && saldo < 100;
+      // La provincia de prueba: residual 50 y corrido 1; sin bid en pesos y sin MEP
+      const pb = celdas('PRUEB', 'cable'), pa = celdas('PRUEB', 'ars'), pm = celdas('PRUEB', 'mep');
+      out.prov = pb.join('/') === [n2(49 * 2 - 1), n2(50 * 2 - 1)].join('/') && pa[0] === '—' && pa[1] === n2(104000 / (86000 / 49.3) * 2 - 1) && pm.join('/') === '—/—';
+      // TIR al medio, contra una cuenta hecha acá: sucio cada 100 de VN original, ACT/365
+      const sucio = ((49 * 2 - 1 + 50 * 2 - 1) / 2 + 1) * 0.5, d1 = diasACT(liqD, parseDate(en(1))) / 365, d2 = diasACT(liqD, parseDate(en(2))) / 365;
+      let lo = -0.5, hi = 5;
+      for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; (5 / Math.pow(1 + m, d1) + 55 / Math.pow(1 + m, d2) > sucio) ? lo = m : hi = m; }
+      const tir = t => pg.querySelector(`tbody[data-tk="${t}"] tr[data-lib="cable"] td.mny-tir`).textContent;
+      out.tir = { ver: tir('PRUEB'), esp: n2(lo * 100) + '%' };
+      out.tir.ok = out.tir.ver === out.tir.esp && pg.querySelector('tbody[data-tk="PRUEB"] tr[data-lib="ars"] td.mny-tir').textContent === '—';
+      // El mejor bid y el mejor offer del bono, resaltados
+      const mejor = (tk, i) => [...pg.querySelectorAll(`tbody[data-tk="${tk}"] tr`)].map(tr => tr.querySelectorAll('td.mny-px')[i]).filter(td => td.classList.contains('mny-mejor')).map(td => td.closest('tr').dataset.lib);
+      out.mejor = mejor('GD30', 0).join() + ' · ' + mejor('GD30', 1).join();
+      const bids = ['ars', 'cable', 'mep'].map(l => +celdas('GD30', l)[0].replace(/\./g, '').replace(',', '.')), asks = ['ars', 'cable', 'mep'].map(l => +celdas('GD30', l)[1].replace(/\./g, '').replace(',', '.'));
+      out.mejorOk = mejor('GD30', 0).length >= 1 && mejor('GD30', 0).every(l => +celdas('GD30', l)[0].replace(/\./g, '').replace(',', '.') === Math.max(...bids))
+        && mejor('GD30', 1).every(l => +celdas('GD30', l)[1].replace(/\./g, '').replace(',', '.') === Math.min(...asks));
+      // Lo que no cotiza no se ve, salvo que se pida
+      out.sinPx = !pg.querySelector('tbody[data-tk="SINPO"]') && /1 sin precio/.test(pg.querySelector('[data-grupo="on"] .mny-lista-tit').textContent);
+      MNY.todos = true; mnyPintar();
+      out.sinPx = out.sinPx && !!pg.querySelector('tbody[data-tk="SINPO"].mny-sinpx');
+      // Con Crédito USD caído, las listas lo dicen y los Globales siguen
+      MNY.cred = null; MNY.credErr = 'la página de ONs no contestó'; mnyPintar();
+      out.caido = /no contestó/.test(pg.querySelector('[data-grupo="prov"] .mny-vacio').textContent) && !!pg.querySelector('tbody[data-tk="GD30"]');
+    } catch (e) { out.err = e.message; }
+    finally { mnyTraer = traer; Object.assign(MNY, bk); Object.assign(FX, bkFx); }
+    // Lo de verdad: provincias y ONs de ley Nueva York desde Crédito USD
+    try {
+      MNY.credErr = null; MNY.credTs = 0; MNY.credPidiendo = false;
+      await mnyTraerCred(mnyLiq());
+      const c = MNY.cred || [], ba = c.find(x => x.ticker === 'BA37D');
+      out.cred = { n: c.length, prov: c.filter(x => x.tipo === 'PROV').length, on: c.filter(x => x.tipo === 'ON').length, err: MNY.credErr,
+        ba: ba && { saldo: ba.saldo, corrido: ba.corrido, sim: ba.simbolos, f: ba.flujos.length } };
+      out.cred.ok = out.cred.prov >= 10 && out.cred.on >= 20 && !!ba && ba.saldo > 0 && ba.saldo <= 100 && ba.corrido >= 0 && ba.corrido < 6.625 / 2
+        && ba.simbolos.ars === 'BA37D' && ba.flujos.length > 5 && c.every(x => x.flujos.every(([f]) => f > mnyLiq()));
+    } catch (e) { out.credErr = e.message; }
+    mnyPintar(); switchSection('pesos'); switchTab('breakeven');
+    return out;
+  });
+  check(mny.listas === 'SOVS|PROVS|CORPO LEY NY' && mny.visible && mny.fx, 'Monitor NY: el dólar arriba en T+0 y T+1, y tres listas, SOVS, PROVS y CORPO LEY NY', JSON.stringify(mny));
+  check(mny.gd30 && mny.gd30.ok, 'Monitor NY: pesos con el cable y MEP con el canje de T+1, el bid con el offer y el offer con el bid, a limpio cada 100 de residual', JSON.stringify(mny.gd30 || mny));
+  check(mny.prov && mny.tir && mny.tir.ok, 'Monitor NY: provincias y ONs con el residual y el corrido de Crédito USD, y la TIR al medio de cada libro', JSON.stringify({ prov: mny.prov, tir: mny.tir }));
+  check(mny.mejorOk && mny.sinPx && mny.caido, 'Monitor NY: resalta la mejor punta, esconde lo que no cotiza y sigue sin Crédito USD', JSON.stringify({ mejor: mny.mejor, sinPx: mny.sinPx, caido: mny.caido }));
+  check(mny.cred && mny.cred.ok, 'Monitor NY: Crédito USD manda las provincias y las ONs de ley Nueva York', JSON.stringify(mny.cred || mny.credErr));
 
   // El mail de la mañana enlaza a #liquidez: es donde se lee el comentario del
   // semáforo en Outlook de escritorio, que no lo despliega adentro del mail.

@@ -361,6 +361,49 @@ tr.run-fuera>td{opacity:.38;}
 .fx-aviso{font-size:var(--fs11);color:var(--warn);font-family:var(--mono);}
 /* El vivo del Trader cortado en plena rueda: que se vea, no una línea más. */
 .fx-aviso.fx-aviso-vivo{font-size:var(--fs12);line-height:1.45;padding:8px 12px;border:1px solid var(--warn);border-radius:6px;background:var(--warn-dim);}
+/* Monitor NY (USD): el dólar en una línea y tres listas en clean cable, con el formato de las tablas de las calculadoras */
+.mny{display:flex;flex-direction:column;height:100%;min-height:0;}
+.mny-cab{padding:8px 16px 4px;align-items:center;}
+.mny-todos{display:inline-flex;align-items:center;gap:4px;cursor:pointer;}
+.mny-fx{width:fit-content;max-width:calc(100% - 32px);margin:4px 16px 0;border:1px solid var(--border2);background:var(--surface);overflow-x:auto;}
+.mny-fx-tabla{width:auto;min-width:0;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);font-variant-numeric:tabular-nums;}
+.mny-fx-tabla thead tr,.mny-fx-tabla tbody tr,.mny-fx-tabla tbody tr:nth-child(even),.mny-fx-tabla tbody tr:hover{background:transparent;position:static;border-bottom:0;}
+.mny-fx-tabla tbody tr:first-child{border-bottom:1px solid var(--border);}
+.mny-fx .mny-fx-tabla th,body.theme-light .mny-fx .mny-fx-tabla th{background:transparent;}
+.mny-fx-tabla th,.mny-fx-tabla td{height:auto;padding:2px 12px;line-height:1.35;white-space:nowrap;text-align:right;border:0;cursor:help;}
+.mny-fx-tabla thead th{padding-top:5px;font-size:var(--fs10);letter-spacing:.06em;color:var(--text3);font-weight:600;text-transform:none;user-select:auto;}
+.mny-fx-tabla tbody th{text-align:left;font-weight:600;color:var(--text2);font-size:var(--fs11);}
+.mny-fx-tabla tbody tr:last-child>*{padding-bottom:5px;}
+.mny-fx-tabla td b{font-weight:500;color:var(--text);}
+.mny-fx-tabla tr.mny-fx-vacio td b{color:var(--text3);}
+.mny-fx-s{color:var(--text3);padding:0 3px;}
+.mny-fx-f{margin-left:6px;font-size:var(--fs10);font-weight:400;color:var(--text3);}
+.mny-fx-f.fx-vivo{color:var(--var-pos);}
+.mny-fx-f.fx-demora{color:var(--warn);}
+.mny-fx-tabla .mny-fx-sep{border-left:1px solid var(--border2);}
+.mny-fx-tabla td.mny-fx-uno{vertical-align:middle;padding-bottom:5px;}
+.mny-fx-uno .mny-fx-f{display:block;margin-left:0;}
+.mny-nota{padding:4px 16px 0;}
+.mny-cuerpo{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:8px 16px 12px;}
+.mny-lista{display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid var(--border2);background:var(--surface);}
+.mny-lista-tit{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border2);background:var(--surface2);font-family:var(--mono);font-size:var(--fs12);font-weight:600;letter-spacing:.06em;color:var(--text);cursor:help;}
+.mny-lista-tit span{font-weight:400;letter-spacing:0;color:var(--text3);font-size:var(--fs10);}
+.mny-scroll{flex:1;min-height:0;overflow:auto;}
+.mny-tabla{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);font-variant-numeric:tabular-nums;}
+.mny-tabla thead th{position:sticky;top:0;z-index:1;background:var(--surface);box-shadow:inset 0 -2px 0 var(--border);border-bottom:0;padding:6px 10px;text-align:right;font-weight:500;color:var(--text3);font-size:var(--fs10);letter-spacing:.045em;white-space:nowrap;cursor:help;}
+.mny-tabla thead th.mny-izq{text-align:left;}
+.mny-tabla tbody.mny-bono{border-bottom:2px solid var(--border2);}
+.mny-tabla td{padding:3px 10px;height:auto;line-height:1.4;font-size:var(--fs12);text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;}
+.mny-tabla td.mny-tk{text-align:left;vertical-align:top;color:var(--accent);font-weight:600;border-right:1px solid var(--border);padding-top:5px;}
+.mny-em{display:block;font-weight:400;color:var(--text3);font-size:var(--fs10);overflow:hidden;text-overflow:ellipsis;}
+.mny-tabla td.mny-lib{text-align:left;color:var(--text2);font-size:var(--fs10);letter-spacing:.04em;}
+.mny-tabla td.mny-px{color:var(--text);}
+.mny-tabla td.mny-mejor{background:var(--accent-dim);color:var(--accent);font-weight:600;}
+.mny-tabla td.mny-tir{color:var(--accent2);font-weight:600;}
+.mny-tabla tbody.mny-bono:hover td:not(.mny-mejor){background:var(--fila-hover);}
+.mny-tabla tbody.mny-sinpx td:not(.mny-tk){color:var(--text3);}
+.mny-vacio{padding:14px 10px;font-family:var(--mono);font-size:var(--fs11);color:var(--text3);}
+@media (max-width:1100px){#page-usd-monitor{overflow-y:auto;}.mny{height:auto;}.mny-cuerpo{grid-template-columns:minmax(0,1fr);}.mny-scroll{overflow:visible;flex:none;}}
 /* Las tasas de cada punta: calculadas, no se editan; las ve quien arma el run. */
 .run-cuerpo.con-tasas{grid-template-columns:repeat(auto-fill,minmax(min(600px,100%),1fr));}
 .run-tabla td.run-tasa{padding:4px 8px 4px 2px;text-align:right;color:var(--info);font-size:var(--fs11);white-space:nowrap;}
@@ -1135,6 +1178,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
 </nav>
 <nav class="nav" id="nav-usd" style="display:none">
   <button class="nav-tab active" id="nav-usd-resumen" onclick="switchUsdTab('usd-resumen')">Resumen</button>
+  <button class="nav-tab" id="nav-usd-monitor" onclick="switchUsdTab('usd-monitor')" title="Globales, provincias y ONs de ley Nueva York en clean cable, como en Nueva York">Monitor NY</button>
   <div class="nav-grupo" onmouseenter="navGrupoHover(this,true)" onmouseleave="navGrupoHover(this,false)">
     <button class="nav-tab nav-grupo-btn" type="button" aria-haspopup="true" onclick="navGrupoAbrir(this)">Análisis<span class="nav-grupo-sub"></span><span class="nav-grupo-flecha"> ▾</span></button>
     <div class="nav-menu" role="menu">
@@ -3081,6 +3125,7 @@ table.cro-lista thead th{position:sticky;top:0;z-index:3;background:var(--surfac
 <div id="page-usd-sintusd" class="pg" style="flex-direction:column"></div>
 <div id="page-usd-descuento" class="pg" style="overflow-y:auto"></div>
 <div id="page-usd-fx" class="pg" style="overflow-y:auto"></div>
+<div id="page-usd-monitor" class="pg"></div>
 <div id="page-usd-spreadleg" class="pg">
   <div style="display:flex;flex-direction:column;height:100%">
     <div style="display:flex;align-items:center;gap:8px;padding:0 1rem;height:40px;border-bottom:1px solid var(--border);flex-shrink:0;background:var(--surface)">
@@ -6928,7 +6973,7 @@ function comunAbrir(tab){
   else{projInit();proySubtabGo(projSubtab);}
 }
 const comunVisible=tab=>document.getElementById('page-'+tab).style.display==='block';
-const USD_TABS=['usd-resumen','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-mesa','usd-comentario','usd-fondos'];
+const USD_TABS=['usd-resumen','usd-monitor','usd-forwards','usd-retornos','usd-cartera','usd-spreadleg','usd-licitaciones','usd-futuros','usd-liquidez','usd-riesgo','usd-bonares','usd-globales','usd-bopreales','usd-equiv','usd-sintusd','usd-descuento','usd-fx','usd-curvas','usd-series','usd-mesa','usd-comentario','usd-fondos'];
 
 function hideAllPages(){
   const ids=['lecap-workspace','chart-area','page-cer','page-feriados',
@@ -7223,7 +7268,7 @@ function switchUsdTab(tab){
     if(p) p.style.display=t===tab?'block':'none';
   });
   navGruposSync();
-  document.getElementById('usd-subbar').style.display=comun||tab==='usd-fondos'?'none':'flex';   // la moneda no les cambia nada
+  document.getElementById('usd-subbar').style.display=comun||tab==='usd-fondos'||tab==='usd-monitor'?'none':'flex';   // la moneda no les cambia nada
   if(comun)comunAbrir(comun);
   document.getElementById('page-ons').style.display=tab==='usd-fondos'?'block':'none';
   if(tab==='usd-fondos')onsCargar();
@@ -7245,6 +7290,7 @@ function switchUsdTab(tab){
   if(tab==='usd-equiv') equivRender();
   if(tab==='usd-descuento') descRender('usd');
   if(tab==='usd-fx') fxRender('usd');
+  if(tab==='usd-monitor') mnyInit();
   if(tab==='usd-sintusd'){document.getElementById('page-usd-sintusd').style.display='flex';susInit('usd');}
   if(tab==='usd-curvas'){document.getElementById('page-usd-curvas').style.display='flex';curvasUsdInit();desvMontar('usd');}
   if(tab==='usd-series'){document.getElementById('page-usd-series').style.display='flex';seriesInit('usd');}
@@ -17455,7 +17501,7 @@ async function fxTraerHist(){
 // cuando algo cambia, y el contado del AL30 cambia varias veces por segundo. Si
 // Trader se cierra o la hoja se congela, deja de llegar y T+0 vuelve entero a
 // BYMA, con su demora a la vista: no se mezclan especies de las dos fuentes.
-// Con la solapa a la vista se pide cada 10 segundos; cortado, cada minuto.
+// Con la solapa (o el Monitor NY) a la vista se pide cada 10 segundos; cortado, cada minuto.
 const FX_VIVO_MS=90*1000;
 var FX_VIVO_PEDIDO=0;
 function fxVivoErr(error){
@@ -17538,7 +17584,7 @@ async function fxTraerVivo(){
   return cambio;
 }
 async function fxVivoTic(){
-  if(!fxVisible()||document.hidden||!fxEquipo()||FX.pidiendo)return;
+  if(!(fxVisible()||(typeof mnyVisible==='function'&&mnyVisible()))||document.hidden||!fxEquipo()||FX.pidiendo)return;
   if(!fxVivoFresco()&&Date.now()-FX_VIVO_PEDIDO<60000)return;
   if(await fxTraerVivo())fxPintar();
 }
@@ -17635,7 +17681,11 @@ async function fxTraer(fresco){
   }finally{FX.pidiendo=false;}
   fxPintar();
 }
-function fxPintar(){['pesos','usd'].forEach(s=>{try{fxPintarSec(s);}catch(e){console.warn('[fx]',e.message);}});}
+function fxPintar(){
+  ['pesos','usd'].forEach(s=>{try{fxPintarSec(s);}catch(e){console.warn('[fx]',e.message);}});
+  // El Monitor NY lleva el mismo dólar en su franja.
+  if(typeof mnyVisible==='function'&&mnyVisible())try{mnyPintar();}catch(e){console.warn('[monitor]',e.message);}
+}
 function fxPintarSec(s){
   const pg=fxPg(s),cu=pg&&pg.querySelector('.fx-cuerpo');
   if(!cu)return;
@@ -17728,6 +17778,231 @@ function fxCajaRiesgo(dia,e){
     return`<section class="fx-caja" data-fx="riesgo" aria-label="RIESGO PAÍS"><div class="fx-caja-tit" title="${e(rpGlobo(u))}">RIESGO PAÍS<span>EMBI · JP Morgan</span></div>`
       +`<div class="fx-spot${u?'':' fx-vacio'}"><b>${u?futN(u.v,0)+' pb':'—'}</b><span class="fx-liq">${u?'cierre del '+dd(u.f):'Sin dato: argentinadatos todavía no respondió'}</span>${va}</div></section>`;
   }catch(err){console.warn('[fx] riesgo país:',err.message);return'';}
+}
+
+// ══ MONITOR NY ══
+// Para el trader de dólares, que opera con los precios de Nueva York: limpios y cada 100 de
+// residual (acá se opera sucio y cada 100 de VN original). Arriba, el dólar en una línea; abajo,
+// tres listas: Globales, provincias y ONs de ley Nueva York. Cada bono va con sus tres libros
+// (pesos, cable y MEP) llevados a clean cable:
+//   a cable:  pesos / CCL · MEP / (1 + canje) · cable, directo
+//   limpio:   cable × 100 / saldo − corrido
+// con el saldo en % del VN original y el corrido cada 100 de residual. El bid se pasa con el
+// offer del dólar y el offer con el bid: es lo que se consigue vendiendo en pesos (o en MEP) y
+// comprando cable, o al revés. El dólar es el de la solapa FX, los cruces del AL30, en T+0 y
+// T+1. Los bonos van a T+1 (24 hs), que es el plazo de los precios de data912: pasan a cable con
+// el dólar de T+1 de la misma tanda, y el corrido y la TIR se calculan a la liquidación de T+1 de
+// la solapa FX, no a la de la barra. La TIR es al medio de las dos puntas de cada libro, con la
+// cuenta de las calculadoras (anual efectiva, ACT/365).
+// Los Globales salen de la calculadora de acá; provincias y ONs, de Crédito USD, que manda el
+// saldo, el corrido y los pagos que quedan con sus propias cuentas (monitorParaBonosAR, allá).
+// Mientras la solapa está a la vista, los precios se piden cada 30 segundos.
+const MNY_REFRESCO_MS=30000;
+const MNY_LIBROS=[['ars','ARS'],['cable','CABLE'],['mep','MEP']];
+const MNY_GRUPOS=[['sob','SOVS','Globales del Tesoro Nacional'],['prov','PROVS','Provincias y Ciudad de Buenos Aires de ley Nueva York'],['on','CORPO LEY NY','ONs de ley Nueva York']];
+var MNY={px:null,ts:0,err:null,cred:null,credLiq:null,credErr:null,credTs:0,credPidiendo:false,pidiendo:false,timer:null,todos:false};
+function mnyVisible(){
+  try{return currentSection==='usd'&&currentUsdTab==='usd-monitor'&&document.visibilityState!=='hidden';}
+  catch(e){return false;}
+}
+// Los plazos de la solapa FX: T+0 liquida el próximo hábil (hoy, si lo es) y T+1 el hábil
+// siguiente. Los bonos van a T+1.
+function mnyPlazos(){const t0=siguienteHabil(parseDate(hoyAR()));return{t0,t1:addHabiles(t0,1)};}
+function mnyLiq(){return fmtDate(mnyPlazos().t1);}
+function mnyInit(){
+  const pg=document.getElementById('page-usd-monitor');
+  if(!pg)return;
+  if(!pg.querySelector('.mny-cuerpo')){
+    pg.innerHTML=`<div class="mny"><div class="run-cab mny-cab"><span class="pane-title">Monitor NY</span>
+      <span class="run-nota mny-estado"></span>
+      <label class="run-nota mny-todos" title="Los bonos que no tienen puntas en ninguno de los tres libros"><input type="checkbox" onchange="MNY.todos=this.checked;mnyPintar()"> ver los que no cotizan</label>
+      <button type="button" class="btn" onclick="mnyTraer(true)" title="Vuelve a pedir los precios a data912 y el dólar de contado (a BYMA y, para el equipo, al Trader de la mesa)">↻ Actualizar</button></div>
+      <div class="mny-fx" aria-label="Dólar"></div>
+      <div class="run-nota mny-nota">Limpio, cada 100 de residual y en cable, como en Nueva York. Los precios son de 24 hs: pesos y MEP pasan a cable con el dólar de T+1, el bid con el offer y el offer con el bid. TIR al medio de las dos puntas. Resaltado: el mejor bid y el mejor offer del bono.</div>
+      <div class="mny-cuerpo"></div></div>`;
+  }
+  try{if(!GLO_BONDS.length)gloLoad();}catch(e){}
+  rpTraer().then(()=>mnyPintar()).catch(()=>{});
+  if(!(typeof A3500_LIVE!=='undefined'&&A3500_LIVE&&A3500_LIVE.valor>0))maeRefrescar(true).then(()=>mnyPintar()).catch(()=>{});
+  mnyPintar();
+  mnyTraer(false);
+  if(!MNY.timer)MNY.timer=setInterval(()=>{if(mnyVisible())mnyTraer(true);},MNY_REFRESCO_MS);
+}
+// Bonos y letras de data912 (con su respaldo) y las ONs, en un solo mapa por símbolo.
+async function mnyTraer(fresco){
+  if(MNY.pidiendo)return;
+  MNY.pidiendo=true;
+  const liq=mnyLiq();
+  // Lo de Crédito USD cambia con la liquidación y con la base de Equivalencias: se vuelve a pedir
+  // al día siguiente o a la media hora.
+  if(MNY.credLiq!==liq||Date.now()-MNY.credTs>30*60000)mnyTraerCred(liq);
+  try{
+    const r=await Promise.allSettled([fetchData912('arg_bonds',!!fresco),cpCorp()]);
+    const m=new Map();
+    r.forEach(x=>{if(x.status==='fulfilled')(x.value||[]).forEach(it=>{if(it&&it.symbol&&!m.has(it.symbol))m.set(it.symbol,it);});});
+    if(m.size){MNY.px=m;MNY.ts=Date.now();}
+    // La barra de arriba, con la misma tanda (fetchData912 la comparte 10 segundos): si no, el
+    // dólar de la barra y el de la franja serían de momentos distintos.
+    usdFetch(false).catch(()=>{});
+    // Y el T+0, el de la solapa FX: BYMA a lo sumo una vez por minuto y, para el equipo, el vivo
+    // del Trader. Al terminar, fxPintar repinta también este monitor.
+    fxTraer(false).catch(()=>{});
+    const caido=r.find(x=>x.status==='rejected');
+    MNY.err=caido?(caido.reason&&caido.reason.message)||String(caido.reason):null;
+  }finally{MNY.pidiendo=false;}
+  mnyPintar();
+}
+// Provincias y ONs de ley Nueva York, de Crédito USD. Si no contesta, se vuelve a probar a los
+// dos minutos, sin frenar los precios.
+async function mnyTraerCred(liq){
+  if(MNY.credPidiendo||(MNY.credErr&&Date.now()-MNY.credTs<120000))return;
+  MNY.credPidiendo=true;
+  try{
+    if(!onsLista)onsCargar();
+    for(let k=0;k<120&&!onsLista;k++)await new Promise(r=>setTimeout(r,250));
+    const d=await onsPreguntar({ons:'monitor',liq});
+    if(!Array.isArray(d))throw new Error('Crédito USD no mandó los bonos');
+    MNY.cred=d;MNY.credLiq=liq;MNY.credErr=null;
+  }catch(e){MNY.credErr=e.message||String(e);}
+  finally{MNY.credPidiendo=false;MNY.credTs=Date.now();}
+  mnyPintar();
+}
+// Los bonos de cada lista con lo que hace falta para pasar sus precios a limpio: los símbolos de
+// data912, el saldo, el corrido y los pagos que quedan (cada 100 de VN original), para la TIR.
+function mnyBonos(liq){
+  const liqD=parseDate(liq),out={sob:[],prov:[],on:[]};
+  (GLO_BONDS||[]).forEach(b=>{
+    if(!b||!b.ticker||!b.vencimiento||b.vencimiento<=liq)return;
+    try{
+      const fl=bopGenFlows(b),saldo=bopGetOutstanding(fl,liqD);
+      if(!(saldo>0))return;
+      const row=(typeof EQUIV_DATA!=='undefined'&&EQUIV_DATA||[]).find(e=>e.ticker===b.ticker)||{};
+      out.sob.push({ticker:b.ticker,emisor:'',venc:b.vencimiento,saldo,corrido:bopAccrued(b,liqD,fl),
+        simbolos:{ars:row.ars||b.ticker,mep:row.mep||b.ticker+'D',cable:row.cable||b.ticker+'C'},
+        flujos:fl.filter(f=>parseDate(f.fecha)>liqD).map(f=>({fecha:f.fecha,flujo:f.flujo}))});
+    }catch(e){console.warn('[monitor]',b.ticker,e.message);}
+  });
+  (MNY.cred||[]).forEach(x=>{
+    if(!x||!(x.saldo>0))return;
+    out[x.tipo==='PROV'?'prov':'on'].push({...x,flujos:(x.flujos||[]).map(([fecha,flujo])=>({fecha,flujo}))});
+  });
+  out.sob.sort((a,b)=>a.venc.localeCompare(b.venc));
+  ['prov','on'].forEach(g=>out[g].sort((a,b)=>(a.emisor||'').localeCompare(b.emisor||'','es')||a.venc.localeCompare(b.venc)));
+  return out;
+}
+// Un libro llevado a clean cable. El bid se divide por el offer del dólar y el offer por el bid.
+// Sin la punta del dólar que le toca, esa punta queda vacía.
+function mnyLimpio(it,lib,fx,bono){
+  if(!it)return null;
+  const bid=+it.px_bid>0?+it.px_bid:null,ask=+it.px_ask>0?+it.px_ask:null;
+  if(bid==null&&ask==null)return null;
+  const dv=lib==='cable'?{bid:1,ask:1}:lib==='ars'?{bid:fx.ccl.ask,ask:fx.ccl.bid}
+    :{bid:fx.canje.ask!=null?1+fx.canje.ask:null,ask:fx.canje.bid!=null?1+fx.canje.bid:null};
+  const lim=(p,d)=>p!=null&&d>0?(p/d)*100/bono.saldo-bono.corrido:null;
+  return{bid:lim(bid,dv.bid),ask:lim(ask,dv.ask),pxBid:bid,pxAsk:ask,dvBid:dv.bid,dvAsk:dv.ask};
+}
+// La TIR al medio de las dos puntas limpias: se vuelve a sucio cada 100 de VN original.
+function mnyTir(bono,lim,liq){
+  if(!lim||lim.bid==null||lim.ask==null||!bono.flujos.length)return null;
+  const sucio=((lim.bid+lim.ask)/2+bono.corrido)*bono.saldo/100;
+  if(!(sucio>0))return null;
+  const t=bopTIR(null,liq,sucio,bono.flujos);
+  return t!=null&&isFinite(t)?t:null;
+}
+function mnyN(v,d=2){return v!=null&&isFinite(v)?v.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d}):'—';}
+function mnyPintar(){
+  const pg=document.getElementById('page-usd-monitor'),cu=pg&&pg.querySelector('.mny-cuerpo');
+  if(!cu)return;
+  const liq=mnyLiq(),e=betrEsc,px=MNY.px;
+  const L=px?fxDe(['AL30','AL30D','AL30C'].map(s=>px.get(s)).filter(Boolean)):null;
+  const fx=fxCalc(L,null);
+  mnyPintarFx(pg.querySelector('.mny-fx'),fx,e);
+  const est=pg.querySelector('.mny-estado');
+  if(est){
+    const d=parseDate(liq),dia=d.toLocaleDateString('es-AR',{weekday:'short'}).replace('.','')+' '+cantFec(liq);
+    const hora=MNY.ts?new Date(MNY.ts).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):null;
+    const al=px&&px.get('AL30'),fu=al&&al._fuente;
+    est.textContent=`24 hs · liquida ${dia}`+(hora?` · precios de las ${hora}`:' · trayendo precios…')
+      +(fu==='byma'?' · de BYMA, con unos 20 minutos de demora':fu==='archivo'?' · del archivo, sin puntas':'')
+      +(MNY.err?` · ⚠ ${MNY.err}`:'');
+  }
+  const B=mnyBonos(liq);
+  cu.innerHTML=MNY_GRUPOS.map(([g,nom,tit])=>mnyLista(g,nom,tit,B[g],px,fx,liq,e)).join('');
+}
+// El dólar en dos líneas, T+0 y T+1, como en la solapa FX: MEP, cable y canje con sus puntas; al
+// costado, el spot y el riesgo país. T+1 es el de la misma tanda de data912 que los bonos, y es el
+// que los pasa a cable. T+0 es el contado de la solapa FX: en vivo del Trader de la mesa para el
+// equipo; si no, de BYMA, con unos 20 minutos de demora, y la fila dice de qué hora es.
+function mnyPintarFx(el,fx1,e){
+  if(!el)return;
+  const pc=v=>v!=null&&isFinite(v)?mnyN(v*100)+'%':'—',n=v=>mnyN(v);
+  const sp=typeof A3500_LIVE!=='undefined'&&A3500_LIVE&&A3500_LIVE.valor>0?A3500_LIVE:null,sp24=!!(sp&&sp.plazo==='001');
+  let u=null;try{u=rpUltimos();}catch(x){}
+  const L0=fxLibro(0),fx0=fxCalc(L0,null),viv=fxVivoFresco(),hV=viv&&FX.vivo.operado?fxHoraAR(FX.vivo.operado):null;
+  const{t0,t1}=mnyPlazos(),dia=d=>d.toLocaleDateString('es-AR',{weekday:'short'}).replace('.','')+' '+cantFec(fmtDate(d));
+  const de0=viv?'Contado inmediato en vivo, del Trader de la mesa'+(hV?': último operado a las '+hV:'')
+    :L0?'Contado inmediato de BYMA, con unos 20 minutos de demora'+(FX.ciHora?': último operado a las '+FX.ciHora:'')
+    :'Contado inmediato de BYMA'+(FX.ciErr?', que no responde ('+FX.ciErr+')':', todavía sin dato');
+  const marca0=viv?`<span class="mny-fx-f fx-vivo">en vivo${hV?' '+e(hV):''}</span>`:L0&&FX.ciHora?`<span class="mny-fx-f fx-demora">BYMA ${e(FX.ciHora)}</span>`:'';
+  const par=(k,p,f)=>`<td data-fx="${k}"><b>${f(p.bid)}</b><span class="mny-fx-s">/</span><b>${f(p.ask)}</b></td>`;
+  const vacio=fx=>[fx.mep,fx.ccl,fx.canje].every(p=>p.bid==null&&p.ask==null);
+  const fila=(k,fx,d,marca,tit,extra)=>`<tr data-plazo="${k}"${vacio(fx)?' class="mny-fx-vacio"':''} title="${e(tit)}"><th>T+${k}<span class="mny-fx-f">${e(dia(d))}</span>${marca}</th>`
+    +par('mep',fx.mep,n)+par('cable',fx.ccl,n)+par('canje',fx.canje,pc)+(extra||'')+'</tr>';
+  const spTit='Mayorista del MAE (UST$T), último operado'+(sp&&sp.hora?' a las '+sp.hora:'')+(sp24?'. Hoy el MAE no operó el de contado: va el de 24 hs':'');
+  const rpTit='EMBI de JP Morgan'+(u?', cierre del '+cantFec(u.f):'');
+  const uno=`<td rowspan="2" class="mny-fx-uno mny-fx-sep" data-fx="spot" title="${e(spTit)}"><b>${sp?n(sp.valor):'—'}</b><span class="mny-fx-f">${sp?(sp24?'T+1':'T+0')+(sp.hora?' · '+e(sp.hora):''):'MAE'}</span></td>`
+    +`<td rowspan="2" class="mny-fx-uno" data-fx="riesgo" title="${e(rpTit)}"><b>${u?mnyN(u.v,0)+' pb':'—'}</b><span class="mny-fx-f">${u?'cierre '+e(cantFec(u.f)):'EMBI'}</span></td>`;
+  const th=(t,tit,c)=>`<th${c?` class="${c}"`:''} title="${e(tit)}">${t}</th>`;
+  el.innerHTML=`<table class="mny-fx-tabla"><thead><tr><th></th>`
+    +th('MEP','AL30 / AL30D · bid = AL30 bid / AL30D offer · offer = AL30 offer / AL30D bid')
+    +th('CABLE','AL30 / AL30C · bid = AL30 bid / AL30C offer · offer = AL30 offer / AL30C bid. Los precios en pesos pasan a cable con el de T+1: el bid con el offer y el offer con el bid')
+    +th('CANJE','AL30D / AL30C − 1, directo entre los dos dólares · bid = AL30D bid / AL30C offer − 1 · offer = AL30D offer / AL30C bid − 1. Los precios MEP pasan a cable con el de T+1: el bid con el offer y el offer con el bid')
+    +th('SPOT',spTit,'mny-fx-sep')+th('RIESGO PAÍS',rpTit)+`</tr></thead><tbody>`
+    +fila(0,fx0,t0,marca0,'Liquida el '+dia(t0)+'. '+de0,uno)
+    +fila(1,fx1,t1,'','Liquida el '+dia(t1)+'. Libro de 24 hs de data912, en vivo: el mismo de los precios de los bonos, y el que los pasa a cable')
+    +'</tbody></table>';
+}
+// Una lista: cada bono en un bloque de tres filas (ARS, cable y MEP) con bid, offer y TIR.
+function mnyLista(g,nom,tit,bonos,px,fx,liq,e){
+  let sinPx=0,n=0,h='';
+  const nOrig=v=>v==null?'—':v.toLocaleString('es-AR',{maximumFractionDigits:v>=1000?0:4});
+  for(const b of bonos){
+    const libs=MNY_LIBROS.map(([k,lab])=>{
+      const sym=b.simbolos&&b.simbolos[k]||null,lim=mnyLimpio(sym&&px?px.get(sym):null,k,fx,b);
+      return{k,lab,sym,lim,tir:mnyTir(b,lim,liq)};
+    });
+    const hay=libs.some(l=>l.lim&&(l.lim.bid!=null||l.lim.ask!=null));
+    if(!hay){sinPx++;if(!MNY.todos)continue;}
+    n++;
+    const bids=libs.map(l=>l.lim&&l.lim.bid).filter(v=>v!=null),asks=libs.map(l=>l.lim&&l.lim.ask).filter(v=>v!=null);
+    const mb=bids.length>1?Math.max(...bids):null,ma=asks.length>1?Math.min(...asks):null;
+    const ftk=`${b.ticker} · vence el ${bopFmtDateDisp(b.venc)} · residual ${mnyN(b.saldo)}% del VN original · corrido ${mnyN(b.corrido,4)} cada 100 de residual`;
+    h+=`<tbody class="mny-bono${hay?'':' mny-sinpx'}" data-tk="${e(b.ticker)}">`;
+    libs.forEach((l,i)=>{
+      const L=l.lim||{},dvTxt=l.k==='ars'?'el cable':'1 + el canje';
+      const globo=(lado,p,dv,v)=>p==null?'':`${l.sym} ${lado} ${nOrig(p)}`+(l.k==='cable'?'':` / ${dvTxt} ${dv!=null?mnyN(dv,l.k==='ars'?2:4):'—'}`)
+        +` → ${mnyN(v)} limpio cada 100 de residual`;
+      h+=`<tr data-lib="${l.k}">`
+        +(i===0?`<td class="mny-tk" rowspan="3" title="${e(ftk)}">${e(b.ticker)}${b.emisor?`<span class="mny-em">${e(b.emisor)}</span>`:''}<span class="mny-em">${e(bopFmtDateDisp(b.venc))}</span></td>`:'')
+        +`<td class="mny-lib" title="${e(l.sym?'data912: '+l.sym:'Sin símbolo: cargalo en Equivalencias')}">${l.lab}</td>`
+        +`<td class="mny-px${L.bid!=null&&L.bid===mb?' mny-mejor':''}" title="${e(globo('bid',L.pxBid,L.dvBid,L.bid))}">${mnyN(L.bid)}</td>`
+        +`<td class="mny-px${L.ask!=null&&L.ask===ma?' mny-mejor':''}" title="${e(globo('offer',L.pxAsk,L.dvAsk,L.ask))}">${mnyN(L.ask)}</td>`
+        +`<td class="mny-tir">${l.tir!=null?mnyN(l.tir)+'%':'—'}</td></tr>`;
+    });
+    h+='</tbody>';
+  }
+  let vacio='';
+  if(g!=='sob'&&!MNY.cred)vacio=MNY.credErr?'Sin los bonos de Crédito USD: '+MNY.credErr:'Trayendo los bonos de Crédito USD…';
+  else if(!bonos.length)vacio=g==='sob'?'No hay Globales en la calculadora':'No hay bonos';
+  else if(!n)vacio=px?'Ninguno tiene puntas ahora':'Trayendo precios…';
+  const thead=`<colgroup><col style="width:31%"><col style="width:13%"><col style="width:20%"><col style="width:20%"><col style="width:16%"></colgroup>`
+    +`<thead><tr><th class="mny-izq">Bono</th><th class="mny-izq">Libro</th>`
+    +`<th title="${e('Clean cable, cada 100 de residual. Pesos: bid / offer del cable. MEP: bid / (1 + offer del canje)')}">Bid</th>`
+    +`<th title="${e('Clean cable, cada 100 de residual. Pesos: offer / bid del cable. MEP: offer / (1 + bid del canje)')}">Offer</th>`
+    +`<th title="${e('TIR al medio de las dos puntas de ese libro, a la liquidación de 24 hs. Anual efectiva, ACT/365, como en las calculadoras')}">TIR</th></tr></thead>`;
+  const cuenta=`${n} ${n===1?'bono':'bonos'}`+(sinPx&&!MNY.todos?` · ${sinPx} sin precio`:'');
+  return`<section class="mny-lista" data-grupo="${g}" aria-label="${e(nom)}"><div class="mny-lista-tit" title="${e(tit)}">${nom}<span>${cuenta}</span></div>`
+    +`<div class="mny-scroll"><table class="mny-tabla">${thead}${h}</table>${vacio?`<div class="mny-vacio">${e(vacio)}</div>`:''}</div></section>`;
 }
 
 // ══ TAB EN LAS TABLAS DE LAS CALCULADORAS ══
