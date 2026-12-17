@@ -1,8 +1,9 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- bonos-ar · T+0 en vivo del Trader de la mesa
+-- bonos-ar · T+0 y T+1 en vivo del Trader de la mesa
 --
 -- El contado inmediato (0001) del AL30, el AL30D y el AL30C, como lo ve la
--- terminal de negociación de la mesa. Lo manda un puente en la PC de la mesa
+-- terminal de negociación de la mesa, y desde el 17/12/2026 también su 24 hs
+-- (0002), con " 24HS" en el nombre de la especie: "AL30 24HS", etc. Lo manda un puente en la PC de la mesa
 -- (tools/t0-puente.ps1) al Worker (POST /t0, con T0_TOKEN), y el Worker lo
 -- guarda acá con la service_role, que saltea RLS: desde la app nadie escribe.
 --
@@ -34,7 +35,7 @@ $diag$;
 -- AL30C. Sin punta, null. operado es la hora del último operado que informa
 -- Trader; recibido, cuándo llegó al Worker (con eso la app sabe si está vivo).
 create table if not exists public.fx_t0 (
-  especie     text primary key check (especie in ('AL30', 'AL30D', 'AL30C')),
+  especie     text primary key,
   bid         numeric check (bid > 0),
   offer       numeric check (offer > 0),
   ultimo      numeric check (ultimo > 0),
@@ -43,6 +44,23 @@ create table if not exists public.fx_t0 (
   recibido    timestamptz not null default now()
 );
 alter table public.fx_t0 enable row level security;
+
+-- Las especies que se aceptan. Se rehace cada vez, porque create table if not
+-- exists no toca una tabla que ya existe: la del 30/11/2026 aceptaba sólo el
+-- contado. Se borra cualquier check sobre la especie, se llame como se llame.
+do $esp$
+declare k record;
+begin
+  for k in select conname from pg_constraint
+           where conrelid = 'public.fx_t0'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) like '%especie%'
+  loop
+    execute format('alter table public.fx_t0 drop constraint %I', k.conname);
+  end loop;
+end
+$esp$;
+alter table public.fx_t0 add constraint fx_t0_especie_check
+  check (especie in ('AL30', 'AL30D', 'AL30C', 'AL30 24HS', 'AL30D 24HS', 'AL30C 24HS'));
 
 
 -- ── 2. Políticas ───────────────────────────────────────────────────────────
@@ -56,8 +74,9 @@ create policy "fx_t0 · lectura del equipo"
 
 
 -- ── 3. Verificación ────────────────────────────────────────────────────────
--- Tiene que listar la tabla con RLS activo y una política.
+-- Tiene que listar la tabla con RLS activo, una política y las seis especies.
 select c.relname as tabla, c.relrowsecurity as rls,
-       (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = 'fx_t0') as politicas
+       (select count(*) from pg_policies p where p.schemaname = 'public' and p.tablename = 'fx_t0') as politicas,
+       (select pg_get_constraintdef(k.oid) from pg_constraint k where k.conrelid = c.oid and k.conname = 'fx_t0_especie_check') as especies
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public' and c.relname = 'fx_t0';

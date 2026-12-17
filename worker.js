@@ -54,7 +54,7 @@
 // Qué versión está publicada. El Worker se pega a mano en Cloudflare y desde
 // afuera no hay otra forma de saber si el último pegado quedó: GET /version.
 // Cambiarla cada vez que se toca este archivo.
-const VERSION = '2026-12-17 · disparos que fallan a la vista';
+const VERSION = '2026-12-17 · T+1 en vivo del Trader';
 
 // Devuelve 'YYYY-MM-DD' en hora argentina (UTC-3, sin DST)
 function todayAR() {
@@ -290,9 +290,11 @@ function briefFila(b) {
   };
 }
 
-// El T+0 en vivo como filas de fx_t0, o el motivo por el que no se acepta.
-// Sólo las tres especies, una vez cada una, con precios positivos o null.
-const T0_ESPECIES = ['AL30', 'AL30D', 'AL30C'];
+// El dólar en vivo como filas de fx_t0, o el motivo por el que no se acepta: el
+// contado (AL30, AL30D y AL30C) y, desde el 17/12/2026, el de 24 hs (las mismas
+// con " 24HS", como las nombra BYMA). Cada una a lo sumo una vez, con precios
+// positivos o null.
+const T0_ESPECIES = ['AL30', 'AL30D', 'AL30C', 'AL30 24HS', 'AL30D 24HS', 'AL30C 24HS'];
 function t0Filas(b) {
   if (!b || typeof b !== 'object' || !Array.isArray(b.filas) || !b.filas.length || b.filas.length > T0_ESPECIES.length)
     return 'filas inválidas';
@@ -378,9 +380,9 @@ export default {
       }
     }
 
-    // ── T+0 en vivo ────────────────────────────────────────────────────────────
+    // ── T+0 y T+1 en vivo ──────────────────────────────────────────────────────
     // POST /t0: lo manda el puente de la PC de la mesa (tools/t0-puente.ps1),
-    // que lee la hoja que Trader sincroniza con Excel, con Authorization: Bearer
+    // que lee la hoja que Trader sincroniza con Excel (contado y 24 hs), con Authorization: Bearer
     // T0_TOKEN. Escribe con SERVICE_ROLE en fx_t0, que sólo lee el equipo
     // (supabase/fx-t0.sql). La clave sirve sólo para esto: no lee nada ni toca
     // otra tabla.

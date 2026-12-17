@@ -9323,6 +9323,29 @@ const omitir = (label, motivo) =>
       switchSection('usd'); switchUsdTab('usd-fx'); await espera(200); fxPintar();
       out.usd = /en vivo/.test(document.querySelector('#page-usd-fx .fx-caja[data-fx="mep"] tbody tr').cells[0].textContent);
       switchSection('pesos'); switchTab('fx'); await espera(200);
+      // El de 24 hs, con las mismas especies y " 24HS": T+1 en vivo, aparte del contado, con sus cierres.
+      const f24 = [
+        { especie: 'AL30 24HS', bid: 1200, offer: 1210, ultimo: 1205, cierre_ant: 1150, operado: '2026-11-30T17:52:45+00:00', recibido: ahora },
+        { especie: 'AL30D 24HS', bid: 0.6, offer: 0.61, ultimo: 0.605, cierre_ant: 0.59, operado: '2026-11-30T17:52:35+00:00', recibido: ahora },
+        { especie: 'AL30C 24HS', bid: 0.58, offer: 0.59, ultimo: 0.585, cierre_ant: 0.57, operado: '2026-11-30T17:51:05+00:00', recibido: ahora },
+      ];
+      const t0Solo = filas;
+      filas = t0Solo.concat(f24);
+      const t1 = out.t1vivo = { cambio: await fxTraerVivo() };
+      fxPintar();
+      t1.plazo = celdas('mep', 1)[0].textContent.replace(/\s+/g, ' ').trim();
+      t1.bid = celdas('mep', 1)[1].textContent.trim(); t1.bide = n2(1200 / 0.61);
+      t1.v = celdas('mep', 1)[3].textContent.trim(); t1.ve = f(((1200 / 0.61 + 1210 / 0.6) / 2 / (1150 / 0.59) - 1) * 100);
+      t1.t0 = celdas('mep', 0)[1].textContent.trim(); t1.hora = document.querySelector('#page-fx .fx-hora').textContent;
+      t1.ok = t1.cambio === true && fxLibro(1) === FX.vivo.p24.libro && fxLibro(0) === FX.vivo.libro && /en vivo 14:52:45/.test(t1.plazo)
+        && t1.bid === t1.bide && t1.v === t1.ve && t1.t0 === n2(1100 / 0.56) && /T\+1 en vivo del Trader, último operado 14:52:45/.test(t1.hora);
+      // Si el de 24 hs deja de llegar, T+1 vuelve a data912 y el contado sigue en vivo.
+      filas = t0Solo.concat(f24.map(x => ({ ...x, recibido: viejo })));
+      await fxTraerVivo(); fxPintar();
+      t1.vuelve = fxLibro(1) === FX.libro && fxLibro(0) === FX.vivo.libro && celdas('mep', 1)[1].textContent.trim() === n2(1000 / 0.51)
+        && !/en vivo/.test(celdas('mep', 1)[0].textContent) && /en vivo/.test(celdas('mep', 0)[0].textContent);
+      filas = t0Solo;
+      await fxTraerVivo();
       // Una especie que dejó de llegar: T+0 vuelve entero a BYMA.
       filas = filas.map(x => x.especie === 'AL30C' ? { ...x, recibido: viejo } : x);
       out.mezcla = (await fxTraerVivo()) === true && fxLibro(0) === FX.ci;
@@ -9376,6 +9399,8 @@ const omitir = (label, motivo) =>
   });
   check(fxw.fuera && fxw.vivo && fxw.vivo.ok && fxw.quieto && fxw.usd,
         'FX: para el equipo, T+0 en vivo del Trader de la mesa, con la hora del último operado y sus cierres; afuera ni se pide', JSON.stringify(fxw));
+  check(fxw.t1vivo && fxw.t1vivo.ok && fxw.t1vivo.vuelve,
+        'FX: para el equipo, T+1 también en vivo del Trader (las especies de 24 hs), aparte del contado; si deja de llegar, vuelve a data912', JSON.stringify(fxw.t1vivo || fxw.err));
   check(fxw.mezcla && fxw.cortado && fxw.cortado.ok && fxw.sinTabla && fxw.olvido,
         'FX: si el Trader deja de mandar (aunque sea una especie) T+0 vuelve entero a BYMA, y al equipo se le dice por qué', JSON.stringify(fxw));
   check(fxw.aviso && fxw.aviso.ok,
@@ -9712,6 +9737,22 @@ const omitir = (label, motivo) =>
       out.sinPx = !pg.querySelector('tbody[data-tk="SINPO"]') && /1 sin precio/.test(pg.querySelector('[data-grupo="on"] .mny-lista-tit').textContent);
       MNY.todos = true; mnyPintar();
       out.sinPx = out.sinPx && !!pg.querySelector('tbody[data-tk="SINPO"].mny-sinpx');
+      // Para el equipo, con el 24 hs del Trader llegando: T+1 en vivo, y los bonos pasan a cable con
+      // ése; el contado sigue siendo el de BYMA, que el vivo de 24 hs no lo toca.
+      const eq = BRIEF_EQUIPO, ya = new Date().toISOString();
+      try {
+        BRIEF_EQUIPO = true;
+        FX.vivo = fxDeVivo([['AL30 24HS', 86500, 86600], ['AL30D 24HS', 52.3, 52.4], ['AL30C 24HS', 49.5, 49.6]]
+          .map(([especie, bid, offer]) => ({ especie, bid, offer, ultimo: bid, cierre_ant: bid, operado: '2026-12-17T17:00:05+00:00', recibido: ya })));
+        mnyPintar();
+        const v = out.vivo = { t1: pg.querySelector('.mny-fx tr[data-plazo="1"]').textContent, t0: pg.querySelector('.mny-fx tr[data-plazo="0"]').textContent,
+          cable: fxTxt(1, 'cable'), cableE: n2(86500 / 49.6) + '/' + n2(86600 / 49.5),
+          ars: celdas('GD30', 'ars').join('/'), arsE: [lim(89300 / (86600 / 49.5)), lim(89400 / (86500 / 49.6))].join('/'),
+          estado: pg.querySelector('.mny-estado').textContent };
+        v.ok = /en vivo 14:00:05/.test(v.t1) && v.cable === v.cableE && v.ars === v.arsE && v.t0.includes('BYMA 11:27') && !/en vivo/.test(v.t0)
+          && /dólar en vivo del Trader/.test(v.estado);
+      } finally { BRIEF_EQUIPO = eq; FX.vivo = null; }
+      mnyPintar();
       // Con Crédito USD caído, las listas lo dicen y los Globales siguen
       MNY.cred = null; MNY.credErr = 'la página de ONs no contestó'; mnyPintar();
       out.caido = /no contestó/.test(pg.querySelector('[data-grupo="prov"] .mny-vacio').textContent) && !!pg.querySelector('tbody[data-tk="GD30"]');
@@ -9733,6 +9774,7 @@ const omitir = (label, motivo) =>
   check(mny.listas === 'SOVS|PROVS|CORPO LEY NY' && mny.visible && mny.fx, 'Monitor NY: el dólar arriba en T+0 y T+1, y tres listas, SOVS, PROVS y CORPO LEY NY', JSON.stringify(mny));
   check(mny.gd30 && mny.gd30.ok, 'Monitor NY: pesos con el cable y MEP con el canje de T+1, el bid con el offer y el offer con el bid, a limpio cada 100 de residual', JSON.stringify(mny.gd30 || mny));
   check(mny.prov && mny.tir && mny.tir.ok, 'Monitor NY: provincias y ONs con el residual y el corrido de Crédito USD, y la TIR al medio de cada libro', JSON.stringify({ prov: mny.prov, tir: mny.tir }));
+  check(mny.vivo && mny.vivo.ok, 'Monitor NY: para el equipo, el T+1 en vivo del Trader, y los bonos pasan a cable con ése', JSON.stringify(mny.vivo || mny));
   check(mny.mejorOk && mny.sinPx && mny.caido, 'Monitor NY: resalta la mejor punta, esconde lo que no cotiza y sigue sin Crédito USD', JSON.stringify({ mejor: mny.mejor, sinPx: mny.sinPx, caido: mny.caido }));
   check(mny.cred && mny.cred.ok, 'Monitor NY: Crédito USD manda las provincias y las ONs de ley Nueva York', JSON.stringify(mny.cred || mny.credErr));
 

@@ -2,14 +2,16 @@
 # bonos-ar · Puente del T+0 en vivo
 #
 # Lee la hoja que Trader (Millennium, CVSA FE) sincroniza con Excel y manda al
-# Worker el contado inmediato (0001) del AL30, el AL30D y el AL30C. El Worker
-# lo guarda en la tabla fx_t0 de Supabase, que sólo lee el equipo
-# (supabase/fx-t0.sql), y la solapa FX lo usa como T+0 mientras siga llegando.
-# Compliance aprobó mostrarlo adentro del equipo el 30/11/2026.
+# Worker el contado inmediato (0001) y, desde el 17/12/2026, el 24 hs (0002) del
+# AL30, el AL30D y el AL30C. El Worker lo guarda en la tabla fx_t0 de Supabase,
+# que sólo lee el equipo (supabase/fx-t0.sql), y la solapa FX y el Monitor NY lo
+# usan como T+0 y T+1 mientras siga llegando. Compliance aprobó mostrarlo
+# adentro del equipo el 30/11/2026.
 #
 # Sólo lee: no escribe en la hoja, no la guarda y no toca Trader.
-# Manda cuando cambia algo de esas tres filas (puntas, cantidades, volumen), a
-# lo sumo cada 5 segundos. Si la hoja se congela (Trader cerrado o sin
+# Manda cuando cambia algo de esas seis filas (puntas, cantidades, volumen), a
+# lo sumo una vez por segundo: la mesa lo usa para cotizar y no puede atrasar.
+# La app lo pide también cada segundo, así que llega con uno o dos de demora. Si la hoja se congela (Trader cerrado o sin
 # conexión), deja de mandar y la app vuelve sola a BYMA a los 90 segundos.
 # Si eso pasa en plena rueda (11:00 a 17:00 de un día hábil) y sigue 5 minutos,
 # sale un aviso de Windows con el motivo; se repite cada hora mientras siga, y
@@ -28,21 +30,22 @@
 #     powershell -NoProfile -ExecutionPolicy Bypass -File tools\t0-puente.ps1
 #   -Prueba    lee la hoja una vez y muestra lo que mandaría, sin mandar nada
 #   -Archivo   otra ruta para la hoja (por defecto %USERPROFILE%\bonos-ar-t0\FX.xlsx)
-#   -CadaSeg   cada cuántos segundos se lee (por defecto 5)
+#   -CadaSeg   cada cuántos segundos se lee (por defecto 1)
 #   -ProbarAviso  muestra un aviso de Windows de prueba y sale
 # ═══════════════════════════════════════════════════════════════════════════
 param(
   [string]$Archivo = (Join-Path $env:USERPROFILE 'bonos-ar-t0\FX.xlsx'),
   [string]$Worker  = 'https://royal-resonance-d470.santosechezarreta5.workers.dev/t0',
-  [ValidateRange(2, 300)][int]$CadaSeg = 5,
+  [ValidateRange(1, 300)][int]$CadaSeg = 1,
   [switch]$Prueba,
   [switch]$ProbarAviso
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-# Las especies que se mandan, con la moneda que Trader pone en el símbolo.
-# El Worker acepta sólo estas tres.
+# Las especies que se mandan, con la moneda que Trader pone en el símbolo. Van
+# en contado (0001), con el nombre solo, y en 24 hs (0002), con " 24HS" como en
+# BYMA: "AL30 24HS". El Worker acepta sólo esas seis.
 $ESPECIES = @{ 'AL30' = 'ARS'; 'AL30D' = 'USD'; 'AL30C' = 'EXT' }
 $COLUMNAS = 'Symbol', 'Best Bid Price', 'Best Ask Price', 'Last Traded Price', 'Last Traded Time', 'Previous Close'
 
@@ -185,9 +188,9 @@ function Leer {
       $filas = @(); $firma = @()
       for ($r = 2; $r -le $nf; $r++) {
         $sym = ([string]$v[$r, $col['Symbol']]).Trim()
-        if ($sym -notmatch '^(AL30[DC]?)-0001-C-CT-(ARS|USD|EXT)$') { continue }
-        if ($ESPECIES[$Matches[1]] -ne $Matches[2]) { continue }
-        $esp = $Matches[1]
+        if ($sym -notmatch '^(AL30[DC]?)-(0001|0002)-C-CT-(ARS|USD|EXT)$') { continue }
+        if ($ESPECIES[$Matches[1]] -ne $Matches[3]) { continue }
+        $esp = $Matches[1] + $(if ($Matches[2] -eq '0002') { ' 24HS' } else { '' })
         if ($filas | Where-Object { $_.especie -eq $esp }) { continue }
         $filas += [ordered]@{
           especie    = $esp
@@ -199,7 +202,7 @@ function Leer {
         }
         $firma += (@(1..$nc | ForEach-Object { [string]$v[$r, $_] }) -join '|')
       }
-      if (-not $filas.Count) { return 'La hoja no tiene AL30, AL30D ni AL30C en contado inmediato (0001).' }
+      if (-not $filas.Count) { return 'La hoja no tiene AL30, AL30D ni AL30C en contado inmediato (0001) ni en 24 hs (0002).' }
       return @{ filas = $filas; firma = ($firma -join "`n") }
     }
     return 'No encuentro en el libro una hoja con la columna Symbol en la primera fila.'
@@ -210,7 +213,20 @@ function Leer {
   }
 }
 
-function Json($filas) { ConvertTo-Json -InputObject @{ filas = $filas } -Depth 4 -Compress }
+function Json($filas) { ConvertTo-Json -InputObject @{ filas = @($filas) } -Depth 4 -Compress }
+
+# Manda unas filas al Worker. Devuelve @{ ok; st; msg }.
+function Mandar($filas) {
+  try {
+    $cuerpo = [Text.Encoding]::UTF8.GetBytes((Json $filas))
+    [void](Invoke-RestMethod -Uri $Worker -Method Post -Body $cuerpo -TimeoutSec 15 `
+      -ContentType 'application/json; charset=utf-8' -Headers @{ Authorization = "Bearer $token" })
+    return @{ ok = $true; st = 200; msg = '' }
+  } catch {
+    $st = 0; try { $st = [int]$_.Exception.Response.StatusCode } catch {}
+    return @{ ok = $false; st = $st; msg = $_.Exception.Message.Trim() }
+  }
+}
 
 if ($ProbarAviso) {
   if (Avisar 'T+0 en vivo: aviso de prueba' 'Así se ve el aviso cuando el puente deja de mandar en plena rueda.') { Write-Host 'Aviso mostrado.' }
@@ -256,7 +272,7 @@ try {
 # lo que se movió desde la lectura anterior, así una hoja congelada nunca se
 # hace pasar por vivo.
 Log "T+0 en vivo: leo $Archivo cada $CadaSeg s y mando a $Worker cuando se mueve. Ctrl+C para cortar."
-$previa = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0; $ultimoMov = Get-Date
+$previa = $null; $estado = $null; $mandados = 0; $resumen = Get-Date; $pausa = 0; $ultimoMov = Get-Date; $sin24 = $null
 # Con Ctrl+C queda anotado el corte; si se cierra la ventana con la X, Windows
 # lo termina sin aviso y el registro simplemente se interrumpe.
 try {
@@ -281,21 +297,33 @@ while ($true) {
     continue
   }
   $ultimoMov = Get-Date
-  try {
-    $cuerpo = [Text.Encoding]::UTF8.GetBytes((Json $d.filas))
-    [void](Invoke-RestMethod -Uri $Worker -Method Post -Body $cuerpo -TimeoutSec 15 `
-      -ContentType 'application/json; charset=utf-8' -Headers @{ Authorization = "Bearer $token" })
+  # Un Worker o una tabla fx_t0 de antes del 17/12/2026 no aceptan el de 24 hs y
+  # rechazan el envío entero (400 el Worker, 502 la tabla): entonces va sólo el
+  # contado, y el de 24 hs se vuelve a probar a los 10 minutos. Así el Worker,
+  # la tabla y este puente se pueden actualizar en cualquier orden.
+  $contado = @($d.filas | Where-Object { $_.especie -notlike '* 24HS' })
+  $filas = @(if ($sin24 -and ((Get-Date) - $sin24).TotalMinutes -lt 10 -and $contado.Count) { $contado } else { $d.filas })
+  $r = Mandar $filas
+  if (-not $r.ok -and ($r.st -eq 400 -or $r.st -eq 502) -and $contado.Count -and $contado.Count -lt $filas.Count) {
+    $r2 = Mandar $contado
+    if ($r2.ok) {
+      if (-not $sin24) { Log "El Worker no aceptó el de 24 hs ($($r.msg)): mando sólo el contado y vuelvo a probar cada 10 minutos. Falta pegar el worker.js nuevo en Cloudflare o correr supabase/fx-t0.sql." }
+      $sin24 = Get-Date; $r = $r2
+    }
+  } elseif ($r.ok -and $sin24 -and $filas.Count -gt $contado.Count) {
+    Log 'El Worker ya acepta el de 24 hs: mando contado y 24 hs.'; $sin24 = $null
+  }
+  if ($r.ok) {
     $mandados++
     if ($estado -ne 'ok') { Log 'Mandando.'; $estado = 'ok' }
-  } catch {
-    $st = 0; try { $st = [int]$_.Exception.Response.StatusCode } catch {}
-    $msg = switch ($st) {
+  } else {
+    $msg = switch ($r.st) {
       401     { 'El Worker rechazó la clave: BONOS_T0_TOKEN no coincide con T0_TOKEN.' }
       503     { 'El Worker todavía no tiene T0_TOKEN, o no tiene la ruta /t0 desplegada.' }
-      default { "No se pudo mandar ($($_.Exception.Message.Trim())); reintento." }
+      default { "No se pudo mandar ($($r.msg)); reintento." }
     }
     if ($estado -ne $msg) { Log $msg; $estado = $msg }
-    if ($st -eq 401 -or $st -eq 503) { $pausa = 60 }
+    if ($r.st -eq 401 -or $r.st -eq 503) { $pausa = 60 }
   }
   if (((Get-Date) - $resumen).TotalMinutes -ge 5) {
     if ($mandados) { Log "Mandé $mandados actualizaciones en los últimos 5 minutos." }
