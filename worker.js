@@ -39,8 +39,11 @@
 // → Settings → Trigger events → Cron Triggers), en UTC:
 //   20 20 * * 1-5     17:20 ART  dispara daily-snapshot.yml
 //   0 21-23 * * 1-5   18, 19 y 20 ART  dispara licitaciones.yml
-// La ruta sale de la hora del disparo, no del texto del cron: escribirlo de otra
-// forma ("MON-FRI") no cambia nada.
+// La ruta sale del texto del cron y, si está escrito de otra forma ("MON-FRI"),
+// de la hora del disparo. Por el texto se puede probar desde el editor de
+// Cloudflare: pestaña Schedule, "20 20 * * 1-5", Trigger. Si GitHub rechaza el
+// pedido o falta el token, el disparo termina con error: se ve en la consola del
+// editor y en la lista de eventos del cron, sin tener que activar los logs.
 // El de las 17:15 (takeDailySnapshot) no está puesto, y el 16/12/2026 se vio que
 // no lo estaba desde hacía tiempo: el archivo no tiene ni una fila sin TIR, que
 // es lo que deja. No conviene volver a ponerlo: pisa sólo el precio, y si la
@@ -177,13 +180,15 @@ const DISPAROS = {
   [22 * 60]:      'licitaciones.yml',     // 19:00 ART
   [23 * 60]:      'licitaciones.yml',     // 20:00 ART
 };
+const DISPAROS_CRON = {
+  '20 20 * * 1-5':   'daily-snapshot.yml',
+  '0 21-23 * * 1-5': 'licitaciones.yml',
+};
 const SNAPSHOT_MIN = 20 * 60 + 15;        // 17:15 ART
 
 async function ghDispatch(env, workflow) {
-  if (!env.GH_DISPATCH_TOKEN) {
-    console.warn(`[cron] falta GH_DISPATCH_TOKEN: ${workflow} no se dispara`);
-    return false;
-  }
+  if (!env.GH_DISPATCH_TOKEN)
+    throw new Error(`[cron] falta GH_DISPATCH_TOKEN en Settings → Variables and Secrets: ${workflow} no se dispara`);
   const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${workflow}/dispatches`, {
     method: 'POST',
     headers: {
@@ -195,11 +200,9 @@ async function ghDispatch(env, workflow) {
     },
     body: JSON.stringify({ ref: 'main' }),
   });
-  if (r.status !== 204) {
-    console.error(`[cron] ${workflow}: GitHub respondió ${r.status} ${(await r.text()).slice(0, 200)}`);
-    return false;
-  }
-  console.log(`[cron] ${workflow} disparado`);
+  if (r.status !== 204)
+    throw new Error(`[cron] ${workflow}: GitHub respondió ${r.status} ${(await r.text()).slice(0, 200)}`);
+  console.log(`[cron] ${workflow} disparado (GitHub respondió 204)`);
   return true;
 }
 
@@ -456,14 +459,15 @@ export default {
     return new Response(body, { status: resp.status, headers: { 'Content-Type': 'application/json', ...cors } });
   },
 
-  // Crons: ver el encabezado. Cada uno hace lo suyo según su hora programada.
+  // Crons: ver el encabezado. Se espera el disparo en vez de dejarlo en segundo
+  // plano: así, si falla, el evento del cron queda marcado con error.
   async scheduled(event, env, ctx) {
     const t = new Date(event.scheduledTime);
     const min = t.getUTCHours() * 60 + t.getUTCMinutes();
-    const wf = DISPAROS[min];
-    if (wf) { ctx.waitUntil(ghDispatch(env, wf)); return; }
-    if (min === SNAPSHOT_MIN) { ctx.waitUntil(takeDailySnapshot(env)); return; }
-    console.warn(`[cron] "${event.cron}" (${t.toISOString()}) no tiene tarea asignada`);
+    const wf = DISPAROS_CRON[String(event.cron || '').trim().replace(/\s+/g, ' ')] || DISPAROS[min];
+    console.log(`[cron] "${event.cron}" (${t.toISOString()}) → ${wf || (min === SNAPSHOT_MIN ? 'snapshot de precios' : 'nada')}`);
+    if (wf) { await ghDispatch(env, wf); return; }
+    if (min === SNAPSHOT_MIN) { await takeDailySnapshot(env); return; }
   },
 };
 
