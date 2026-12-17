@@ -24,12 +24,14 @@
 # USO
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\mail-manana.ps1 -EnvFile <.env>
 #   -Para     a quién (varios con coma); si falta, a la misma casilla que lo manda
+#   -Cco      quiénes lo reciben en copia oculta (varios con coma)
 #   -Forzar   lo manda aunque ya haya salido hoy o esté fuera de horario
 #   -Prueba   lo arma sin mandarlo (queda en %LOCALAPPDATA%\bonos-ar\mail-manana.html)
 # ═══════════════════════════════════════════════════════════════════════════
 param(
   [Parameter(Mandatory = $true)][string]$EnvFile,
   [string]$Para,
+  [string]$Cco,
   [switch]$Forzar,
   [switch]$Prueba
 )
@@ -126,6 +128,7 @@ try {
   $a = @((Join-Path $REPO '.github\scripts\mail-diario.js'), '--servir', $REPO, '--env', $EnvFile,
          '--salida', (Join-Path $DIR 'mail-manana.html'))
   if ($Para) { $a += @('--para', $Para) }
+  if ($Cco) { $a += @('--cco', $Cco) }
   if (-not $Prueba) { $a += '--enviar' }
   $r = Invoke-Paso $node $a 15
   if ($r -ne 0) { Write-Log "  ✗ el mail no salió (código $r)."; exit $r }

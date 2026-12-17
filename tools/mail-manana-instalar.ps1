@@ -16,10 +16,12 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\mail-manana-instalar.ps1 -EnvFile <.env>
 #   -EnvFile  el .env con SMTP_USER y SMTP_PASSWORD. No se copia: la tarea lo lee de ahí.
 #   -Para     a quién (varios con coma); si falta, a la misma casilla que lo manda
+#   -Cco      quiénes lo reciben en copia oculta (varios con coma). Las direcciones
+#             quedan sólo en la tarea programada de esta PC, nunca en el repo.
 #   -Copia    dónde va la copia del repo (por defecto C:\dev\bonos-ar)
 #   -Quitar   borra la tarea; la copia del repo queda
 # ═══════════════════════════════════════════════════════════════════════════
-param([string]$EnvFile, [string]$Para, [string]$Copia = 'C:\dev\bonos-ar', [switch]$Quitar)
+param([string]$EnvFile, [string]$Para, [string]$Cco, [string]$Copia = 'C:\dev\bonos-ar', [switch]$Quitar)
 $ErrorActionPreference = 'Stop'
 
 $TAREA = 'bonos-ar Mail de la mañana'
@@ -75,6 +77,7 @@ Write-Host "Playwright y nodemailer: $DIR"
 $ps1 = Join-Path $Copia 'tools\mail-manana.ps1'
 $argumentos = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ps1`" -EnvFile `"$EnvFile`""
 if ($Para) { $argumentos += " -Para `"$Para`"" }
+if ($Cco) { $argumentos += " -Cco `"$Cco`"" }
 $accion = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument $argumentos -WorkingDirectory $Copia
 $manana = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At '08:20'
 $inicio = New-ScheduledTaskTrigger -AtLogOn -User $YO
