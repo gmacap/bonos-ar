@@ -9675,7 +9675,9 @@ const omitir = (label, motivo) =>
   console.log('\nMonitor NY');
   const mny = await page.evaluate(async () => {
     const espera = ms => new Promise(r => setTimeout(r, ms));
-    const out = {}, traer = mnyTraer, bk = { px: MNY.px, ts: MNY.ts, cred: MNY.cred, credLiq: MNY.credLiq, credTs: MNY.credTs, credErr: MNY.credErr, todos: MNY.todos };
+    const out = {}, traer = mnyTraer, bk = { px: MNY.px, ts: MNY.ts, cred: MNY.cred, credLiq: MNY.credLiq, credTs: MNY.credTs, credErr: MNY.credErr, todos: MNY.todos,
+      f: { ...MNY.f, emis: [...MNY.f.emis] }, tablas: { ...MNY.tablas } };
+    let lsBk = null; try { lsBk = localStorage.getItem('mnyPref'); } catch (e) {}
     const bkFx = { ci: FX.ci, ciHora: FX.ciHora, ciErr: FX.ciErr, vivo: FX.vivo };
     const n2 = v => v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     try {
@@ -9687,7 +9689,7 @@ const omitir = (label, motivo) =>
       MNY.px = new Map([it('AL30', 86000, 86100), it('AL30D', 52.0, 52.1), it('AL30C', 49.2, 49.3),
         it('GD30', 89300, 89400), it('GD30C', 51.1, 51.2), it('GD30D', 54.1, 54.2), it('PRUEB', 0, 104000), it('PRUBC', 49, 50)]
         .map(x => [x.symbol, x]));
-      MNY.ts = Date.now(); MNY.todos = false;
+      MNY.ts = Date.now(); MNY.todos = false; MNY.f = mnyFiltroVacio(); MNY.tablas = { sob: true, prov: true, on: true };
       // El contado (T+0) de la solapa FX, distinto del de 24 hs: va en su fila y no pasa los bonos
       FX.vivo = null; FX.ciErr = null; FX.ciHora = '11:27';
       FX.ci = { al30: { bid: 85000, ask: 85200, c: 85100 }, al30d: { bid: 51.5, ask: 51.7, c: 51.6 }, al30c: { bid: 48.8, ask: 49.0, c: 48.9 } };
@@ -9737,6 +9739,47 @@ const omitir = (label, motivo) =>
       out.sinPx = !pg.querySelector('tbody[data-tk="SINPO"]') && /1 sin precio/.test(pg.querySelector('[data-grupo="on"] .mny-lista-tit').textContent);
       MNY.todos = true; mnyPintar();
       out.sinPx = out.sinPx && !!pg.querySelector('tbody[data-tk="SINPO"].mny-sinpx');
+      // Intercalado por bono: las tres filas de un bono con el mismo fondo y el de al lado con otro
+      // (dos bonos seguidos que no estén bajo el mouse). Y la columna del bono, angosta y fija: 9em, no un
+      // porcentaje que crece con la tabla.
+      const fondo = el => getComputedStyle(el).backgroundColor, tbs = [...pg.querySelectorAll('[data-grupo="sob"] tbody.mny-bono')];
+      let zi = 0; while (zi < tbs.length - 2 && (tbs[zi].matches(':hover') || tbs[zi + 1].matches(':hover'))) zi++;
+      const filasZ = tb => tb ? [...tb.querySelectorAll('td.mny-lib')].map(fondo) : [];
+      const z1 = filasZ(tbs[zi]), z2 = filasZ(tbs[zi + 1]);
+      out.cebra = { z1, z2, bono: Math.round(pg.querySelector('[data-grupo="sob"] thead th').getBoundingClientRect().width),
+        tabla: Math.round(pg.querySelector('[data-grupo="sob"] table').getBoundingClientRect().width), fs: parseFloat(getComputedStyle(pg.querySelector('[data-grupo="sob"] table')).fontSize) };
+      out.cebra.ok = tbs.length >= 2 && z1.length === 3 && new Set(z1).size === 1 && new Set(z2).size === 1 && z1[0] !== z2[0] && Math.abs(out.cebra.bono - 9 * out.cebra.fs) <= 2;
+      // Filtros, para las tres tablas: ticker, emisor y mes de vencimiento
+      const tks = g => [...pg.querySelectorAll(`[data-grupo="${g}"] tbody.mny-bono`)].map(t => t.dataset.tk).join();
+      const fil = out.filtros = {}, m3 = en(3).slice(0, 7);
+      MNY.f = { tk: 'gd30, prueb', emis: [], desde: '', hasta: '' }; mnyPintar();
+      fil.tk = [tks('sob'), tks('prov'), tks('on')];
+      MNY.f = { tk: '', emis: ['Prueba'], desde: '', hasta: '' }; mnyPintar();
+      fil.emi = [tks('sob'), tks('prov'), tks('on'), (pg.querySelector('[data-grupo="on"] .mny-vacio') || {}).textContent, pg.querySelector('#mny-emi .msel-btn').textContent];
+      fil.panel = pg.querySelector('#mny-emi .msel-panel').textContent;
+      MNY.f = { tk: '', emis: [], desde: m3, hasta: m3 }; mnyPintar();
+      fil.vto = [tks('sob'), tks('prov'), tks('on')];
+      // Desde la pantalla: lo que se escribe filtra y queda guardado; Limpiar lo borra todo
+      MNY.f = mnyFiltroVacio(); mnyPintar();
+      const inp = pg.querySelector('.mny-filtros input[data-f="tk"]'), limB = pg.querySelector('.mny-limpiar');
+      inp.value = 'GD30'; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      fil.ui = [tks('sob'), limB.hidden, (JSON.parse(localStorage.getItem('mnyPref') || '{}').f || {}).tk];
+      limB.click();
+      fil.limpio = inp.value === '' && limB.hidden && !mnyFiltrando() && tks('sob').split(',').length === tbs.length;
+      fil.ok = fil.tk.join('|') === 'GD30|PRUEB|' && fil.emi.slice(0, 3).join('|') === '|PRUEB|' && /con estos filtros/.test(fil.emi[3] || '')
+        && /Prueba/.test(fil.emi[4]) && ['Tesoro Nacional', 'Prueba', 'Sin precio'].every(x => fil.panel.includes(x))
+        && fil.vto[1] === '' && fil.vto[2] === 'SINPO' && fil.vto[0].split(',').filter(Boolean).every(t => { const b = GLO_BONDS.find(x => x.ticker === t); return b && b.vencimiento.slice(0, 7) === m3; })
+        && fil.ui.join('|') === 'GD30|false|GD30' && fil.limpio;
+      // Una tabla entera se saca (con la cruz del título) y se vuelve a poner (con su botón), y queda guardado
+      const tab = out.tablas = {}, grupos = () => [...pg.querySelectorAll('.mny-lista')].map(s => s.dataset.grupo).join();
+      pg.querySelector('[data-grupo="prov"] .mny-quitar').click();
+      tab.sin = grupos(); tab.cols = getComputedStyle(pg.querySelector('.mny-cuerpo')).gridTemplateColumns.split(' ').length;
+      tab.boton = pg.querySelector('.mny-tablas [data-g="prov"]').getAttribute('aria-pressed');
+      tab.guardado = (JSON.parse(localStorage.getItem('mnyPref') || '{}').tablas || {}).prov;
+      tab.emi = pg.querySelector('#mny-emi .msel-panel').textContent.includes('Prueba');
+      pg.querySelector('.mny-tablas [data-g="prov"]').click();
+      tab.con = grupos();
+      tab.ok = tab.sin === 'sob,on' && tab.cols === 2 && tab.boton === 'false' && tab.guardado === false && !tab.emi && tab.con === 'sob,prov,on';
       // Para el equipo, con el 24 hs del Trader llegando: T+1 en vivo, y los bonos pasan a cable con
       // ése; el contado sigue siendo el de BYMA, que el vivo de 24 hs no lo toca.
       const eq = BRIEF_EQUIPO, ya = new Date().toISOString();
@@ -9757,7 +9800,10 @@ const omitir = (label, motivo) =>
       MNY.cred = null; MNY.credErr = 'la página de ONs no contestó'; mnyPintar();
       out.caido = /no contestó/.test(pg.querySelector('[data-grupo="prov"] .mny-vacio').textContent) && !!pg.querySelector('tbody[data-tk="GD30"]');
     } catch (e) { out.err = e.message; }
-    finally { mnyTraer = traer; Object.assign(MNY, bk); Object.assign(FX, bkFx); }
+    finally {
+      mnyTraer = traer; Object.assign(MNY, bk); Object.assign(FX, bkFx); MNY.emiFirma = null;
+      try { if (lsBk == null) localStorage.removeItem('mnyPref'); else localStorage.setItem('mnyPref', lsBk); } catch (e) {}
+    }
     // Lo de verdad: provincias y ONs de ley Nueva York desde Crédito USD
     try {
       MNY.credErr = null; MNY.credTs = 0; MNY.credPidiendo = false;
@@ -9776,6 +9822,9 @@ const omitir = (label, motivo) =>
   check(mny.prov && mny.tir && mny.tir.ok, 'Monitor NY: provincias y ONs con el residual y el corrido de Crédito USD, y la TIR al medio de cada libro', JSON.stringify({ prov: mny.prov, tir: mny.tir }));
   check(mny.vivo && mny.vivo.ok, 'Monitor NY: para el equipo, el T+1 en vivo del Trader, y los bonos pasan a cable con ése', JSON.stringify(mny.vivo || mny));
   check(mny.mejorOk && mny.sinPx && mny.caido, 'Monitor NY: resalta la mejor punta, esconde lo que no cotiza y sigue sin Crédito USD', JSON.stringify({ mejor: mny.mejor, sinPx: mny.sinPx, caido: mny.caido }));
+  check(mny.cebra && mny.cebra.ok, 'Monitor NY: los bonos van intercalados (las tres filas de un bono con el mismo fondo, el de al lado con otro) y la columna del bono es angosta, de ancho fijo', JSON.stringify(mny.cebra || mny));
+  check(mny.filtros && mny.filtros.ok, 'Monitor NY: filtros por ticker, emisor y mes de vencimiento, para las tres tablas, que se limpian y quedan guardados', JSON.stringify(mny.filtros || mny));
+  check(mny.tablas && mny.tablas.ok, 'Monitor NY: cada tabla se saca y se vuelve a poner entera, y queda guardado', JSON.stringify(mny.tablas || mny));
   check(mny.cred && mny.cred.ok, 'Monitor NY: Crédito USD manda las provincias y las ONs de ley Nueva York', JSON.stringify(mny.cred || mny.credErr));
 
   // El mail de la mañana enlaza a #liquidez: es donde se lee el comentario del

@@ -384,7 +384,19 @@ tr.run-fuera>td{opacity:.38;}
 .mny-fx-tabla td.mny-fx-uno{vertical-align:middle;padding-bottom:5px;}
 .mny-fx-uno .mny-fx-f{display:block;margin-left:0;}
 .mny-nota{padding:4px 16px 0;}
-.mny-cuerpo{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:8px 16px 12px;}
+.mny-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:8px 16px 0;}
+.mny-f{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;}
+.mny-filtros .cr-l{margin-right:2px;}
+.mny-filtros .cr-srch{padding:3px 8px;font-size:var(--fs11);}
+.mny-filtros .mny-tkq{width:150px;}
+.mny-filtros .mny-mes{width:auto;color-scheme:dark;}
+body.theme-light .mny-filtros .mny-mes{color-scheme:light;}
+.mny-a{color:var(--text3);font-family:var(--mono);font-size:var(--fs11);}
+.mny-limpiar[hidden]{display:none;}
+.mny-filtros .mny-todos{margin-left:auto;}
+.mny-quitar{margin-left:8px;padding:0 4px;background:none;border:0;border-radius:3px;color:var(--text3);font-family:var(--mono);font-size:var(--fs11);line-height:1.2;cursor:pointer;}
+.mny-quitar:hover,.mny-quitar:focus-visible{color:var(--danger);background:var(--surface);}
+.mny-cuerpo{flex:1;min-height:0;display:grid;grid-template-columns:repeat(var(--mny-n,3),minmax(0,560px));gap:12px;padding:8px 16px 12px;}
 .mny-lista{display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid var(--border2);background:var(--surface);}
 .mny-lista-tit{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border2);background:var(--surface2);font-family:var(--mono);font-size:var(--fs12);font-weight:600;letter-spacing:.06em;color:var(--text);cursor:help;}
 .mny-lista-tit span{font-weight:400;letter-spacing:0;color:var(--text3);font-size:var(--fs10);}
@@ -393,9 +405,13 @@ tr.run-fuera>td{opacity:.38;}
 .mny-tabla thead th{position:sticky;top:0;z-index:1;background:var(--surface);box-shadow:inset 0 -2px 0 var(--border);border-bottom:0;padding:6px 10px;text-align:right;font-weight:500;color:var(--text3);font-size:var(--fs10);letter-spacing:.045em;white-space:nowrap;cursor:help;}
 .mny-tabla thead th.mny-izq{text-align:left;}
 .mny-tabla tbody.mny-bono{border-bottom:2px solid var(--border2);}
+/* Intercalado por bono, no por fila: las tres filas de un bono con el mismo fondo. */
+.mny-tabla tbody tr:nth-child(even),.mny-tabla tbody tr:hover{background:transparent;}
+.mny-tabla tbody.mny-bono:nth-of-type(even) td:not(.mny-mejor){background:color-mix(in srgb,var(--text) 12%,var(--surface));}
 .mny-tabla td{padding:3px 10px;height:auto;line-height:1.4;font-size:var(--fs12);text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);overflow:hidden;text-overflow:ellipsis;}
 .mny-tabla td.mny-tk{text-align:left;vertical-align:top;color:var(--accent);font-weight:600;border-right:1px solid var(--border);padding-top:5px;}
 .mny-em{display:block;font-weight:400;color:var(--text3);font-size:var(--fs10);overflow:hidden;text-overflow:ellipsis;}
+.mny-em.mny-em2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;overflow-wrap:break-word;}
 .mny-tabla td.mny-lib{text-align:left;color:var(--text2);font-size:var(--fs10);letter-spacing:.04em;}
 .mny-tabla td.mny-px{color:var(--text);}
 .mny-tabla td.mny-mejor{background:var(--accent-dim);color:var(--accent);font-weight:600;}
@@ -403,7 +419,7 @@ tr.run-fuera>td{opacity:.38;}
 .mny-tabla tbody.mny-bono:hover td:not(.mny-mejor){background:var(--fila-hover);}
 .mny-tabla tbody.mny-sinpx td:not(.mny-tk){color:var(--text3);}
 .mny-vacio{padding:14px 10px;font-family:var(--mono);font-size:var(--fs11);color:var(--text3);}
-@media (max-width:1100px){#page-usd-monitor{overflow-y:auto;}.mny{height:auto;}.mny-cuerpo{grid-template-columns:minmax(0,1fr);}.mny-scroll{overflow:visible;flex:none;}}
+@media (max-width:1100px){#page-usd-monitor{overflow-y:auto;}.mny{height:auto;}.mny-cuerpo{grid-template-columns:minmax(0,560px);}.mny-scroll{overflow:visible;flex:none;}}
 /* Las tasas de cada punta: calculadas, no se editan; las ve quien arma el run. */
 .run-cuerpo.con-tasas{grid-template-columns:repeat(auto-fill,minmax(min(600px,100%),1fr));}
 .run-tabla td.run-tasa{padding:4px 8px 4px 2px;text-align:right;color:var(--info);font-size:var(--fs11);white-space:nowrap;}
@@ -17821,7 +17837,8 @@ function fxCajaRiesgo(dia,e){
 const MNY_REFRESCO_MS=30000;
 const MNY_LIBROS=[['ars','ARS'],['cable','CABLE'],['mep','MEP']];
 const MNY_GRUPOS=[['sob','SOVS','Globales del Tesoro Nacional'],['prov','PROVS','Provincias y Ciudad de Buenos Aires de ley Nueva York'],['on','CORPO LEY NY','ONs de ley Nueva York']];
-var MNY={px:null,ts:0,err:null,cred:null,credLiq:null,credErr:null,credTs:0,credPidiendo:false,pidiendo:false,timer:null,todos:false};
+var MNY={px:null,ts:0,err:null,cred:null,credLiq:null,credErr:null,credTs:0,credPidiendo:false,pidiendo:false,timer:null,todos:false,
+  f:{tk:'',emis:[],desde:'',hasta:''},tablas:{sob:true,prov:true,on:true},prefOk:false,emiOps:[],emiFirma:null};
 function mnyVisible(){
   try{return currentSection==='usd'&&currentUsdTab==='usd-monitor'&&document.visibilityState!=='hidden';}
   catch(e){return false;}
@@ -17833,14 +17850,23 @@ function mnyLiq(){return fmtDate(mnyPlazos().t1);}
 function mnyInit(){
   const pg=document.getElementById('page-usd-monitor');
   if(!pg)return;
+  if(!MNY.prefOk)mnyCargarPref();
   if(!pg.querySelector('.mny-cuerpo')){
     pg.innerHTML=`<div class="mny"><div class="run-cab mny-cab"><span class="pane-title">Monitor NY</span>
       <span class="run-nota mny-estado"></span>
-      <label class="run-nota mny-todos" title="Los bonos que no tienen puntas en ninguno de los tres libros"><input type="checkbox" onchange="MNY.todos=this.checked;mnyPintar()"> ver los que no cotizan</label>
       <button type="button" class="btn" onclick="mnyTraer(true)" title="Vuelve a pedir los precios a data912 y el dólar de contado (a BYMA y, para el equipo, al Trader de la mesa)">↻ Actualizar</button></div>
       <div class="mny-fx" aria-label="Dólar"></div>
       <div class="run-nota mny-nota">Limpio, cada 100 de residual y en cable, como en Nueva York. Los precios son de 24 hs: pesos y MEP pasan a cable con el dólar de T+1, el bid con el offer y el offer con el bid. TIR al medio de las dos puntas. Resaltado: el mejor bid y el mejor offer del bono.</div>
+      <div class="mny-filtros" role="group" aria-label="Filtros del monitor">
+        <span class="cr-g mny-tablas" role="group" aria-label="Tablas"><span class="cr-l">Tablas</span>${MNY_GRUPOS.map(([g,nom,tit])=>`<button type="button" class="cr-b on" data-g="${g}" aria-pressed="true" title="${tit}: sacala o ponela" onclick="mnyTabla('${g}')">${nom}</button>`).join('')}</span>
+        <label class="mny-f"><span class="cr-l">Ticker</span><input type="search" class="cr-srch mny-tkq" data-f="tk" placeholder="GD30, BA37…" autocomplete="off" spellcheck="false" oninput="mnyFiltro('tk',this.value)" title="Uno o varios, separados por espacio o coma: los bonos cuyo ticker los contenga"></label>
+        <span class="mny-f"><span class="cr-l">Emisor</span><span id="mny-emi"></span></span>
+        <span class="mny-f"><span class="cr-l">Vence</span><input type="month" class="cr-srch mny-mes" data-f="desde" aria-label="Vence desde (mes)" title="Desde este mes, inclusive" onchange="mnyFiltro('desde',this.value)"><span class="mny-a">a</span><input type="month" class="cr-srch mny-mes" data-f="hasta" aria-label="Vence hasta (mes)" title="Hasta este mes, inclusive" onchange="mnyFiltro('hasta',this.value)"></span>
+        <button type="button" class="cr-chip-clr mny-limpiar" onclick="mnyLimpiar()" hidden>✕ Limpiar filtros</button>
+        <label class="run-nota mny-todos" title="Los bonos que no tienen puntas en ninguno de los tres libros"><input type="checkbox" onchange="MNY.todos=this.checked;mnyPintar()"> ver los que no cotizan</label>
+      </div>
       <div class="mny-cuerpo"></div></div>`;
+    pg.querySelectorAll('.mny-filtros input[data-f]').forEach(x=>{x.value=MNY.f[x.dataset.f]||'';});
   }
   try{if(!GLO_BONDS.length)gloLoad();}catch(e){}
   rpTraer().then(()=>mnyPintar()).catch(()=>{});
@@ -17951,7 +17977,12 @@ function mnyPintar(){
       +(MNY.err?` · ⚠ ${MNY.err}`:'');
   }
   const B=mnyBonos(liq);
-  cu.innerHTML=MNY_GRUPOS.map(([g,nom,tit])=>mnyLista(g,nom,tit,B[g],px,fx,liq,e)).join('');
+  mnyPintarFiltros(pg,B);
+  // Sólo las tablas que están puestas, y la grilla con tantas columnas como tablas
+  const vis=MNY_GRUPOS.filter(([g])=>MNY.tablas[g]!==false);
+  cu.style.setProperty('--mny-n',Math.max(1,vis.length));
+  cu.innerHTML=vis.length?vis.map(([g,nom,tit])=>mnyLista(g,nom,tit,B[g],px,fx,liq,e)).join('')
+    :'<div class="mny-vacio">No hay tablas a la vista: ponelas arriba, en Tablas.</div>';
 }
 // El dólar en dos líneas, T+0 y T+1, como en la solapa FX: MEP, cable y canje con sus puntas; al
 // costado, el spot y el riesgo país. T+1 es, para el equipo, el de 24 hs en vivo del Trader; si
@@ -17992,9 +18023,10 @@ function mnyPintarFx(el,fx1,e){
 }
 // Una lista: cada bono en un bloque de tres filas (ARS, cable y MEP) con bid, offer y TIR.
 function mnyLista(g,nom,tit,bonos,px,fx,liq,e){
-  let sinPx=0,n=0,h='';
+  let sinPx=0,n=0,fuera=0,h='';
   const nOrig=v=>v==null?'—':v.toLocaleString('es-AR',{maximumFractionDigits:v>=1000?0:4});
   for(const b of bonos){
+    if(!mnyPasa(b,g)){fuera++;continue;}
     const libs=MNY_LIBROS.map(([k,lab])=>{
       const sym=b.simbolos&&b.simbolos[k]||null,lim=mnyLimpio(sym&&px?px.get(sym):null,k,fx,b);
       return{k,lab,sym,lim,tir:mnyTir(b,lim,liq)};
@@ -18011,7 +18043,7 @@ function mnyLista(g,nom,tit,bonos,px,fx,liq,e){
       const globo=(lado,p,dv,v)=>p==null?'':`${l.sym} ${lado} ${nOrig(p)}`+(l.k==='cable'?'':` / ${dvTxt} ${dv!=null?mnyN(dv,l.k==='ars'?2:4):'—'}`)
         +` → ${mnyN(v)} limpio cada 100 de residual`;
       h+=`<tr data-lib="${l.k}">`
-        +(i===0?`<td class="mny-tk" rowspan="3" title="${e(ftk)}">${e(b.ticker)}${b.emisor?`<span class="mny-em">${e(b.emisor)}</span>`:''}<span class="mny-em">${e(bopFmtDateDisp(b.venc))}</span></td>`:'')
+        +(i===0?`<td class="mny-tk" rowspan="3" title="${e(ftk)}">${e(b.ticker)}${b.emisor?`<span class="mny-em mny-em2">${e(b.emisor)}</span>`:''}<span class="mny-em">${e(bopFmtDateDisp(b.venc))}</span></td>`:'')
         +`<td class="mny-lib" title="${e(l.sym?'data912: '+l.sym:'Sin símbolo: cargalo en Equivalencias')}">${l.lab}</td>`
         +`<td class="mny-px${L.bid!=null&&L.bid===mb?' mny-mejor':''}" title="${e(globo('bid',L.pxBid,L.dvBid,L.bid))}">${mnyN(L.bid)}</td>`
         +`<td class="mny-px${L.ask!=null&&L.ask===ma?' mny-mejor':''}" title="${e(globo('offer',L.pxAsk,L.dvAsk,L.ask))}">${mnyN(L.ask)}</td>`
@@ -18022,15 +18054,95 @@ function mnyLista(g,nom,tit,bonos,px,fx,liq,e){
   let vacio='';
   if(g!=='sob'&&!MNY.cred)vacio=MNY.credErr?'Sin los bonos de Crédito USD: '+MNY.credErr:'Trayendo los bonos de Crédito USD…';
   else if(!bonos.length)vacio=g==='sob'?'No hay Globales en la calculadora':'No hay bonos';
+  else if(fuera===bonos.length)vacio='Ninguno con estos filtros';
   else if(!n)vacio=px?'Ninguno tiene puntas ahora':'Trayendo precios…';
-  const thead=`<colgroup><col style="width:31%"><col style="width:13%"><col style="width:20%"><col style="width:20%"><col style="width:16%"></colgroup>`
+  // El bono y el libro, angostos y fijos (en em, para que sigan a la letra); el resto, para los precios
+  const thead=`<colgroup><col style="width:9em"><col style="width:4.75em"><col><col><col></colgroup>`
     +`<thead><tr><th class="mny-izq">Bono</th><th class="mny-izq">Libro</th>`
     +`<th title="${e('Clean cable, cada 100 de residual. Pesos: bid / offer del cable. MEP: bid / (1 + offer del canje)')}">Bid</th>`
     +`<th title="${e('Clean cable, cada 100 de residual. Pesos: offer / bid del cable. MEP: offer / (1 + bid del canje)')}">Offer</th>`
     +`<th title="${e('TIR al medio de las dos puntas de ese libro, a la liquidación de 24 hs. Anual efectiva, ACT/365, como en las calculadoras')}">TIR</th></tr></thead>`;
-  const cuenta=`${n} ${n===1?'bono':'bonos'}`+(sinPx&&!MNY.todos?` · ${sinPx} sin precio`:'');
-  return`<section class="mny-lista" data-grupo="${g}" aria-label="${e(nom)}"><div class="mny-lista-tit" title="${e(tit)}">${nom}<span>${cuenta}</span></div>`
+  const cuenta=`${n} ${n===1?'bono':'bonos'}`+(fuera?` · ${fuera} fuera del filtro`:'')+(sinPx&&!MNY.todos?` · ${sinPx} sin precio`:'');
+  const quitar=`<button type="button" class="mny-quitar" onclick="mnyTabla('${g}',false)" title="Sacar esta tabla. Se vuelve a poner arriba, en Tablas" aria-label="Sacar ${e(nom)}">✕</button>`;
+  return`<section class="mny-lista" data-grupo="${g}" aria-label="${e(nom)}"><div class="mny-lista-tit" title="${e(tit)}">${nom}<span>${cuenta}${quitar}</span></div>`
     +`<div class="mny-scroll"><table class="mny-tabla">${thead}${h}</table>${vacio?`<div class="mny-vacio">${e(vacio)}</div>`:''}</div></section>`;
+}
+
+// Filtros y tablas del monitor. Los filtros valen para las tres tablas: ticker (uno o varios,
+// separados por espacio o coma: los bonos cuyo ticker los contenga), emisor (los Globales son del
+// Tesoro Nacional) y mes de vencimiento, desde y hasta, inclusive. Cada tabla se saca y se pone
+// entera. Filtros y tablas quedan guardados en el navegador (mnyPref).
+const MNY_LS='mnyPref';
+function mnyFiltroVacio(){return{tk:'',emis:[],desde:'',hasta:''};}
+function mnyCargarPref(){
+  MNY.prefOk=true;
+  try{
+    const p=JSON.parse(localStorage.getItem(MNY_LS)||'null');
+    if(!p||typeof p!=='object')return;
+    if(p.tablas&&typeof p.tablas==='object')MNY_GRUPOS.forEach(([g])=>{if(typeof p.tablas[g]==='boolean')MNY.tablas[g]=p.tablas[g];});
+    const f=p.f||{},mes=v=>typeof v==='string'&&/^\d{4}-\d{2}$/.test(v)?v:'';
+    MNY.f={tk:typeof f.tk==='string'?f.tk.slice(0,80):'',emis:Array.isArray(f.emis)?f.emis.filter(x=>typeof x==='string').slice(0,200):[],
+      desde:mes(f.desde),hasta:mes(f.hasta)};
+  }catch(e){}
+}
+function mnyGuardarPref(){try{localStorage.setItem(MNY_LS,JSON.stringify({tablas:MNY.tablas,f:MNY.f}));}catch(e){}}
+function mnyEmisor(b,g){return g==='sob'?'Tesoro Nacional':(b.emisor||'Sin emisor');}
+function mnyFiltrando(){const f=MNY.f;return!!(f.tk.trim()||f.emis.length||f.desde||f.hasta);}
+function mnyPasa(b,g){
+  const f=MNY.f,tks=f.tk.toUpperCase().split(/[\s,;]+/).filter(Boolean);
+  if(tks.length&&!tks.some(t=>String(b.ticker||'').toUpperCase().includes(t)))return false;
+  if(f.emis.length&&!f.emis.includes(mnyEmisor(b,g)))return false;
+  const m=String(b.venc||'').slice(0,7);
+  if(f.desde&&m<f.desde)return false;
+  if(f.hasta&&m>f.hasta)return false;
+  return true;
+}
+function mnyFiltro(k,v){
+  if(!(k in MNY.f)||k==='emis')return;
+  MNY.f[k]=k==='tk'?String(v||'').slice(0,80):/^\d{4}-\d{2}$/.test(v||'')?v:'';
+  mnyGuardarPref();mnyPintar();
+}
+function mnyEmi(i,on){
+  const k=MNY.emiOps[i];
+  if(k==null)return;
+  const s=new Set(MNY.f.emis);
+  if(on)s.add(k);else s.delete(k);
+  MNY.f.emis=[...s];mnyGuardarPref();mnyPintar();
+}
+function mnyEmiTodos(){MNY.f.emis=[];mnyGuardarPref();mnyPintar();}
+function mnyLimpiar(){
+  MNY.f=mnyFiltroVacio();
+  const pg=document.getElementById('page-usd-monitor');
+  if(pg)pg.querySelectorAll('.mny-filtros input[data-f]').forEach(x=>{x.value='';});
+  mnyGuardarPref();mnyPintar();
+}
+function mnyTabla(g,on){
+  if(!(g in MNY.tablas))return;
+  MNY.tablas[g]=on==null?!MNY.tablas[g]:!!on;
+  mnyGuardarPref();mnyPintar();
+}
+// La fila de filtros: los botones de las tablas, el botón de limpiar y el desplegable de
+// emisores, agrupados por tabla (sólo las que están puestas) y con cuántos bonos tiene cada uno.
+// El desplegable se repinta sólo si cambia: el monitor se repinta cada segundo con el dólar en
+// vivo, y repintarlo en medio de un clic lo perdería.
+function mnyPintarFiltros(pg,B){
+  pg.querySelectorAll('.mny-tablas [data-g]').forEach(bt=>{const on=MNY.tablas[bt.dataset.g]!==false;bt.classList.toggle('on',on);bt.setAttribute('aria-pressed',on?'true':'false');});
+  const lim=pg.querySelector('.mny-limpiar');
+  if(lim)lim.hidden=!mnyFiltrando();
+  const ops=[],hay=new Set(),idx=k=>{let i=ops.indexOf(k);if(i<0){i=ops.length;ops.push(k);}return i;};
+  const grupos=MNY_GRUPOS.filter(([g])=>MNY.tablas[g]!==false).map(([g,nom])=>{
+    const cnt=new Map();
+    (B[g]||[]).forEach(b=>{const k=mnyEmisor(b,g);cnt.set(k,(cnt.get(k)||0)+1);});
+    return{l:nom,items:[...cnt].sort((a,b)=>a[0].localeCompare(b[0],'es')).map(([k,n])=>{hay.add(k);return{l:k,on:MNY.f.emis.includes(k),fn:`mnyEmi(${idx(k)},this.checked)`,nota:String(n)};})};
+  });
+  // Los elegidos que hoy no tienen bonos (o que son de una tabla sacada), para poder destildarlos
+  const viejos=MNY.f.emis.filter(k=>!hay.has(k));
+  if(viejos.length)grupos.push({l:'Elegidos, sin bonos a la vista',items:viejos.map(k=>({l:k,on:true,fn:`mnyEmi(${idx(k)},this.checked)`}))});
+  const s=MNY.f.emis,res=!s.length?'Todos':s.length===1?s[0]:s.length+' elegidos';
+  const firma=JSON.stringify([res,grupos]);
+  if(firma===MNY.emiFirma&&pg.querySelector('#mny-emi .msel-btn'))return;
+  MNY.emiFirma=firma;MNY.emiOps=ops;
+  mselPintar('mny-emi',{titulo:betrEsc(res),acciones:[{l:'Todos',fn:'mnyEmiTodos()'}],vacio:'Trayendo los emisores…',grupos});
 }
 
 // ══ TAB EN LAS TABLAS DE LAS CALCULADORAS ══
