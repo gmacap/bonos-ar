@@ -1,5 +1,5 @@
 {
- "generado": "2026-12-16T05:06:16+00:00",
+ "generado": "2026-12-17T01:53:49+00:00",
  "fuente": "MAE · REPO en pesos a un día: volumen (millones de $) y tasa promedio ponderada, con y sin el BCRA; caución en pesos a un día hábil: tasa promedio ponderada y monto (millones de $)",
  "columnas": ["fecha", "volumen", "tasa", "tasaSinBCRA", "caucion", "montoCaucion"],
  "ruedas": [
@@ -230,6 +230,7 @@
   ["2026-12-09", 2688838.677, 22.19, 23.99, 23.8267, 2562161.526],
   ["2026-12-10", 2942052.719, 22.56, 24.51, 24.1692, 2587141.045],
   ["2026-12-14", 3416236.026, 23.32, 24.62, 24.2176, 2301991.122],
-  ["2026-12-15", 3785767.936, 23.13, 24.72, 23.9558, 2247359.946]
+  ["2026-12-15", 3785767.936, 23.13, 24.72, 23.9558, 2247359.946],
+  ["2026-12-16", 4100689.545, 23.03, 24.65, 23.4444, 2219322.446]
  ]
 }
