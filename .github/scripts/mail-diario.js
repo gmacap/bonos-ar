@@ -19,7 +19,9 @@
 //     MAIL_DE. El servidor de Microsoft con contraseña (SMTP AUTH) no sirve: lo apaga
 //     por defecto desde fines de 2026.
 // MAIL_PARA o --para es quién lo recibe, varios con coma; si falta, la misma casilla
-// que lo manda. Si hay credenciales de los dos, va por Gmail.
+// que lo manda. MAIL_CCO o --cco, los que lo reciben en copia oculta: no se ven
+// entre ellos ni pueden responder a todos (17/12/2026, al sumar al equipo). Si
+// hay credenciales de los dos, va por Gmail.
 //
 // Sale todos los días desde la PC, con la tarea programada que instala
 // tools/mail-manana-instalar.ps1 (ver tools/mail-manana.ps1): los horarios de GitHub
@@ -60,7 +62,7 @@ const SALIDA = opt('salida', null);
 // quedan acá: no van al entorno, que heredaría Chromium.
 const MAIL = (() => {
   const e = process.env;
-  const m = { de: e.MAIL_DE, pass: e.GMAIL_APP_PASSWORD, para: opt('para', e.MAIL_PARA), host: e.SMTP_HOST, port: e.SMTP_PORT };
+  const m = { de: e.MAIL_DE, pass: e.GMAIL_APP_PASSWORD, para: opt('para', e.MAIL_PARA), cco: opt('cco', e.MAIL_CCO), host: e.SMTP_HOST, port: e.SMTP_PORT };
   const archivo = opt('env', null);
   if (archivo) {
     let texto;
@@ -343,7 +345,12 @@ ${ferTxt ? bloque('Feriados que vienen', '', `<div style="font-family:${SANS};fo
 }
 
 // ── El envío ────────────────────────────────────────────────────────────────
-const destinatarios = () => (MAIL.para || MAIL.de).split(/[,;]/).map(s => s.trim()).filter(Boolean);
+const lista = s => String(s || '').split(/[,;]/).map(x => x.trim()).filter(Boolean);
+const destinatarios = () => lista(MAIL.para || MAIL.de);
+const ocultos = () => lista(MAIL.cco);
+// Cuántos, nunca quiénes: el log queda en la PC, pero las direcciones no tienen
+// por qué andar en ningún archivo.
+const aQuienes = () => `${destinatarios().length} en Para${ocultos().length ? ` y ${ocultos().length} en copia oculta` : ''}`;
 
 // Gmail por SMTP, con nodemailer (el workflow lo instala junto con playwright).
 async function enviarGmail(html, asunto) {
@@ -357,7 +364,7 @@ async function enviarGmail(html, asunto) {
   const t = nodemailer.createTransport({ host: MAIL.host || 'smtp.gmail.com', port, secure: port === 465, requireTLS: port !== 465,
     auth: { user: MAIL.de, pass: MAIL.pass.replace(/\s+/g, '') } });
   try {
-    await t.sendMail({ from: { name: 'bonos-ar', address: MAIL.de }, to: destinatarios(), subject: asunto, html });
+    await t.sendMail({ from: { name: 'bonos-ar', address: MAIL.de }, to: destinatarios(), ...(ocultos().length ? { bcc: ocultos() } : {}), subject: asunto, html });
   } catch (e) {
     // 535 / 534: la contraseña de aplicación no vale o falta la verificación en dos pasos.
     throw new Error(`Gmail no mandó el mail: ${e.responseCode || ''} ${String(e.response || e.message).split('\n')[0]}`);
@@ -379,6 +386,7 @@ async function enviarGraph(html, asunto) {
     body: JSON.stringify({ saveToSentItems: true, message: {
       subject: asunto, body: { contentType: 'HTML', content: html },
       toRecipients: destinatarios().map(address => ({ emailAddress: { address } })),
+      bccRecipients: ocultos().map(address => ({ emailAddress: { address } })),
     } }),
   });
   if (r2.status !== 202) {
@@ -408,7 +416,7 @@ async function enviarGraph(html, asunto) {
       ...(MAIL.de ? [] : ['la casilla que lo manda (MAIL_DE, o SMTP_USER en --env)'])];
     if (faltan.length) throw new Error(`No se mandó: falta ${faltan.join(' y ')}.`);
     if (gmail) await enviarGmail(html, asunto); else await enviarGraph(html, asunto);
-    console.log(`  ✓ mandado por ${gmail ? 'Gmail' : 'Microsoft 365'}`);
+    console.log(`  ✓ mandado por ${gmail ? 'Gmail' : 'Microsoft 365'}, ${aQuienes()}`);
   } finally {
     if (servidor) { servidor.srv.closeAllConnections(); servidor.srv.close(); }
   }
