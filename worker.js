@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 // royal-resonance-d470  —  worker.js
-// Rutas: /mae · /byma · /brief (POST) · /t0 (POST) · /test-snapshot (POST) · BCRA proxy (default)
+// Rutas: /mae · /byma · /brief (POST) · /t0 (POST) · /test-snapshot (POST) · /version · BCRA proxy (default)
 //        scheduled crons (lunes a viernes): 17:20 y 18/19/20 ART disparan
 //        workflows de GitHub (ver DISPAROS)
 //
@@ -50,6 +50,11 @@
 // corrida de las 17:20 falla, el cierre queda con precio de las 17:15 y TIR de
 // otro momento. La ruta queda por /test-snapshot.
 // ═══════════════════════════════════════════════════════════════════════════════
+
+// Qué versión está publicada. El Worker se pega a mano en Cloudflare y desde
+// afuera no hay otra forma de saber si el último pegado quedó: GET /version.
+// Cambiarla cada vez que se toca este archivo.
+const VERSION = '2026-12-17 · disparos que fallan a la vista';
 
 // Devuelve 'YYYY-MM-DD' en hora argentina (UTC-3, sin DST)
 function todayAR() {
@@ -323,6 +328,9 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     const url = new URL(request.url);
+
+    if (url.pathname === '/version')
+      return new Response(JSON.stringify({ version: VERSION }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors } });
 
     // ── Snapshot manual ────────────────────────────────────────────────────────
     // Escribe con SERVICE_ROLE (saltea RLS) → exige token compartido.
