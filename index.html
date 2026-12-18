@@ -383,7 +383,12 @@ tr.run-fuera>td{opacity:.38;}
 .mny-fx-tabla .mny-fx-sep{border-left:1px solid var(--border2);}
 .mny-fx-tabla td.mny-fx-uno{vertical-align:middle;padding-bottom:5px;}
 .mny-fx-uno .mny-fx-f{display:block;margin-left:0;}
-.mny-nota{padding:4px 16px 0;}
+.mny-cab .pane-title{margin-right:0;}
+.mny-ayuda{position:relative;display:inline-flex;align-self:center;margin-right:auto;}
+.mny-ayuda-b{width:18px;height:18px;padding:0;border-radius:50%;border:1px solid var(--border2);background:transparent;color:var(--text3);font-family:var(--mono);font-size:var(--fs11);font-weight:600;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:help;}
+.mny-ayuda:hover .mny-ayuda-b,.mny-ayuda:focus-within .mny-ayuda-b{color:var(--text);border-color:var(--text3);}
+.mny-ayuda-txt{position:absolute;top:calc(100% + 6px);left:0;z-index:40;width:max-content;max-width:min(440px,calc(100vw - 48px));padding:8px 11px;background:var(--surface);border:1px solid var(--border2);border-radius:4px;box-shadow:0 10px 26px rgba(0,0,0,.35);font-size:var(--fs11);line-height:1.5;color:var(--text2);white-space:normal;visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;pointer-events:none;}
+.mny-ayuda:hover .mny-ayuda-txt,.mny-ayuda:focus-within .mny-ayuda-txt{visibility:visible;opacity:1;}
 .mny-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:8px 16px 0;}
 .mny-f{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;}
 .mny-filtros .cr-l{margin-right:2px;}
@@ -420,6 +425,8 @@ body.theme-light .mny-filtros .mny-mes{color-scheme:light;}
 .mny-tabla tbody.mny-sinpx td:not(.mny-tk){color:var(--text3);}
 .mny-vacio{padding:14px 10px;font-family:var(--mono);font-size:var(--fs11);color:var(--text3);}
 @media (max-width:1100px){#page-usd-monitor{overflow-y:auto;}.mny{height:auto;}.mny-cuerpo{grid-template-columns:minmax(0,1fr);}.mny-scroll{overflow:visible;flex:none;}}
+/* En el celular, la explicación del ? va de borde a borde, bajo el título, para que no se salga de la pantalla */
+@media (max-width:600px){.mny-cab{position:relative;}.mny-ayuda{position:static;}.mny-ayuda-txt{top:36px;left:16px;right:16px;width:auto;max-width:none;}}
 /* Las tasas de cada punta: calculadas, no se editan; las ve quien arma el run. */
 .run-cuerpo.con-tasas{grid-template-columns:repeat(auto-fill,minmax(min(600px,100%),1fr));}
 .run-tabla td.run-tasa{padding:4px 8px 4px 2px;text-align:right;color:var(--info);font-size:var(--fs11);white-space:nowrap;}
@@ -17853,10 +17860,10 @@ function mnyInit(){
   if(!MNY.prefOk)mnyCargarPref();
   if(!pg.querySelector('.mny-cuerpo')){
     pg.innerHTML=`<div class="mny"><div class="run-cab mny-cab"><span class="pane-title">Monitor NY</span>
+      <span class="mny-ayuda"><button type="button" class="mny-ayuda-b" aria-label="Cómo se calcula" aria-describedby="mny-ayuda-txt">?</button><span class="run-nota mny-ayuda-txt" id="mny-ayuda-txt" role="tooltip">Limpio, cada 100 de residual y en cable, como en Nueva York. Los precios son de 24 hs: pesos y MEP pasan a cable con el dólar de T+1, el bid con el offer y el offer con el bid. TIR al medio de las dos puntas. Resaltado: el mejor bid y el mejor offer del bono.</span></span>
       <span class="run-nota mny-estado"></span>
       <button type="button" class="btn" onclick="mnyTraer(true)" title="Vuelve a pedir los precios a data912 y el dólar de contado (a BYMA y, para el equipo, al Trader de la mesa)">↻ Actualizar</button></div>
       <div class="mny-fx" aria-label="Dólar"></div>
-      <div class="run-nota mny-nota">Limpio, cada 100 de residual y en cable, como en Nueva York. Los precios son de 24 hs: pesos y MEP pasan a cable con el dólar de T+1, el bid con el offer y el offer con el bid. TIR al medio de las dos puntas. Resaltado: el mejor bid y el mejor offer del bono.</div>
       <div class="mny-filtros" role="group" aria-label="Filtros del monitor">
         <span class="cr-g mny-tablas" role="group" aria-label="Tablas"><span class="cr-l">Tablas</span>${MNY_GRUPOS.map(([g,nom,tit])=>`<button type="button" class="cr-b on" data-g="${g}" aria-pressed="true" title="${tit}: sacala o ponela" onclick="mnyTabla('${g}')">${nom}</button>`).join('')}</span>
         <label class="mny-f"><span class="cr-l">Ticker</span><input type="search" class="cr-srch mny-tkq" data-f="tk" placeholder="GD30, BA37…" autocomplete="off" spellcheck="false" oninput="mnyFiltro('tk',this.value)" title="Uno o varios, separados por espacio o coma: los bonos cuyo ticker los contenga"></label>
@@ -18006,15 +18013,15 @@ function mnyPintarFx(el,fx1,e){
   const par=(k,p,f)=>`<td data-fx="${k}"><b>${f(p.bid)}</b><span class="mny-fx-s">/</span><b>${f(p.ask)}</b></td>`;
   const vacio=fx=>[fx.mep,fx.ccl,fx.canje].every(p=>p.bid==null&&p.ask==null);
   const fila=(k,fx,d,marca,tit,extra)=>`<tr data-plazo="${k}"${vacio(fx)?' class="mny-fx-vacio"':''} title="${e(tit)}"><th>T+${k}<span class="mny-fx-f">${e(dia(d))}</span>${marca}</th>`
-    +par('mep',fx.mep,n)+par('cable',fx.ccl,n)+par('canje',fx.canje,pc)+(extra||'')+'</tr>';
+    +par('cable',fx.ccl,n)+par('mep',fx.mep,n)+par('canje',fx.canje,pc)+(extra||'')+'</tr>';
   const spTit='Mayorista del MAE (UST$T), último operado'+(sp&&sp.hora?' a las '+sp.hora:'')+(sp24?'. Hoy el MAE no operó el de contado: va el de 24 hs':'');
   const rpTit='EMBI de JP Morgan'+(u?', cierre del '+cantFec(u.f):'');
   const uno=`<td rowspan="2" class="mny-fx-uno mny-fx-sep" data-fx="spot" title="${e(spTit)}"><b>${sp?n(sp.valor):'—'}</b><span class="mny-fx-f">${sp?(sp24?'T+1':'T+0')+(sp.hora?' · '+e(sp.hora):''):'MAE'}</span></td>`
     +`<td rowspan="2" class="mny-fx-uno" data-fx="riesgo" title="${e(rpTit)}"><b>${u?mnyN(u.v,0)+' pb':'—'}</b><span class="mny-fx-f">${u?'cierre '+e(cantFec(u.f)):'EMBI'}</span></td>`;
   const th=(t,tit,c)=>`<th${c?` class="${c}"`:''} title="${e(tit)}">${t}</th>`;
   el.innerHTML=`<table class="mny-fx-tabla"><thead><tr><th></th>`
-    +th('MEP','AL30 / AL30D · bid = AL30 bid / AL30D offer · offer = AL30 offer / AL30D bid')
     +th('CABLE','AL30 / AL30C · bid = AL30 bid / AL30C offer · offer = AL30 offer / AL30C bid. Los precios en pesos pasan a cable con el de T+1: el bid con el offer y el offer con el bid')
+    +th('MEP','AL30 / AL30D · bid = AL30 bid / AL30D offer · offer = AL30 offer / AL30D bid')
     +th('CANJE','AL30D / AL30C − 1, directo entre los dos dólares · bid = AL30D bid / AL30C offer − 1 · offer = AL30D offer / AL30C bid − 1. Los precios MEP pasan a cable con el de T+1: el bid con el offer y el offer con el bid')
     +th('SPOT',spTit,'mny-fx-sep')+th('RIESGO PAÍS',rpTit)+`</tr></thead><tbody>`
     +fila(0,fx0,t0,marca0,'Liquida el '+dia(t0)+'. '+de0,uno)

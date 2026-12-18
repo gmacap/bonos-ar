@@ -9749,6 +9749,14 @@ const omitir = (label, motivo) =>
       out.cebra = { z1, z2, bono: Math.round(pg.querySelector('[data-grupo="sob"] thead th').getBoundingClientRect().width),
         tabla: Math.round(pg.querySelector('[data-grupo="sob"] table').getBoundingClientRect().width), fs: parseFloat(getComputedStyle(pg.querySelector('[data-grupo="sob"] table')).fontSize) };
       out.cebra.ok = tbs.length >= 2 && z1.length === 3 && new Set(z1).size === 1 && new Set(z2).size === 1 && z1[0] !== z2[0] && Math.abs(out.cebra.bono - 9 * out.cebra.fs) <= 2;
+      // El dólar en orden cable, MEP y canje; la explicación, detrás del ? hasta que se pasa por arriba
+      const colsFx = k => [...pg.querySelectorAll(`.mny-fx tr[data-plazo="${k}"] td[data-fx]`)].map(x => x.dataset.fx).slice(0, 3).join();
+      const ayT = pg.querySelector('.mny-ayuda-txt'), ayB = pg.querySelector('.mny-ayuda-b'), ayVis = () => ayT ? getComputedStyle(ayT).visibility : null;
+      const ay = out.ayuda = { th: [...pg.querySelectorAll('.mny-fx thead th')].map(x => x.textContent).join('|'), t0: colsFx(0), t1: colsFx(1),
+        nota: !!pg.querySelector('.mny-nota'), texto: !!(ayT && /cada 100 de residual/.test(ayT.textContent) && /mejor offer/.test(ayT.textContent)), quieta: ayVis() };
+      if (ayB) { ayB.focus(); await new Promise(r => setTimeout(r, 250)); ay.foco = ayVis(); ayB.blur(); }
+      ay.ok = ay.th === '|CABLE|MEP|CANJE|SPOT|RIESGO PAÍS' && ay.t0 === 'cable,mep,canje' && ay.t1 === 'cable,mep,canje'
+        && !ay.nota && ay.texto && ay.quieta === 'hidden' && ay.foco === 'visible';
       // Filtros, para las tres tablas: ticker, emisor y mes de vencimiento
       const tks = g => [...pg.querySelectorAll(`[data-grupo="${g}"] tbody.mny-bono`)].map(t => t.dataset.tk).join();
       const fil = out.filtros = {}, m3 = en(3).slice(0, 7);
@@ -9823,6 +9831,7 @@ const omitir = (label, motivo) =>
   check(mny.vivo && mny.vivo.ok, 'Monitor NY: para el equipo, el T+1 en vivo del Trader, y los bonos pasan a cable con ése', JSON.stringify(mny.vivo || mny));
   check(mny.mejorOk && mny.sinPx && mny.caido, 'Monitor NY: resalta la mejor punta, esconde lo que no cotiza y sigue sin Crédito USD', JSON.stringify({ mejor: mny.mejor, sinPx: mny.sinPx, caido: mny.caido }));
   check(mny.cebra && mny.cebra.ok, 'Monitor NY: los bonos van intercalados (las tres filas de un bono con el mismo fondo, el de al lado con otro) y la columna del bono es angosta, de ancho fijo', JSON.stringify(mny.cebra || mny));
+  check(mny.ayuda && mny.ayuda.ok, 'Monitor NY: el dólar en orden cable, MEP y canje, y la explicación detrás del ?, que se abre al pasar por arriba', JSON.stringify(mny.ayuda || mny));
   check(mny.filtros && mny.filtros.ok, 'Monitor NY: filtros por ticker, emisor y mes de vencimiento, para las tres tablas, que se limpian y quedan guardados', JSON.stringify(mny.filtros || mny));
   check(mny.tablas && mny.tablas.ok, 'Monitor NY: cada tabla se saca y se vuelve a poner entera, y queda guardado', JSON.stringify(mny.tablas || mny));
   check(mny.cred && mny.cred.ok, 'Monitor NY: Crédito USD manda las provincias y las ONs de ley Nueva York', JSON.stringify(mny.cred || mny.credErr));
