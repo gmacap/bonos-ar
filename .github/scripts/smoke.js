@@ -6537,7 +6537,7 @@ const omitir = (label, motivo) =>
   }
 
   // Riesgo: la cartera de la mesa, la misma desde las dos secciones, y la
-  // cobertura de mínima varianza con la historia de precios.
+  // cobertura de mínima varianza, las dos con la historia de tasas.
   console.log('\nRiesgo');
   const rg = await page.evaluate(async () => {
     const out = {};
@@ -6547,23 +6547,31 @@ const omitir = (label, motivo) =>
     const fechas = Array.from({ length: 100 }, (_, i) => '2026-' + String(1 + Math.floor(i / 28)).padStart(2, '0') + '-' + String(1 + i % 28).padStart(2, '0'));
     const ruido = i => Math.sin(i * 1.7) + 0.5 * Math.cos(i * 0.31);
     const serie = f => new Map(fechas.map((d, i) => [d, f(i)]));
-    const mapa = (p, md) => new Map(fechas.map(d => [d, { p, md, tir: 10 }]));
-    const B = { dP: serie(ruido), m: mapa(100, 2) };
-    const A2 = { dP: serie(i => 2 * ruido(i)), m: mapa(100, 2) };
+    const B = { dP: serie(ruido), dv01: 2 };
+    const A2 = { dP: serie(i => 2 * ruido(i)), dv01: 2 };
     const e = cobEst(A2, B, fechas.slice(-60));
     out.exacta = Math.abs(e.rho - 1) < 1e-9 && Math.abs(e.delta - 2) < 1e-9 && e.queda < 1e-6;
     // Con ruido propio: delta = corr × σA / σB, y queda = √(1 − corr²).
-    const C = { dP: serie(i => ruido(i) + Math.sin(i * 5.3)), m: mapa(100, 2) };
+    const C = { dP: serie(i => ruido(i) + Math.sin(i * 5.3)), dv01: 2 };
     const e2 = cobEst(C, B, fechas.slice(-60));
     out.formula = Math.abs(e2.delta - e2.rho * e2.sa / e2.sb) < 1e-9 && Math.abs(e2.queda - Math.sqrt(1 - e2.rho * e2.rho)) < 1e-9 && e2.rho > 0 && e2.rho < 1;
     // En la historia: A = 2·B se cubre del todo; con DV01 iguales (1 a 1) queda la mitad.
     const h = cobHistoria(A2, B, 20);
     out.historia = h.est < 1e-6 && Math.abs(h.dv01 - 0.5) < 1e-9 && h.per === 4;
-    // El corte de cupón no entra; una rueda grande que explica la TIR, sí.
-    const cal = ['2026-01-05', '2026-01-06', '2026-01-07'];
-    const m = new Map([['2026-01-05', { p: 100, md: 3, tir: 10 }], ['2026-01-06', { p: 95, md: 3, tir: 10 }], ['2026-01-07', { p: 90, md: 3, tir: 11.8 }]]);
-    const dP = cobCambios(m, cal, true);
-    out.cupon = !dP.has('2026-01-06') && dP.get('2026-01-07') === -5 && cobCambios(m, cal, false).has('2026-01-06');
+    // La historia de tasas: con la curva subiendo 1 pb por día en todos los plazos y un bono
+    // con tasa propia el día 1, el 4 y el 5. Antes de la primera y en el hueco, la curva; el
+    // día que vuelve, se pone al día: 1 + 10 − (2 + 1) = 8, y en los tres días suma lo propio.
+    const calD = ['2026-02-02', '2026-02-03', '2026-02-04', '2026-02-05', '2026-02-06', '2026-02-09'];
+    const Cs = { cal: calD, de: () => CART_TS_NODOS.map(() => 1) };
+    const nivD = new Map([[calD[1], { y: 10, T: 2 }], [calD[4], { y: 10.1, T: 2 }], [calD[5], { y: 10.12, T: 2 }]]);
+    const Dd = mesaDeltas(nivD, Cs, 'USD', 2);
+    out.deltas = [1, 2, 3, 4, 5].map(j => Math.round(Dd.d.get(calD[j]) * 1e6) / 1e6).join(',') === '1,1,1,8,2'
+      && Dd.ini === calD[1] && Dd.fin === calD[5] && Dd.ds.length === 2 && Dd.gap.join(',') === '3,1';
+    // Un precio suelto que salta y vuelve no cuenta; un salto que se queda, sí.
+    const fS = ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06', '2026-03-09'];
+    const sS = mesaSinSaltos(new Map(fS.map((f, i) => [f, { y: [10, 10.05, 13, 10.1, 10.08, 10.12][i], T: 2 }])));
+    const sQ = mesaSinSaltos(new Map(fS.map((f, i) => [f, { y: [10, 10.05, 13, 13.1, 13.08, 13.12][i], T: 2 }])));
+    out.saltos = !sS.has(fS[2]) && sS.size === 5 && sQ.size === 6;
     // El riesgo de la cartera, sintético: los aportes suman el riesgo, que es el
     // desvío del resultado de la ventana; una posición sin historia queda afuera.
     const f2 = Array.from({ length: 300 }, (_, i) => new Date(Date.UTC(2025, 0, 2 + i)).toISOString().slice(0, 10));
@@ -6574,6 +6582,17 @@ const omitir = (label, motivo) =>
       { pos: { inst: 'C' }, r: new Map(f2.slice(0, 10).map(f => [f, 1])) },
     ], 60);
     const pnl = f2.map((f, i) => 1.5 * x(i) + y(i));
+    // Lo propio del crédito: se suma aparte, por la parte de la ventana sin tasa propia, y el
+    // VaR se escala en la misma proporción.
+    const conPropio = cubre => mesaMedir([
+      { pos: { inst: 'A' }, r: new Map(f2.map((f, i) => [f, x(i)])) },
+      { pos: { inst: 'P' }, r: new Map(f2.map((f, i) => [f, 0.3 * x(i)])), propioDia: 500, cubre },
+    ], 60);
+    const P1 = conPropio({ d: true, ini: null, fin: null }), P2 = conPropio({ d: true, ini: f2[269], fin: f2[289] });
+    const h1 = Math.sqrt(cobVar(f2.map((f, i) => 1.3 * x(i)).slice(-60))), v1 = -cartPercentil(f2.map((f, i) => 1.3 * x(i)).slice(-MESA_ANIO), 0.05);
+    out.propio = Math.abs(P1.sigma - Math.sqrt(h1 * h1 + 500 * 500)) < 1e-6 && Math.abs(P1.aportes.reduce((a, q) => a + q.aporte, 0) - P1.sigma) < 1e-6
+      && Math.abs(P1.propio - 500) < 1e-9 && Math.abs(P1.v95 - v1 * P1.sigma / h1) < 1e-6 && P1.aportes[1].fuera === 1
+      && Math.abs(P2.propio - 500 * Math.sqrt(40 / 60)) < 1e-9 && Math.abs(P2.aportes[1].fuera - 40 / 60) < 1e-12;
     out.medir = M.n === 300 && Math.abs(M.aportes.reduce((a, q) => a + q.aporte, 0) - M.sigma) < 1e-6 && M.sigma <= M.sumaSolo + 1e-9
       && Math.abs(M.sigma - Math.sqrt(cobVar(pnl.slice(-60)))) < 1e-6 && M.v99 >= M.v95 && Math.abs(M.peor.v - Math.min(...pnl)) < 1e-6
       && M.sinHist.length === 1 && M.sinHist[0].inst === 'C' && M.pctl >= 0 && M.pctl <= 1 && M.nRoll > 200;
@@ -6585,6 +6604,8 @@ const omitir = (label, motivo) =>
     // Stress: los pb por nodo salen de los bonos cerca de cada plazo; si no hay, se interpola.
     const nod = mesaNodosDe([{ x: 1, d: 100 }, { x: 10, d: 300 }, { x: 0.02, d: 9999 }]);
     out.nodos = nod[2] === 100 && nod[5] === Math.round(100 + 200 * 4 / 9) && nod[0] === 100 && nod[9] === 300 && mesaNodosDe([]) === null
+      && Math.abs(mesaNodosDe([{ x: 1, d: 100 }, { x: 10, d: 300 }], true)[5] - (100 + 200 * 4 / 9)) < 1e-9
+      && MESA_ST_SECTORES.USD.join() === 'BON,GLO' && MESA_ST_SECTORES.BOP.join() === 'BOP' && mesaGrupo('BOP') === 'BOP' && mesaGrupo('PROV') === 'USD' && mesaGrupo('CRT') === 'TAMAR'
       && Math.abs(mesaTeaArchivo('TF', { tir: 36.5, dias: 365 }) - 36.5) < 1e-9 && mesaTeaArchivo('TF', { tir: 36.5, dias: 30 }) > 36.5 && mesaTeaArchivo('CER', { tir: 8 }) === 8;
     // Sin acceso: el aviso, y ninguna posición.
     switchSection('pesos'); switchTab('mesa');
@@ -6617,7 +6638,11 @@ const omitir = (label, motivo) =>
         const ST = MESA_RES.stress, peorEp = mesaPeorEpisodio(ST), msg2 = document.getElementById('mesa-mensaje').textContent;
         out.stress = Array.isArray(ST) && ST.length === MESA_EPISODIOS.length && document.querySelectorAll('#mesa-st-b tr').length === MESA_EPISODIOS.length
           && ST.every(e => e.filas.length + e.sinDato.length === MESA_RES.pos.filter(x => x.valorUsd != null).length && Math.abs(e.tot - e.filas.reduce((a, f) => a + f.d, 0)) < 1e-6)
-          && (!peorEp || msg2.includes('Si se repitiera'));
+          && ST.every(e => Array.isArray(e.curvas.BOP)) && (!peorEp || msg2.includes('Si se repitiera'));
+        // Con la historia de tasas todas tienen todas las ruedas del archivo; la concentración,
+        // por emisor: el Tesoro.
+        out.tasas = !!(R && R.n >= 300 && !R.sinHist.length && R.aportes.every(a => a.fuera != null));
+        out.conc = /Tesoro Nacional/.test((document.getElementById('mesa-conc') || {}).textContent || '') && document.querySelectorAll('#mesa-conc tbody tr').length >= 1;
         // La misma desde dólares.
         switchSection('usd'); switchUsdTab('usd-mesa');
         await esperar(() => (document.getElementById('umesa-mensaje') || {}).textContent === msg2, 15000);
@@ -6630,15 +6655,16 @@ const omitir = (label, motivo) =>
       Object.assign(MESA, { ts: 0, pos: [] }); MESA_RES = null; MESA_RIESGO_CACHE = null; MESA_FIRMA.ars = MESA_FIRMA.usd = null;
       if (COB_PREF) { COB_PREF.inst = null; COB_PREF.elegida = false; }
     }
-    // La cobertura en vivo, desde las dos secciones: un bono en pesos se cubre
-    // con pesos y uno en dólares con dólares.
+    // La cobertura en vivo, desde las dos secciones: cualquier bono contra cualquiera, de la
+    // misma moneda o de la otra; los filtros de cobertores, el horizonte y la matriz.
     for (const [sec, p, ir] of [['ars', 'mesa', () => { switchSection('pesos'); switchTab('mesa'); }], ['usd', 'umesa', () => { switchSection('usd'); switchUsdTab('usd-mesa'); }]]) {
       ir();
-      const hay = await esperar(() => document.querySelector('#' + p + '-cob-b tr[data-inst]'), 30000);
-      if (!hay || !COB_CALC.ARS || !COB_CALC.USD) { out[sec] = { sinDatos: true }; continue; }
-      const mon = sec === 'ars' ? 'ARS' : 'USD', G = COB_CALC[mon];
+      const hay = await esperar(() => document.querySelector('#' + p + '-cob-b tr[data-inst]'), 90000);
+      if (!hay || !COB_U) { out[sec] = { sinDatos: true }; continue; }
+      const mon = sec === 'ars' ? 'ARS' : 'USD', U = COB_U, G = { insts: U.insts.filter(q => q.mon === mon && COB_SOBERANOS.includes(q.fam)) };
+      await cobSet(sec, 'cob', 'todos'); await cobSet(sec, 'h', 1); await cobSet(sec, 'fam', '');
       await cobSet(sec, 'inst', G.insts[Math.floor(G.insts.length / 2)].inst);
-      const P = cobPref(), T = cobTabla(G, P.inst, +P.w), Mt = COB_MAT[sec];
+      const P = cobPref(), T = cobTabla(U, P.inst, +P.w, 1, 'todos'), Mt = COB_MAT[sec];
       let sim = 0, prod = 0;
       for (let i = 0; i < Mt.L.length; i++) for (let j = 0; j < Mt.L.length; j++) {
         const a = Mt.V[i][j], b = Mt.V[j][i];
@@ -6648,25 +6674,37 @@ const omitir = (label, motivo) =>
       out[sec] = Object.assign(out[sec] || {}, {
         cobFilas: document.querySelectorAll('#' + p + '-cob-b tr[data-inst]').length === T.filas.length && T.filas.length > 0,
         orden: T.filas.every((f, i) => !i || f.queda >= T.filas[i - 1].queda),
-        moneda: T.filas.every(f => CART_FAMS[f.B.fam].moneda === mon) && G.insts.every(q => COB_GRUPOS[mon].includes(q.fam)),
-        sinHoy: G.fin < hoyAR(),
-        matriz: Mt.L.length === G.insts.filter(q => q.dP.size >= +P.w).length && Mt.L.length + Mt.fuera.length === G.insts.length
-          && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === Mt.L.length && sim < 1e-12 && prod < 1e-9,
+        cruzada: T.X.mon === mon && T.filas.some(f => f.B.X.mon !== mon) && T.filas.some(f => f.B.X.mon === mon),
+        sinHoy: U.fin < hoyAR(),
+        matriz: Mt.L.every(q => q.fam === T.X.fam) && Mt.L.length + Mt.fuera.length === U.insts.filter(q => q.fam === T.X.fam).length
+          && Mt.L.every(q => q.dP.size >= +P.w) && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === Mt.L.length && sim < 1e-12 && prod < 1e-9,
         resumen: document.getElementById(p + '-cob-res').textContent.includes(T.A.ticker) && !!document.getElementById(p + '-cob-copiar'),
       });
+      // Los cobertores: de la misma moneda, sólo soberanos, de la misma familia.
+      const filtra = async (k, ok) => { await cobSet(sec, 'cob', k); const t = cobTabla(U, P.inst, +P.w, 1, k), n = document.querySelectorAll('#' + p + '-cob-b tr[data-inst]').length; return t.filas.every(f => ok(f.B.X)) && n === t.filas.length; };
+      out[sec].filtros = await filtra('moneda', Y => Y.mon === mon) && await filtra('soberanos', Y => COB_SOBERANOS.includes(Y.fam)) && await filtra('familia', Y => Y.fam === T.X.fam);
+      await cobSet(sec, 'cob', 'todos');
+      // A 5 ruedas: la variación entre una rueda y la de 5 antes.
+      await cobSet(sec, 'h', 5);
+      const T5 = cobTabla(U, P.inst, +P.w, 5, 'todos'), A5 = T5.A, f5 = [...A5.dP.keys()].pop(), i5 = U.cal.indexOf(f5);
+      const a5 = A5.X.niv.get(U.cal[i5 - 5]), b5 = A5.X.niv.get(f5);
+      out[sec].h5 = /en 5 ruedas/.test(document.getElementById(p + '-cob-h').textContent) && T5.filas.length > 0 && !!(a5 && b5)
+        && Math.abs(A5.dP.get(f5) - A5.X.V * ((1 + A5.X.rep(CART_TS_NODOS.map(() => (b5.y - a5.y) * 100))) * (A5.X.dl ? cpValorEn(U.a3, f5) / cpValorEn(U.a3, U.cal[i5 - 5]) : 1) - 1)) < 1e-9 * Math.max(1, A5.X.V);
+      await cobSet(sec, 'h', 1);
       const otro = G.insts.find(q => q.inst !== P.inst);
       await cobSet(sec, 'inst', otro.inst);
       out[sec].elegir = document.getElementById(p + '-cob-pos').value === otro.inst && !document.querySelector('#' + p + '-cob-b tr[data-inst="' + otro.inst + '"]');
-      // La matriz: una familia, o todos los de la otra moneda sin cambiar la posición.
-      const fam = COB_GRUPOS[mon][0], otra = mon === 'ARS' ? 'USD' : 'ARS';
+      // La matriz: una familia, o los soberanos de la otra moneda sin cambiar la posición; si
+      // mezcla monedas, en dólares.
+      const fam = G.insts[0].fam, otra = mon === 'ARS' ? 'USD' : 'ARS';
       await cobSet(sec, 'fam', fam);
-      const soloFam = COB_MAT[sec].L.every(q => q.fam === fam);
+      const soloFam = COB_MAT[sec].L.every(q => q.fam === fam) && COB_MAT[sec].base === mon;
       await cobSet(sec, 'fam', otra);
-      const nOtra = COB_CALC[otra].insts.filter(q => q.dP.size >= +cobPref().w).length;
-      const laOtra = nOtra > 0 && COB_MAT[sec].L.length === nOtra && COB_MAT[sec].L.every(q => CART_FAMS[q.fam].moneda === otra)
+      const nOtra = U.insts.filter(q => q.mon === otra && COB_SOBERANOS.includes(q.fam) && cobSerie(U, q, otra, 1).dP.size >= +cobPref().w).length;
+      const laOtra = nOtra > 0 && COB_MAT[sec].L.length === nOtra && COB_MAT[sec].L.every(q => q.X.mon === otra) && COB_MAT[sec].base === otra
         && cobPref().inst === otro.inst && document.querySelectorAll('#' + p + '-cob-m tbody tr').length === nOtra;
       await cobSet(sec, 'fam', '');
-      out[sec].familia = soloFam && laOtra && COB_MAT[sec].L.every(q => CART_FAMS[q.fam].moneda === mon);
+      out[sec].familia = soloFam && laOtra && COB_MAT[sec].L.every(q => q.fam === otro.fam);
     }
     // La cobertura elegida es la misma desde las dos secciones.
     switchSection('pesos'); switchTab('mesa');
@@ -6677,26 +6715,31 @@ const omitir = (label, motivo) =>
   });
   check(rg.exacta && rg.formula, 'cobertura: delta = corr × σ posición / σ cobertor, y queda √(1 − corr²)', JSON.stringify(rg));
   check(rg.historia, 'cobertura: en la historia, una cobertura exacta deja cero y la de DV01 1 a 1 deja la mitad', JSON.stringify(rg));
-  check(rg.cupon, 'cobertura: la rueda de corte de cupón no entra; la que explica la TIR, sí', JSON.stringify(rg));
+  check(rg.deltas, 'historia de tasas: sin tasa propia se mueve la curva, y el día que vuelve se pone al día con lo que se movió su spread', JSON.stringify(rg));
+  check(rg.saltos, 'historia de tasas: un precio suelto que salta y vuelve no cuenta; un salto que se queda, sí', JSON.stringify(rg));
+  check(rg.propio, 'riesgo: lo propio del crédito suma aparte por la parte de la ventana sin tasa propia, y escala el VaR', JSON.stringify(rg));
   check(rg.medir, 'riesgo: los aportes suman el riesgo de la cartera, el desvío de la ventana; sin historia queda afuera', JSON.stringify(rg));
   check(rg.control, 'riesgo: el control del VaR cuenta las ruedas que lo pasaron contra el año anterior, con su veredicto', JSON.stringify(rg));
-  check(rg.nodos, 'riesgo: el stress mueve cada nodo con los bonos de ese plazo, interpola si no hay, y pasa la TNA a TEA', JSON.stringify(rg));
+  check(rg.nodos, 'riesgo: el stress mueve cada nodo con los bonos de ese plazo, interpola si no hay, pasa la TNA a TEA, y los Bopreales van con su curva', JSON.stringify(rg));
   check(rg.sinAcceso, 'riesgo: sin acceso se avisa y no se ve ninguna posición', JSON.stringify(rg));
   if (rg.sinPrecios) omitir('riesgo con una cartera de ejemplo', 'sin precios de Bonares o de CER');
   else {
     const a = rg.ars || {};
     check(a.filas && a.tiles && a.columnas && a.riesgo && a.vendido, 'riesgo: una fila por posición con ayer y hoy, ocho tarjetas, y los aportes suman el riesgo', JSON.stringify(a));
-    check(rg.stress, 'riesgo: los seis episodios de 2025 con la cartera de hoy, y el peor en el mensaje', JSON.stringify({ stress: rg.stress }));
+    check(rg.stress, 'riesgo: los seis episodios de 2025 con la cartera de hoy, los Bopreales con su curva, y el peor en el mensaje', JSON.stringify({ stress: rg.stress }));
+    check(rg.tasas, 'riesgo: con la historia de tasas, todas las posiciones tienen todas las ruedas del archivo', JSON.stringify({ tasas: rg.tasas }));
+    check(rg.conc, 'riesgo: la concentración por emisor, con el Tesoro', JSON.stringify({ conc: rg.conc }));
     check(a.msg, 'riesgo: el mensaje del día dice cuánto se usa, el VaR y qué pasa con el MEP', JSON.stringify(a));
     check(a.soloLee, 'riesgo: quien no es admin la ve sin poder cargar', JSON.stringify(a));
     check(rg.misma && rg.cobCartera, 'riesgo: la misma cartera desde pesos y dólares, y la cobertura abre en una posición de la cartera', JSON.stringify(rg));
   }
   for (const sec of ['ars', 'usd']) {
     const q = rg[sec] || {};
-    if (q.sinDatos) { omitir('cobertura en ' + sec, 'sin historia de precios'); continue; }
-    check(q.cobFilas && q.orden && q.moneda && q.sinHoy, `cobertura en ${sec}: una fila por cobertor de la misma moneda, de menos a más riesgo, sin la rueda de hoy`, JSON.stringify(q));
+    if (q.sinDatos) { omitir('cobertura en ' + sec, 'sin historia de tasas'); continue; }
+    check(q.cobFilas && q.orden && q.cruzada && q.sinHoy, `cobertura en ${sec}: una fila por cobertor, de las dos monedas, de menos a más riesgo, sin la rueda de hoy`, JSON.stringify(q));
+    check(q.filtros && q.h5, `cobertura en ${sec}: los cobertores se filtran por moneda, soberanos y familia; a 5 ruedas, la variación contra 5 ruedas antes`, JSON.stringify(q));
     check(q.matriz && q.resumen, `cobertura en ${sec}: la matriz es simétrica y delta × delta inverso = corr²`, JSON.stringify(q));
-    check(q.elegir && q.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla; la matriz se filtra por familia y muestra la otra moneda`, JSON.stringify(q));
+    check(q.elegir && q.familia, `cobertura en ${sec}: elegir otra posición cambia la tabla; la matriz se filtra por familia y muestra los soberanos de la otra moneda en su moneda`, JSON.stringify(q));
   }
   check(rg.mismaCob && rg.carteraSinCob, 'la cobertura vive en Riesgo, la misma desde las dos secciones, y ya no en Cartera', JSON.stringify(rg));
 

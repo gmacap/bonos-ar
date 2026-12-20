@@ -7104,7 +7104,7 @@ window.addEventListener('message',e=>{
   }
   if(e.data.ons==='estado')onsBarra(e.data);
   if(e.data.ons==='agenda')onsAgenda(e.data.eventos);
-  if(e.data.ons==='datos')onsRecibir(e.data.bonos);
+  if(e.data.ons==='datos')onsRecibir(e.data.bonos,e.data.provincias,e.data.masiva);
   const q=ONS_PEDIDOS.get(e.data.id);
   if(q){ONS_PEDIDOS.delete(e.data.id);e.data.error?q.mal(new Error(e.data.error)):q.bien(e.data.datos);}
 });
@@ -7116,15 +7116,20 @@ window.addEventListener('message',e=>{
 //               el precio en dólar MEP, o en pesos si es dollar linked; la TIR en
 //               dólares; los flujos, [fecha, monto] cada 100 de nominal
 var ONS_BONOS=null,ONS_PIDE=false,ONS_FALLO=0,ONS_PEDIDOS=new Map(),ONS_HIST=new Map();
+// ONS_PROV: lo mismo de las provincias en dólares (sólo para Riesgo). ONS_MASIVA: la página de
+// ONs trae la historia de muchas de una sola vez (Cobertura las pide a todas).
+var ONS_PROV=null,ONS_MASIVA=false;
 var ONS_MD_MIN=0.25;   // más cortas, la distancia entre puntas son varios puntos de TIR
 function onsPedirDatos(){
   if(ONS_BONOS||Date.now()-ONS_FALLO<60000)return;
   ONS_PIDE=true;
   if(onsLista)onsDecir({ons:'datos'});else onsCargar();
 }
-function onsRecibir(lista){
+function onsRecibir(lista,prov,masiva){
   const primera=!ONS_BONOS;
   ONS_BONOS=new Map((lista||[]).map(b=>[b.ticker,b]));
+  if(Array.isArray(prov))ONS_PROV=new Map(prov.filter(b=>b&&b.ticker&&!b.dl).map(b=>[b.ticker,b]));
+  ONS_MASIVA=!!masiva;
   // Después, los precios nuevos entran con el refresco de los demás.
   if(primera){cartRepintarTodo();MESA_SEC&&['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo();onsCurvaRepintar();}
 }
@@ -24932,8 +24937,16 @@ var CART_FAMS={
   BOP:{l:'Bopreales',c:'#74c4a0',moneda:'USD',factor:'Hard dollar',hist:'BOP'},
   ON:{l:'ONs',c:'#f472b6',moneda:'USD',factor:'ONs',hist:'ON'},
   ONDL:{l:'ONs dollar linked',c:'#c084fc',moneda:'ARS',factor:'Dólar oficial',hist:'ON'},
+  // Sólo en Riesgo (soloMesa): las provincias en dólares, de la página de ONs, y los bonos de
+  // Crédito $ por índice (CER incluye UVA; TAMAR, BADLAR). Los DL de Crédito $ son los de
+  // provincias: los corporativos ya están como ONs dollar linked.
+  PROV:{l:'Provincias',c:'#fb923c',moneda:'USD',factor:'Provincias',hist:null,soloMesa:true},
+  CRF:{l:'Crédito $ fija',c:'#fca5a5',moneda:'ARS',factor:'Crédito $',hist:null,soloMesa:true},
+  CRC:{l:'Crédito $ CER',c:'#a3e635',moneda:'ARS',factor:'Crédito $',hist:null,soloMesa:true},
+  CRT:{l:'Crédito $ TAMAR',c:'#93c5fd',moneda:'ARS',factor:'Crédito $',hist:null,soloMesa:true},
+  CRD:{l:'Crédito $ DL',c:'#e879f9',moneda:'ARS',factor:'Dólar oficial',hist:null,soloMesa:true},
 };
-var CART_DLK=['DLK','ONDL'];   // en pesos, pero siguen al A3500
+var CART_DLK=['DLK','ONDL','CRD'];   // en pesos, pero siguen al A3500
 function cartEsOn(x){return String(x.inst).startsWith('ON');}
 var CART_VAR_DIAS=365, CART_VAR_MIN=40;
 var CART=null;            // {activa, carteras:[{id, nombre, pos:[{inst, vn}]}], vista:{ars, usd}}
@@ -25031,6 +25044,23 @@ function cartCatalogo(){
   add('BON',BON_BONDS,'vencimiento');add('GLO',GLO_BONDS,'vencimiento');add('BOP',BOP_BONDS,'vencimiento');
   [...(ONS_BONOS?ONS_BONOS.values():[])].filter(b=>vivo(b.vto)).sort((a,z)=>a.ticker.localeCompare(z.ticker))
     .forEach(b=>{const fam=b.dl?'ONDL':'ON';out.push({inst:`${fam}|${b.ticker}`,fam,ticker:b.ticker,l:`${b.ticker} · ${b.emisor} ${b.vto.slice(0,4)}`});});
+  return out;
+}
+// Lo que se carga en Riesgo: lo de la Cartera, las provincias en dólares y Crédito $. Un DL
+// corporativo de Crédito $ que no esté entre las ONs entra como Crédito $ DL.
+function mesaFamCp(b){
+  if(b.indice==='DL')return b.tipo!=='Corporativo'||(ONS_BONOS&&![b.ticker,...(b.simbolos||[])].some(t=>ONS_BONOS.has(t)))?'CRD':null;
+  return{Fija:'CRF',CER:'CRC',UVA:'CRC',TAMAR:'CRT',BADLAR:'CRT'}[b.indice]||null;
+}
+function mesaCatalogo(){
+  const out=cartCatalogo(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
+  const nombre=b=>`${b.ticker} · ${b.emisor} ${String(b.vto).slice(0,4)}`,orden=(a,z)=>a.ticker.localeCompare(z.ticker);
+  [...(ONS_PROV?ONS_PROV.values():[])].filter(b=>b.vto>liq).sort(orden)
+    .forEach(b=>out.push({inst:'PROV|'+b.ticker,fam:'PROV',ticker:b.ticker,l:nombre(b)}));
+  if(CP_DOC)CP_DOC.bonos.filter(b=>b.vto>liq).sort(orden).forEach(b=>{
+    const fam=mesaFamCp(b);
+    if(fam)out.push({inst:fam+'|'+b.ticker,fam,ticker:b.ticker,l:nombre(b)});
+  });
   return out;
 }
 
@@ -25144,14 +25174,24 @@ function cartEvaluar(pos,liq){
       const ff=dlkBuildFF(b,G_LIQ||addHabiles(TODAY,1)).ff.map(ev=>({fecha:ev.fecha,flujo:ev.cf*(tc||1)}));
       Object.assign(out,{b,precio:b.precio,marca:pesosCierreMarca(b),propia:{v:e.tir,u:'USD'},
         tirMoneda:e.tirPesos!=null&&isFinite(e.tirPesos)?e.tirPesos:null,y:e.tir,flujos:ff});
-    }else if(fam==='ON'||fam==='ONDL'){
-      const o=ONS_BONOS&&ONS_BONOS.get(ticker);
-      if(!o)return{...out,error:ONS_BONOS?'No está en la lista de ONs':onsEstado()};
+    }else if(fam==='ON'||fam==='ONDL'||fam==='PROV'){
+      const L=fam==='PROV'?ONS_PROV:ONS_BONOS,o=L&&L.get(ticker);
+      if(!o)return{...out,error:L?`No está en la lista de ${fam==='PROV'?'provincias':'ONs'}`:fam==='PROV'&&ONS_BONOS?'La página de ONs todavía no manda las provincias':onsEstado()};
       // Las dollar linked, como los DLK: flujos en dólares al A3500 de hoy.
       const tc=o.dl?dlkTCHoy()||1:1,l=parseDate(liq);
       const ff=o.flujos.filter(q=>q[0]>liq).map(q=>({fecha:q[0],cf:q[1],dias:diasACT(l,parseDate(q[0]))}));
       Object.assign(out,{on:o,precio:o.precio,marca:onsMarca(o),propia:{v:o.tir,u:o.dl?'USD':'TIR'},
         tirMoneda:o.dl?dlkTIRPesosFF(o.precio,ff):o.tir,y:o.tir,flujos:ff.map(q=>({fecha:q.fecha,flujo:q.cf*tc}))});
+    }else if(/^CR[FCTD]$/.test(fam)){
+      // Crédito $, con la calculadora de Crédito $. El precio, en pesos cada 100 VN (los UVA
+      // que cotizan cada 1, por 100); los flujos, en pesos a la unidad de hoy (CER, UVA o A3500).
+      const b=CP_DOC&&CP_DOC.bonos.find(x=>x.ticker===ticker);
+      if(!b)return{...out,error:CP_DOC?'No está en Crédito $':'Cargando Crédito $…'};
+      const r=cpCalcular(b,mesaCpCtx()),u=r.unidad,px=r.precioU>0&&u>0?r.precioU*u:null,flot=croFlot(b.indice);
+      Object.assign(out,{cpb:b,cp:r,precio:px,k:px&&r.precio>0?px/r.precio:1,marca:r.fuente==='manual'?' (a mano)':'',
+        propia:{v:flot?r.margen:r.tir,u:flot?'margen':b.indice==='CER'||b.indice==='UVA'?'real':b.indice==='DL'?'USD':'TIR'},
+        tirMoneda:b.indice==='Fija'?r.tir:null,y:r.tir!=null&&isFinite(r.tir)?r.tir:null,md:isFinite(r.md)?r.md:null,
+        flujos:(r.flujos||[]).map(q=>({fecha:fmtDate(q.pago),flujo:q.total*u}))});
     }else{
       const b=USD_FAM[fam.toLowerCase()].bonds.find(x=>x.ticker===ticker);
       if(!b)return{...out,error:'No está en la lista de '+F.l};
@@ -25651,7 +25691,7 @@ function cartPaginaHTML(sec){
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:10px 12px;border:1px solid var(--border);border-radius:4px;background:var(--surface)">
       <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Tipo de instrumento</span><select id="${p}-tipo" style="${sel}" onchange="cartTipo('${sec}')">
-        <option value="">Todos</option>${Object.entries(CART_FAMS).map(([k,F])=>`<option value="${k}">${F.l}</option>`).join('')}</select></label>
+        <option value="">Todos</option>${Object.entries(CART_FAMS).filter(([k,F])=>!F.soloMesa).map(([k,F])=>`<option value="${k}">${F.l}</option>`).join('')}</select></label>
       <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Instrumento</span><select id="${p}-inst" style="${sel};min-width:220px"></select></label>
       <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">Cantidad</span><input type="text" inputmode="decimal" id="${p}-cant" style="${sel};width:140px;text-align:right" oninput="cartVnTipear(this)" onkeydown="if(event.key==='Enter')cartAgregar('${sec}')"></label>
       <label style="display:flex;flex-direction:column;gap:3px"><span style="${lbl}">En</span><select id="${p}-modo" style="${sel}">
@@ -25846,47 +25886,320 @@ function cartCSV(){
   a.click();
 }
 
+// ── Historia de tasas (Riesgo y Cobertura) ──────────────────────────────────
+// Riesgo y Cobertura no miran la variación del precio de cada bono sino la de su
+// tasa, con la sensibilidad de hoy. Con el precio, un bono que en la historia
+// estaba lejos del vencimiento movía mucho más que hoy: una LECAP que vence en un
+// mes aparecía con el riesgo de una de un año. El resultado de un día es lo que
+// da repreciar los flujos de hoy con la tasa corrida lo que se movió ese día
+// (mesaReprecio), más el dólar. Sin cortes de cupón: la tasa no salta en el pago.
+//
+// Cada familia va con una curva (MESA_GRUPO): la de los soberanos del archivo,
+// día por día, en los nodos de Escenarios de tasas, igual que en el stress (los
+// bonos que estaban en las dos ruedas, según su plazo). Hard dollar es Bonares y
+// Globales; los Bopreales tienen la suya. El crédito va con la soberana de su
+// moneda: ONs y provincias con hard dollar, Crédito $ con la de su índice.
+//
+// La variación de tasa de un día es la propia cuando el bono tiene tasa en esa
+// rueda y en la anterior que tuvo: la curva en el plazo de hoy más lo que se
+// movió su spread (lo propio menos la curva en el plazo que tenía entonces). Sin
+// tasa propia —antes de existir, o el día que una ON no operó— se mueve con la
+// curva, y la rueda en que vuelve a tener se pone al día con lo que su spread se
+// movió en el medio. La tasa propia sale de:
+//   soberanos   el archivo diario (bond_price_snapshots): TEA, CER real, margen
+//               en TAMAR y duales, TIR en dólares en dollar linked
+//   ONs         lo operado en el libro de BYMA desde abril de 2026, con la TIR de
+//               sus flujos (en dólares; las dollar linked, al A3500 de ese día)
+//   Crédito $   las ruedas archivadas (credito_ruedas) desde julio de 2026: la
+//               TIR, o el margen en TAMAR y BADLAR
+//   provincias  no hay: sólo la curva
+// En lo que opera poco, un precio suelto que salta y vuelve a la rueda siguiente
+// no cuenta (mesaSinSaltos).
+var MESA_GRUPO={TF:'TF',CER:'CER',TAMAR:'TAMAR',DUAL:'TAMAR',DLK:'DLK',BON:'USD',GLO:'USD',BOP:'BOP',
+  ON:'USD',PROV:'USD',ONDL:'DLK',CRD:'DLK',CRF:'TF',CRC:'CER',CRT:'TAMAR'};
+var MESA_CURVA_RESPALDO={TAMAR:'TF',BOP:'USD'};   // un día sin bonos de una curva, la de otra
+var MESA_CREDITO=['ON','ONDL','PROV','CRF','CRC','CRT','CRD'];
+var MESA_PAR={ON:'ON',PROV:'ON',ONDL:'ONDL',CRD:'ONDL',CRF:'CR',CRC:'CR',CRT:'CR'};
+// Lo que mueve el spread el precio de un bono en un día, si no hay bonos parecidos con
+// historia para medirlo: lo que daban en diciembre de 2026 (0,45% en las ONs).
+var MESA_SIG_DEF={ON:0.0045,ONDL:0.006,CR:0.007};
+var MESA_CURVAS_CACHE=null,MESA_CRO_CACHE=new Map(),_mesaCpCtx=null,_mesaA3=null;
+function mesaGrupo(fam){return MESA_GRUPO[fam]||null;}
+
+// Cómo se movió cada curva cada día: pb por nodo (sin redondear), de los bonos del archivo
+// que estaban en esa rueda y en la anterior. Un día sin bonos en una curva, el de su respaldo;
+// si tampoco hay, la curva queda quieta.
+function mesaCurvas(porSector,hoy){
+  const clave=[hoy,...[...porSector.keys()].map(s=>(COB_DATOS.get(s)||{}).ts)].join('|');
+  if(MESA_CURVAS_CACHE&&MESA_CURVAS_CACHE.clave===clave)return MESA_CURVAS_CACHE.C;
+  const fechas=new Set();
+  porSector.forEach(d=>{if(d)d.forEach(m=>m.forEach((v,f)=>{if(f<hoy)fechas.add(f);}));});
+  const cal=[...fechas].sort(),dia={};
+  for(const[g,secs]of Object.entries(MESA_ST_SECTORES)){
+    const series=secs.flatMap(s=>porSector.get(s)?[...porSector.get(s).values()]:[]),m=new Map();
+    for(let j=1;j<cal.length;j++){
+      const pts=[];
+      for(const s of series){
+        const a=s.get(cal[j-1]),b=s.get(cal[j]);
+        if(!a||!b)continue;
+        const ya=mesaTeaArchivo(g,a),yb=mesaTeaArchivo(g,b),x=mesaPlazoArchivo(g,a);
+        if(ya!=null&&yb!=null&&x)pts.push({x,d:(yb-ya)*100});
+      }
+      const n=mesaNodosDe(pts,true);
+      if(n)m.set(cal[j],n);
+    }
+    dia[g]=m;
+  }
+  const C={cal,dia,de:(g,f)=>(dia[g]&&dia[g].get(f))||(MESA_CURVA_RESPALDO[g]&&dia[MESA_CURVA_RESPALDO[g]]&&dia[MESA_CURVA_RESPALDO[g]].get(f))||null};
+  MESA_CURVAS_CACHE={clave,C};
+  return C;
+}
+// El A3500 por fecha, para buscar rápido.
+function mesaA3(){
+  const n=DLK_INDEX.length,u=n?DLK_INDEX[n-1].fecha:'';
+  if(!_mesaA3||_mesaA3.n!==n||_mesaA3.u!==u)_mesaA3={n,u,m:new Map(DLK_INDEX.map(r=>[r.fecha,r.valor]))};
+  return _mesaA3.m;
+}
+// El contexto de Crédito $ para valuar, sin las curvas soberanas (los spreads no hacen falta).
+function mesaCpCtx(){
+  const tam=cpTamarMapa(),liq=G_LIQ||addHabiles(TODAY,1);
+  const k=[fmtDate(liq),tam.size,cpUltima(tam),CP_BADLAR.size,cpUltima(CP_BADLAR)].join('|');
+  if(!_mesaCpCtx||_mesaCpCtx.k!==k)_mesaCpCtx={k,ctx:{liq,tam,ultTam:cpUltima(tam),ultBad:cpUltima(CP_BADLAR),dist:cpDistBadlar(tam),
+    refTam:cpProm5(tam),refBad:cpProm5(CP_BADLAR),curvaTf:[],curvaCer:[],curvaTam:[],curvaDl:[]}};
+  return _mesaCpCtx.ctx;
+}
+// El plazo de hoy de una posición, en años, para ubicarla en su curva: en los cupón cero y en
+// los de tasa variable, hasta el último pago (como el archivo); en el resto, la duration.
+function mesaPlazoHoy(x,liq){
+  if(['TF','DLK','TAMAR','DUAL','CRT'].includes(x.fam)){
+    const f=x.flujos&&x.flujos[x.flujos.length-1];
+    return f?diasACT(parseDate(liq),parseDate(f.fecha))/365:null;
+  }
+  return x.md>0&&x.y!=null&&isFinite(x.y)?x.md*(1+x.y/100):null;
+}
+
+// ── La tasa propia de cada día: Map(fecha → {y: %, T: plazo en años}) ──
+function mesaNivelesArchivo(x,porSector){
+  const g=mesaGrupo(x.fam),m=x.F&&x.F.hist?porSector.get(x.F.hist):null,s=m&&m.get(x.ticker),out=new Map();
+  if(s)s.forEach((r,f)=>{const y=mesaTeaArchivo(g,r);if(y!=null&&isFinite(y))out.set(f,{y,T:mesaPlazoArchivo(g,r)});});
+  return out;
+}
+// Una ON: la TIR de cada rueda con sus flujos, liquidando a 24 horas. La dollar linked, con el
+// precio en pesos pasado a dólares con el A3500 de ese día.
+function mesaNivelesOn(o,hist,a3){
+  const out=new Map();
+  if(!o||!hist||!hist.length)return out;
+  const fl=(o.flujos||[]).map(q=>({f:q[0],d:parseDate(q[0]),m:+q[1]})).filter(q=>q.m>0);
+  for(const[f,p]of hist){
+    let px=+p;
+    if(o.dl){const a=cpValorEn(a3,f);if(!(a>0))continue;px/=a;}
+    if(!(px>0))continue;
+    const liq=addHabiles(parseDate(f),1),ls=fmtDate(liq),cf=fl.filter(q=>q.f>ls);
+    if(!cf.length)continue;
+    const y=xirr([{fecha:liq,monto:-px},...cf.map(q=>({fecha:q.d,monto:q.m}))]);
+    if(!isFinite(y)||y<-50||y>200)continue;
+    let pv=0,t=0;
+    for(const q of cf){const a=diasACT(liq,q.d)/365,v=q.m/Math.pow(1+y/100,a);pv+=v;t+=a*v;}
+    out.set(f,{y,T:pv>0?t/pv:null});
+  }
+  return out;
+}
+// Un bono de Crédito $: la TIR guardada en el archivo; en TAMAR y BADLAR, el margen de esa
+// rueda (con los índices que se conocían ese día, croValuar).
+function mesaNivelesCp(b,filas,base){
+  const out=new Map(),flot=croFlot(b.indice);
+  for(const r of filas||[]){
+    let y=null,T=null;
+    if(!flot&&r.tir!=null&&isFinite(r.tir)){y=+r.tir;T=r.md>0?r.md*(1+y/100):null;}
+    else{
+      const k=b.ticker+'|'+r.f+'|'+r.p;
+      if(!MESA_CRO_CACHE.has(k))MESA_CRO_CACHE.set(k,croValuar(b,r.f,r.p,base));
+      const v=MESA_CRO_CACHE.get(k);
+      if(croFuera(b,v))continue;
+      y=flot?v.margen:v.tir;T=v.md>0&&v.tir!=null?v.md*(1+v.tir/100):null;
+    }
+    if(y==null||!isFinite(y)||(!flot&&(y<0||y>150)))continue;
+    if(flot)T=Math.max(0.01,diasACT(parseDate(r.f),parseDate(b.vto))/365);
+    out.set(r.f,{y,T});
+  }
+  return out;
+}
+// Sin los puntos sueltos: una tasa que salta y vuelve en la rueda siguiente. Hace falta que
+// los dos saltos sean grandes (seis veces el típico del bono, y más de 100 pb), opuestos, y
+// que la rueda siguiente quede cerca de la anterior.
+function mesaSinSaltos(niv){
+  const fs=[...niv.keys()].sort();
+  if(fs.length<5)return niv;
+  const d=[];
+  for(let i=1;i<fs.length;i++)d.push(Math.abs(niv.get(fs[i]).y-niv.get(fs[i-1]).y));
+  d.sort((a,b)=>a-b);
+  const lim=Math.max(1,6*d[Math.floor(d.length/2)]),out=new Map(niv);
+  for(let i=1;i<fs.length-1;i++){
+    const a=niv.get(fs[i-1]).y,b=niv.get(fs[i]).y,c=niv.get(fs[i+1]).y;
+    if(Math.abs(b-a)>lim&&Math.abs(c-b)>lim&&Math.sign(b-a)!==Math.sign(c-b)&&Math.abs(c-a)<lim/2)out.delete(fs[i]);
+  }
+  return out;
+}
+// D: {porSector, hOns (ticker → [[fecha, precio]]), cr (ticker → [{f, p, tir, md}]), a3, base}
+function mesaNiveles(x,D){
+  if(x.fam==='PROV')return new Map();
+  if(x.fam==='ON'||x.fam==='ONDL')return mesaSinSaltos(mesaNivelesOn(x.on,D.hOns&&D.hOns.get(x.ticker),D.a3));
+  if(x.cpb)return mesaSinSaltos(mesaNivelesCp(x.cpb,D.cr&&D.cr.get(x.ticker),D.base||mesaCpCtx()));
+  return mesaNivelesArchivo(x,D.porSector);
+}
+
+// La variación de tasa de cada día, en pb, sobre el calendario de las curvas (ver arriba).
+// También: la primera y la última rueda con tasa propia (entre las dos, la historia es la
+// propia) y lo que se movió el spread cada vez que tuvo tasa (ds, para el riesgo propio).
+function mesaDeltas(niv,C,g,Thoy){
+  const d=new Map(),ds=[],gap=[],pt=Thoy>0?Thoy:1;
+  let ult=niv.get(C.cal[0])||null,ini=ult?C.cal[0]:null,fin=ini,acum=0,jUlt=0;
+  for(let j=1;j<C.cal.length;j++){
+    const f=C.cal[j],n=C.de(g,f),o=niv.get(f);
+    const dHoy=n?cartTsEn(n,pt)*1e4:0,dAnt=ult&&n?cartTsEn(n,ult.T>0?ult.T:pt)*1e4:dHoy;
+    let dy=dHoy;
+    if(o&&ult){const s=(o.y-ult.y)*100-(acum+dAnt);dy=dHoy+s;ds.push(s);gap.push(j-jUlt);acum=0;fin=f;}
+    else if(o){ini=fin=f;acum=0;}
+    else if(ult)acum+=dAnt;
+    if(o){ult=o;jUlt=j;}
+    d.set(f,dy);
+  }
+  return{d,ini,fin,ds,gap};
+}
+// El dólar de un día para una posición en dólares MEP: (1 + fx) multiplica su valor. Los
+// pesos, por el MEP de la rueda anterior sobre el de ésta; el dollar linked, además, por lo
+// que subió el A3500.
+function mesaFx(x,f,f0,M,a3){
+  if(x.moneda==='USD')return 0;
+  const m1=M?cpValorEn(M,f):null,m0=M?cpValorEn(M,f0):null;
+  if(!(m1>0&&m0>0))return null;
+  let k=m0/m1;
+  if(CART_DLK.includes(x.fam)){const a1=cpValorEn(a3,f),a0=cpValorEn(a3,f0);if(!(a1>0&&a0>0))return null;k*=a1/a0;}
+  return k-1;
+}
+// Lo que mueve el spread el precio de los bonos de crédito con 40 ruedas propias o más, en un
+// día y en proporción del precio: cada salto del spread por su duration, por día (sobre la
+// raíz de las ruedas que cubre). Robusto, con la mediana de los saltos (× 1,4826, el desvío
+// si fueran normales): lo que opera poco tiene precios sueltos. En precio y no en pb porque
+// en los cortos un mismo tick es mucha tasa: en pb, los de menos de un año daban diez veces
+// más que los largos. Por grupo (ONs en dólares; dollar linked; Crédito $), la mediana.
+function mesaSigmaPropio(insts,C){
+  const por={ON:[],ONDL:[],CR:[]};
+  for(const X of insts){
+    const k=MESA_PAR[X.fam];
+    if(!k||X.fam==='PROV'||!(X.md>0))continue;
+    const D=mesaDeltas(X.niv,C,mesaGrupo(X.fam),X.T);
+    if(D.ds.length<40)continue;
+    const z=D.ds.map((s,i)=>Math.abs(s)*X.md/1e4/Math.sqrt(D.gap[i]||1)).sort((a,b)=>a-b);
+    por[k].push(1.4826*z[Math.floor(z.length/2)]);
+  }
+  const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):null;};
+  const out={n:{}};
+  for(const k of Object.keys(por)){out[k]=med(por[k]);out.n[k]=por[k].length;}
+  return out;
+}
+
+// La historia del crédito: lo operado de las ONs (lo pide a la página de ONs) y las ruedas de
+// Crédito $. Una vez por hora; si falla, se reintenta a los dos minutos.
+var CRED_DATOS=null,CRED_CP=null;
+function credCpDatos(){
+  if(CRED_CP&&Date.now()-CRED_CP.ts<COB_TTL)return CRED_CP.prom;
+  const c={ts:Date.now()};
+  c.prom=credCp();
+  c.prom.catch(()=>{if(CRED_CP===c)CRED_CP=null;});
+  CRED_CP=c;
+  return c.prom;
+}
+function credDatos(){
+  const nOns=ONS_BONOS?ONS_BONOS.size:0;
+  if(CRED_DATOS&&CRED_DATOS.nOns===nOns&&Date.now()-CRED_DATOS.ts<(CRED_DATOS.fallo?120000:COB_TTL))return CRED_DATOS.prom;
+  const C={ts:Date.now(),nOns,fallo:false};
+  C.prom=(async()=>{
+    const[hOns,cr]=await Promise.all([
+      credOns().catch(e=>{console.warn('[cobertura] ONs:',e.message);C.fallo=true;return new Map();}),
+      credCpDatos().catch(e=>{console.warn('[cobertura] crédito $:',e.message);C.fallo=true;return new Map();})]);
+    return{ts:C.ts,hOns,cr,fallo:C.fallo};
+  })();
+  CRED_DATOS=C;
+  return C.prom;
+}
+// Todas las ONs vivas. La página de ONs que avisa que puede (masiva) las trae de una sola vez;
+// si no, de a 20, para no pasar el tiempo de espera de cada pedido.
+async function credOns(){
+  if(!ONS_BONOS){onsPedirDatos();return new Map();}
+  const liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
+  const tks=[...ONS_BONOS.values()].filter(o=>o.vto>liq).map(o=>o.ticker);
+  if(ONS_MASIVA)return onsHistoria(tks);
+  const out=new Map();
+  for(let i=0;i<tks.length;i+=20)(await onsHistoria(tks.slice(i,i+20))).forEach((v,k)=>out.set(k,v));
+  return out;
+}
+async function credCp(){
+  await cpCargar();
+  crCargarRatings();
+  if(!CP_PX.size)await cpPrecios(false);
+  const filas=await seriesFetchPag(()=>supa.from(CRO_TABLA).select('fecha,ticker,precio,tir,md').gte('fecha',COB_DESDE).order('fecha').order('ticker'));
+  const m=new Map();
+  for(const r of filas||[]){
+    if(!(r.precio>0))continue;
+    if(!m.has(r.ticker))m.set(r.ticker,[]);
+    m.get(r.ticker).push({f:r.fecha,p:+r.precio,tir:r.tir,md:r.md});
+  }
+  return m;
+}
+// Riesgo, con bonos de Crédito $: las condiciones, los precios y las calificaciones, una vez.
+var MESA_CP_PIDE=0;
+function mesaPedirCp(){
+  if(Date.now()-MESA_CP_PIDE<120000)return;
+  MESA_CP_PIDE=Date.now();
+  cpCargar().then(()=>{crCargarRatings();return cpPrecios(false);})
+    .then(()=>{['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo(true);})
+    .catch(e=>console.warn('[riesgo] crédito $:',e.message));
+}
+
 // ── Cobertura ────────────────────────────────────────────────────────────────
 // Vive en la solapa Riesgo. Cuántos nominales de otro bono vender para cubrir
 // una posición, y cuánto riesgo queda. Es la cobertura de mínima varianza: la
-// pendiente de las variaciones diarias de precio de la posición contra las del
+// pendiente de las variaciones diarias de valor de la posición contra las del
 // cobertor,
-//   delta = corr × σ(ΔP posición) / σ(ΔP cobertor)
+//   delta = corr × σ(ΔV posición) / σ(ΔV cobertor)
 // en nominales del cobertor por nominal de la posición. El riesgo que queda es
 // √(1 − corr²) del desvío sin cubrir.
 //
-// Las variaciones son absolutas, por 100 VN y en la moneda de cada bono: un bono
-// en pesos se cubre con pesos y uno en dólares con hard dollar, sin mezclar el
-// dólar. Salen del archivo diario (bond_price_snapshots) desde enero de 2025,
-// sin la rueda de hoy, que es una foto parcial. La rueda en que el precio cae
-// por un cupón o una amortización no se usa: el precio baja más de lo que
-// explica la TIR (−precio × MD × ΔTIR), en más de 0,6 o del 1,2% del precio. La
-// convexidad deja ese residuo siempre positivo, así que las ruedas grandes de
-// mercado quedan. En dollar linked la TIR es en dólares y el precio en pesos:
-// ahí no se filtra (son cupón cero).
+// Cualquier bono contra cualquiera: soberanos, ONs y Crédito $, de la misma
+// moneda o de la otra. Las variaciones son por 100 VN y en la moneda de la
+// posición: un bono en pesos cubierto con uno en dólares lleva el MEP adentro
+// (el dollar linked, también el A3500). Salen de la historia de tasas de arriba,
+// pero sólo con tasa propia en las dos puntas (sin la curva de relleno, que
+// inventaría correlaciones): cada ΔV es el cambio de precio de los flujos de hoy
+// con lo que se movió su tasa. Sin la rueda de hoy, que es una foto parcial. Con
+// horizonte de 5 ruedas, la variación entre una rueda y la de 5 antes (las
+// ventanas se pisan): las ONs siguen a los soberanos con atraso, y a un día casi
+// no correlacionan. Las provincias no tienen historia propia: no entran.
 //
 // "En la historia" es lo que pasó de verdad: cada 20 ruedas se estima la
 // cobertura con la ventana anterior, se mantiene las 20 siguientes y se mide el
 // desvío que quedó contra el de la posición sola. Con correlaciones altas suele
 // ser bastante más que lo que promete √(1 − corr²). La de DV01 hace lo mismo
-// con los nominales que igualan el DV01 (precio × MD) de las dos en esa fecha:
-// supone que las dos TIR se mueven igual.
+// con los nominales que igualan el DV01 de hoy (valor × MD): supone que las dos
+// tasas se mueven igual.
 var COB_DESDE='2025-01-01',COB_H=20,COB_TTL=60*60*1000,COB_LS='bonosAR_cobertura_v2';
-var COB_GRUPOS={ARS:['TF','CER','TAMAR','DUAL','DLK'],USD:['BON','GLO','BOP']};
 var COB_MATRICES={
   rho:{l:'Correlación',copia:'Correlación'},
   delta:{l:'Delta (VN de la columna por VN de la fila)',copia:'Delta: VN de la columna por VN de la fila'},
   queda:{l:'Riesgo que queda',copia:'Riesgo que queda (%)'},
 };
-var COB_DATOS=new Map();          // sector → {ts, prom}: la historia, por ticker y fecha
-var COB_CALC={ARS:null,USD:null}; // las variaciones de cada moneda, ya calculadas
+var COB_FILTROS={todos:'Todos',soberanos:'Sólo soberanos',moneda:'De la misma moneda',familia:'De la misma familia'};
+var COB_SOBERANOS=['TF','CER','TAMAR','DUAL','DLK','BON','GLO','BOP'];
+var COB_DATOS=new Map();          // sector → {ts, prom}: el archivo, por ticker y fecha
+var COB_U=null,COB_U_PROM=null;   // el universo de Cobertura, ya armado
 var COB_FIRMA={ars:null,usd:null},COB_MAT={ars:null,usd:null},COB_PREF=null;
 try{localStorage.removeItem('bonosAR_cobertura_v1');}catch(e){}
 
 function cobPref(){
   if(!COB_PREF){
     try{COB_PREF=JSON.parse(localStorage.getItem(COB_LS)||'null');}catch(e){COB_PREF=null;}
-    COB_PREF={inst:null,vn:null,lado:null,w:60,mat:'rho',fam:'',...(COB_PREF||{})};
+    COB_PREF={inst:null,vn:null,lado:null,w:60,h:1,cob:'todos',mat:'rho',fam:'',...(COB_PREF||{})};
   }
   return COB_PREF;
 }
@@ -25895,13 +26208,14 @@ function cobSet(sec,k,v){
   if(k==='inst'){P.inst=v;P.elegida=true;P.vn=null;P.lado=null;}
   else if(k==='vn'){const n=cartParseVn(v);P.vn=n>0?n:null;}
   else if(k==='w')P.w=+v||60;
+  else if(k==='h')P.h=+v===5?5:1;
   else P[k]=v;
   try{localStorage.setItem(COB_LS,JSON.stringify(P));}catch(e){}
   return cobRender(sec,true);
 }
 function cobMoneda(inst){const F=CART_FAMS[String(inst||'').split('|')[0]];return F?F.moneda:null;}
 
-// La historia de un sector, una sola vez por hora.
+// El archivo de un sector, una sola vez por hora.
 function cobTraerSector(s){
   const c=COB_DATOS.get(s);
   if(c&&Date.now()-c.ts<COB_TTL)return c.prom;
@@ -25923,48 +26237,81 @@ function cobTraerSector(s){
   return prom;
 }
 
-// Las variaciones diarias de una serie sobre un calendario, sin las ruedas de
-// corte de cupón o amortización. Sólo entre ruedas seguidas del calendario: si
-// al bono le falta una, esa variación no está.
-function cobCambios(m,cal,filtrar){
-  const dP=new Map();
-  for(let j=1;j<cal.length;j++){
-    const a=m.get(cal[j-1]),b=m.get(cal[j]);
-    if(!a||!b)continue;
-    const d=b.p-a.p;
-    if(filtrar&&a.md!=null&&a.tir!=null&&b.tir!=null){
-      const resto=d+a.p*a.md*(b.tir-a.tir)/100;
-      if(resto<-Math.max(0.6,0.012*a.p))continue;
-    }
-    dP.set(cal[j],d);
-  }
-  return dP;
+// Un soberano sin precio hoy: con el último del archivo y su duration, en lineal.
+function mesaRepArchivo(x,porSector){
+  const g=mesaGrupo(x.fam),m=x.F&&x.F.hist?porSector.get(x.F.hist):null,s=m&&m.get(x.ticker);
+  if(!s||!s.size)return null;
+  const f=[...s.keys()].sort().pop(),r=s.get(f),y=mesaTeaArchivo(g,r),T=mesaPlazoArchivo(g,r);
+  if(y==null||!(T>0)||!(r.p>0))return null;
+  const md=r.md>0?r.md:T/(1+y/100);
+  return{V:r.p,md,T,rep:arr=>-md*cartTsEn(arr,T)};
 }
-
-async function cobGrupo(mon){
-  const cat=cartCatalogo().filter(x=>COB_GRUPOS[mon].includes(x.fam));
-  const sectores=[...new Set(cat.map(x=>CART_FAMS[x.fam].hist))];
-  const datos=await Promise.all(sectores.map(cobTraerSector));
+// El universo de Cobertura: todo lo que tiene tasa propia en 10 ruedas o más. Cada uno con
+// su valor de hoy por 100 VN (en su moneda), la duration, cómo reprecia y su tasa de cada día.
+function cobUniverso(){
+  if(!COB_U_PROM)COB_U_PROM=cobArmarUniverso().finally(()=>{COB_U_PROM=null;});
+  return COB_U_PROM;
+}
+async function cobArmarUniverso(){
+  const hoy=hoyAR(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
+  const sectores=[...new Set(Object.values(MESA_ST_SECTORES).flat())];
+  const[datos,mep,cred]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),seriesMepSerie().catch(()=>null),credDatos()]);
+  if(!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
+  const clave=[hoy,liq,sectores.map(s=>(COB_DATOS.get(s)||{}).ts).join(','),cred.ts,cred.hOns.size,cred.cr.size,
+    ONS_BONOS?ONS_BONOS.size:0,CP_DOC?CP_DOC.bonos.length:0,CP_PX.size,mep?mep.ult:''].join('|');
+  if(COB_U&&COB_U.clave===clave)return COB_U;
   const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
-  const hoy=hoyAR();
-  const clave=[hoy,cat.map(x=>x.inst).join(','),sectores.map(s=>(COB_DATOS.get(s)||{}).ts).join(',')].join('|');
-  if(COB_CALC[mon]&&COB_CALC[mon].clave===clave)return COB_CALC[mon];
-  const series=[],fechas=new Set();
-  for(const x of cat){
-    const m=porSector.get(CART_FAMS[x.fam].hist).get(x.ticker);
-    if(!m)continue;
-    series.push({...x,m});
-    for(const f of m.keys())if(f<hoy)fechas.add(f);
-  }
-  const cal=[...fechas].sort(),fin=cal[cal.length-1]||null;
+  const C=mesaCurvas(porSector,hoy),a3=mesaA3(),D={porSector,hOns:cred.hOns,cr:cred.cr,a3,base:CP_DOC?mesaCpCtx():null};
+  const M=mep?mep.mapa:null,M0=_mesaMep||(mep&&(mep.vivo>0?mep.vivo:mep.mapa.get(mep.ult)))||null;
   const insts=[];
-  for(const x of series){
-    const ult=fin?x.m.get(fin):null;
-    if(!ult)continue;      // sin precio en la última rueda archivada
-    insts.push({...x,fin:ult,dP:cobCambios(x.m,cal,x.fam!=='DLK')});
+  for(const c of mesaCatalogo()){
+    if(c.fam==='PROV')continue;
+    const ev=cartEvaluar({inst:c.inst,vn:100},liq);
+    let V=ev.precio,md=ev.md,rep=ev.error?null:mesaReprecio(ev,liq),T=ev.error?null:mesaPlazoHoy(ev,liq);
+    if(!rep||!(V>0)||!(T>0)){
+      if(!COB_SOBERANOS.includes(c.fam))continue;
+      const a=mesaRepArchivo({...c,F:CART_FAMS[c.fam]},porSector);
+      if(!a)continue;
+      ({V,md,rep,T}=a);
+    }
+    const niv=mesaNiveles(ev.error?{...c,F:CART_FAMS[c.fam]}:ev,D);
+    if(niv.size<10)continue;
+    insts.push({inst:c.inst,fam:c.fam,ticker:c.ticker,mon:CART_FAMS[c.fam].moneda,dl:CART_DLK.includes(c.fam),V,md:md>0?md:null,T,rep,niv,cache:new Map()});
   }
-  COB_CALC[mon]={clave,mon,insts,fin,porInst:new Map(insts.map(x=>[x.inst,x]))};
-  return COB_CALC[mon];
+  const U={clave,insts,porInst:new Map(insts.map(x=>[x.inst,x])),cal:C.cal,fin:C.cal[C.cal.length-1]||null,M,M0,a3,
+    sig:mesaSigmaPropio(insts,C),sinOns:!ONS_BONOS||(!cred.hOns.size&&ONS_BONOS.size>0),fallo:cred.fallo};
+  const nuevo=!COB_U||COB_U.clave!==clave;
+  COB_U=U;
+  // Riesgo, si calculó el riesgo propio del crédito con otro universo, lo rehace.
+  if(nuevo&&MESA_RES&&MESA_RES.riesgo&&MESA_RES.riesgo.cred&&MESA_RES.riesgo.uClave!==clave)setTimeout(()=>mesaRepintarTodo(true),0);
+  return U;
+}
+// Las variaciones de valor de un bono por 100 VN en la moneda base, a h ruedas, con tasa
+// propia en las dos puntas. Como en Riesgo: el bono en dólares, pasado a pesos con el MEP; el
+// dollar linked sigue al A3500; los pesos, a dólares con el MEP.
+function cobSerie(U,X,base,h){
+  const k=base+h;
+  if(X.cache.has(k))return X.cache.get(k);
+  const out=new Map(),arr=new Array(CART_TS_NODOS.length),cal=U.cal;
+  const Vb=X.mon===base?X.V:(U.M0>0?(base==='USD'?X.V/U.M0:X.V*U.M0):null);
+  if(Vb>0)for(let j=h;j<cal.length;j++){
+    const f=cal[j],f0=cal[j-h],a=X.niv.get(f0),b=X.niv.get(f);
+    if(!a||!b)continue;
+    arr.fill((b.y-a.y)*100);
+    const ret=X.rep(arr);
+    if(ret==null||!isFinite(ret))continue;
+    let g=1+ret;
+    if(X.dl){const a1=cpValorEn(U.a3,f),a0=cpValorEn(U.a3,f0);if(!(a1>0&&a0>0))continue;g*=a1/a0;}
+    if(X.mon!==base){
+      const m1=U.M?cpValorEn(U.M,f):null,m0=U.M?cpValorEn(U.M,f0):null;
+      if(!(m1>0&&m0>0))continue;
+      g*=X.mon==='USD'?m1/m0:m0/m1;
+    }
+    out.set(f,Vb*(g-1));
+  }
+  const v={X,inst:X.inst,fam:X.fam,ticker:X.ticker,dP:out,dv01:Vb>0&&X.md>0?Vb*X.md*1e-4:null};
+  X.cache.set(k,v);
+  return v;
 }
 
 function cobComunes(A,B){const out=[];for(const f of A.dP.keys())if(B.dP.has(f))out.push(f);return out;}
@@ -25986,10 +26333,11 @@ function cobEst(A,B,D){
   return{rho,delta:vab/vbb,queda:Math.sqrt(Math.max(0,1-rho*rho)),sa:Math.sqrt(vaa/(n-1)),sb:Math.sqrt(vbb/(n-1)),n};
 }
 // Lo que dejó la cobertura de verdad: estimada con la ventana W, mantenida
-// COB_H ruedas. Hacen falta al menos tres períodos.
+// COB_H ruedas. Hacen falta al menos tres períodos. La de DV01, con los nominales
+// que igualan el DV01 de hoy (A.dv01 / B.dv01).
 function cobHistoria(A,B,W){
-  const D=cobComunes(A,B);
-  let su=0,se=0,sud=0,sd=0,per=0,perD=0;
+  const D=cobComunes(A,B),bd=A.dv01>0&&B.dv01>0?A.dv01/B.dv01:null;
+  let su=0,se=0,sd=0,per=0;
   for(let k=W;k+COB_H<=D.length;k+=COB_H){
     const e=cobEst(A,B,D.slice(k-W,k));
     if(!e)continue;
@@ -25998,40 +26346,46 @@ function cobHistoria(A,B,W){
     const vu=cobVar(ua);
     if(!(vu>0))continue;
     su+=vu;se+=cobVar(ua.map((v,i)=>v-e.delta*ub[i]));per++;
-    const ra=A.m.get(D[k-1]),rb=B.m.get(D[k-1]);
-    if(ra&&rb&&ra.md>0&&rb.md>0){
-      const bd=ra.p*ra.md/(rb.p*rb.md);
-      sud+=vu;sd+=cobVar(ua.map((v,i)=>v-bd*ub[i]));perD++;
-    }
+    if(bd!=null)sd+=cobVar(ua.map((v,i)=>v-bd*ub[i]));
   }
-  return{est:per>=3?Math.sqrt(se/su):null,dv01:perD>=3?Math.sqrt(sd/sud):null,per};
+  return{est:per>=3?Math.sqrt(se/su):null,dv01:per>=3&&bd!=null?Math.sqrt(sd/su):null,per};
 }
 
-// Todas las coberturas de una posición, de la que menos riesgo deja a la que más.
-function cobTabla(G,inst,W){
-  const A=G.porInst.get(inst);
-  if(!A)return null;
+// Todas las coberturas de una posición, de la que menos riesgo deja a la que más, en la
+// moneda de la posición. filtro: COB_FILTROS.
+function cobTabla(U,inst,W,h,filtro){
+  const X=U.porInst.get(inst);
+  if(!X)return null;
+  const base=X.mon,A=cobSerie(U,X,base,h);
   const propias=[...A.dP.values()].slice(-W);
   const sa=propias.length>=10?Math.sqrt(cobVar(propias)):null;
+  const pasa=Y=>filtro==='soberanos'?COB_SOBERANOS.includes(Y.fam):filtro==='moneda'?Y.mon===X.mon:filtro==='familia'?Y.fam===X.fam:true;
   const filas=[];
-  for(const B of G.insts){
-    if(B===A)continue;
-    const D=cobComunes(A,B);
+  for(const Y of U.insts){
+    if(Y===X||!pasa(Y))continue;
+    const B=cobSerie(U,Y,base,h),D=cobComunes(A,B);
     if(D.length<W)continue;
     const e=cobEst(A,B,D.slice(-W));
     if(!e)continue;
-    const h=cobHistoria(A,B,W);
-    const dv01=A.fin.md>0&&B.fin.md>0?A.fin.p*A.fin.md/(B.fin.p*B.fin.md):null;
-    filas.push({B,rho:e.rho,delta:e.delta,queda:e.queda,hist:h.est,dv01,histDv01:h.dv01});
+    const hi=cobHistoria(A,B,W);
+    filas.push({B,rho:e.rho,delta:e.delta,queda:e.queda,hist:hi.est,dv01:A.dv01>0&&B.dv01>0?A.dv01/B.dv01:null,histDv01:hi.dv01});
   }
   filas.sort((a,b)=>a.queda-b.queda);
-  return{A,sa,filas};
+  return{A,X,base,sa,filas,n:A.dP.size};
 }
 
-// Sin W ruedas de historia un bono no tiene con qué: queda fuera de la matriz.
-function cobMatriz(G,W,fam){
-  const L=G.insts.filter(x=>(!fam||x.fam===fam)&&x.dP.size>=W);
-  const fuera=G.insts.filter(x=>(!fam||x.fam===fam)&&x.dP.size<W);
+// Los bonos de la matriz. fam: '' (la familia de la posición), 'mesa' (los de la cartera),
+// 'ARS' o 'USD' (los soberanos de esa moneda) o una familia. Sin W ruedas propias, afuera.
+function cobSeleccion(U,fam,inst){
+  const X=U.porInst.get(inst),f=fam||(X&&X.fam);
+  if(f==='mesa'){const s=new Set(MESA.pos.map(q=>q.inst));return U.insts.filter(Y=>s.has(Y.inst));}
+  if(f==='ARS'||f==='USD')return U.insts.filter(Y=>Y.mon===f&&COB_SOBERANOS.includes(Y.fam));
+  return U.insts.filter(Y=>Y.fam===f);
+}
+function cobMatriz(U,sel,W,h){
+  const base=sel.length&&sel.every(Y=>Y.mon===sel[0].mon)?sel[0].mon:'USD';
+  const todos=sel.map(Y=>cobSerie(U,Y,base,h));
+  const L=todos.filter(x=>x.dP.size>=W),fuera=todos.filter(x=>x.dP.size<W);
   const V=L.map(()=>new Array(L.length).fill(null));
   for(let i=0;i<L.length;i++){
     V[i][i]={rho:1,delta:1,queda:0,diag:true};
@@ -26044,7 +26398,7 @@ function cobMatriz(G,W,fam){
       V[j][i]={rho:e.rho,delta:e.rho*e.sb/e.sa,queda:e.queda,n:e.n};
     }
   }
-  return{L,V,fuera};
+  return{L,V,fuera,base};
 }
 
 // La posición por defecto: la que más riesgo aporta en la cartera de la mesa;
@@ -26057,20 +26411,19 @@ function cobInstDefecto(hay){
 }
 // Los nominales por defecto: los de la cartera de la mesa, y si no está, lo
 // que vale US$ 1 M redondeado a dos cifras.
-function cobVnDefecto(A){
-  const pos=MESA.pos.find(x=>x.inst===A.inst);
+function cobVnDefecto(X){
+  const pos=MESA.pos.find(x=>x.inst===X.inst);
   if(pos&&pos.vn)return Math.abs(pos.vn);
-  const mon=CART_FAMS[A.fam].moneda,mep=_mesaMep||_cartMep;
-  const valor=mon==='USD'?1e6:(mep>0?1e6*mep:null);
-  if(!valor||!(A.fin.p>0))return mon==='USD'?1e6:1e9;
-  const vn=valor/A.fin.p*100,e=Math.pow(10,Math.floor(Math.log10(vn))-1);
+  const mep=_mesaMep||_cartMep,valor=X.mon==='USD'?1e6:(mep>0?1e6*mep:null);
+  if(!valor||!(X.V>0))return X.mon==='USD'?1e6:1e9;
+  const vn=valor/X.V*100,e=Math.pow(10,Math.floor(Math.log10(vn))-1);
   return Math.round(vn/e)*e;
 }
 
 function cobSeccionHTML(sec,p,st){
   return`<section id="${p}-cob">
       <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="${st.tit}">Cobertura</span>
-        <span style="${st.sub}">cuántos nominales de otro bono vender para cubrir una posición, y cuánto riesgo queda · pesos con pesos y hard dollar con hard dollar, con la historia de precios</span></div>
+        <span style="${st.sub}">cuántos nominales de otro bono vender para cubrir una posición, y cuánto riesgo queda · soberanos, ONs y Crédito $, de cualquier moneda, con la historia de tasas</span></div>
       <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:10px">
         <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Posición</span>
           <select id="${p}-cob-pos" style="${st.sel};min-width:200px" onchange="cobSet('${sec}','inst',this.value)"></select></label>
@@ -26078,8 +26431,12 @@ function cobSeccionHTML(sec,p,st){
           <select id="${p}-cob-lado" style="${st.sel}" onchange="cobSet('${sec}','lado',this.value)"><option value="c">Comprado</option><option value="v">Vendido</option></select></label>
         <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Nominales</span>
           <input type="text" inputmode="decimal" id="${p}-cob-vn" style="${st.sel};width:140px;text-align:right" oninput="cartVnTipear(this)" onchange="cobSet('${sec}','vn',this.value)" onkeydown="if(event.key==='Enter')this.blur()"></label>
-        <label style="display:flex;flex-direction:column;gap:3px" title="Cuántas ruedas para atrás se usan para la correlación y el delta"><span style="${st.lbl}">Ventana</span>
+        <label style="display:flex;flex-direction:column;gap:3px" title="Con qué se puede cubrir"><span style="${st.lbl}">Cobertores</span>
+          <select id="${p}-cob-cob" style="${st.sel}" onchange="cobSet('${sec}','cob',this.value)">${Object.entries(COB_FILTROS).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
+        <label style="display:flex;flex-direction:column;gap:3px" title="Cuántas observaciones para atrás se usan para la correlación y el delta"><span style="${st.lbl}">Ventana</span>
           <select id="${p}-cob-w" style="${st.sel}" onchange="cobSet('${sec}','w',this.value)"><option value="20">20 ruedas</option><option value="60">60 ruedas</option><option value="120">120 ruedas</option></select></label>
+        <label style="display:flex;flex-direction:column;gap:3px" title="La variación de una rueda, o la de 5 ruedas: el crédito sigue a los soberanos con atraso"><span style="${st.lbl}">Horizonte</span>
+          <select id="${p}-cob-hz" style="${st.sel}" onchange="cobSet('${sec}','h',this.value)"><option value="1">1 rueda</option><option value="5">5 ruedas</option></select></label>
       </div>
       <div id="${p}-cob-res" style="font-size:var(--fs11);color:var(--text2);margin-bottom:8px;line-height:1.6;max-width:1100px"></div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:900px">
@@ -26088,7 +26445,7 @@ function cobSeccionHTML(sec,p,st){
         <span style="${st.tit}">Matrices</span>
         <label style="display:flex;flex-direction:column;gap:3px"><span style="${st.lbl}">Matriz</span>
           <select id="${p}-cob-mat" style="${st.sel}" onchange="cobSet('${sec}','mat',this.value)">${Object.entries(COB_MATRICES).map(([k,m])=>`<option value="${k}">${m.l}</option>`).join('')}</select></label>
-        <label style="display:flex;flex-direction:column;gap:3px" title="Los bonos de la matriz: de a una moneda, porque un bono en pesos se cubre con pesos y uno en dólares con dólares"><span style="${st.lbl}">Bonos</span>
+        <label style="display:flex;flex-direction:column;gap:3px" title="Los bonos de la matriz. Si mezcla monedas, todo va en dólares MEP"><span style="${st.lbl}">Bonos</span>
           <select id="${p}-cob-fam" style="${st.sel}" onchange="cobSet('${sec}','fam',this.value)"></select></label>
         <button class="btn" id="${p}-cob-copiar" style="padding:3px 9px;font-size:var(--fs10)" onclick="cobCopiarMatriz('${sec}')">⧉ Copiar matriz</button>
         <span id="${p}-cob-aviso" style="${st.sub}"></span>
@@ -26105,96 +26462,100 @@ async function cobRender(sec,forzar){
   const act=document.activeElement;
   if(!forzar&&act&&act.closest&&act.closest('#'+p+'-cob'))return;
   const P=cobPref();
-  let GG;
+  let U;
   try{
-    if(!COB_CALC.ARS||!COB_CALC.USD)b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Trayendo la historia de precios…</td></tr>`;
-    const[ars,usd]=await Promise.all([cobGrupo('ARS'),cobGrupo('USD')]);
-    GG={ARS:ars,USD:usd};
+    if(!COB_U)b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Trayendo la historia de tasas…</td></tr>`;
+    U=await cobUniverso();
   }catch(e){
-    b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">No se pudo traer la historia de precios (${betrEsc(e.message||String(e))}).</td></tr>`;
+    b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">No se pudo traer la historia de tasas (${betrEsc(e.message||String(e))}).</td></tr>`;
     return;
   }
-  const todos=[...GG.ARS.insts,...GG.USD.insts];
-  if(!todos.length){b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Sin historia de precios.</td></tr>`;return;}
-  const hay=i=>!!(i&&GG[cobMoneda(i)]&&GG[cobMoneda(i)].porInst.has(i));
+  if(!U.insts.length){b.innerHTML=`<tr><td style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">Sin historia de tasas.</td></tr>`;return;}
+  const hay=i=>!!(i&&U.porInst.has(i));
   // Mientras no se elija otra, la posición sigue a la cartera de la mesa.
-  if(!P.elegida||!hay(P.inst)){const d=cobInstDefecto(hay)||(GG.USD.insts[0]||GG.ARS.insts[0]).inst;if(d!==P.inst){P.inst=d;P.vn=null;P.lado=null;}}
-  const mon=cobMoneda(P.inst),G=GG[mon],A=G.porInst.get(P.inst),W=[20,60,120].includes(+P.w)?+P.w:60;
+  if(!P.elegida||!hay(P.inst)){const d=cobInstDefecto(hay)||U.insts[0].inst;if(d!==P.inst){P.inst=d;P.vn=null;P.lado=null;}}
+  const X=U.porInst.get(P.inst),mon=X.mon,W=[20,60,120].includes(+P.w)?+P.w:60,h=+P.h===5?5:1;
+  const filtro=COB_FILTROS[P.cob]?P.cob:'todos';
   const enMesa=MESA.pos.find(x=>x.inst===P.inst);
-  const vn=P.vn>0?P.vn:cobVnDefecto(A);
+  const vn=P.vn>0?P.vn:cobVnDefecto(X);
   const lado=P.lado||(enMesa&&enMesa.vn<0?'v':'c');
-  if(!G.porInst.has(P.inst))return;
-  // La matriz: los bonos que se elijan, de a una moneda; sin elegir, los de la
-  // moneda de la posición.
-  const monM=P.fam==='ARS'||COB_GRUPOS.ARS.includes(P.fam)?'ARS':P.fam==='USD'||COB_GRUPOS.USD.includes(P.fam)?'USD':mon;
-  const famM=CART_FAMS[P.fam]?P.fam:'';
-  const firma=JSON.stringify([GG.ARS.clave,GG.USD.clave,P.inst,vn,lado,W,P.mat,P.fam,MESA.pos.map(x=>x.inst).join(',')]);
+  const famM=P.fam==='mesa'||P.fam==='ARS'||P.fam==='USD'||CART_FAMS[P.fam]?P.fam:'';
+  const firma=JSON.stringify([U.clave,P.inst,vn,lado,W,h,filtro,P.mat,famM,MESA.pos.map(x=>x.inst).join(',')]);
   if(!forzar&&firma===COB_FIRMA[sec]&&b.innerHTML)return;
   COB_FIRMA[sec]=firma;
   // Controles
+  const deMesa=new Set(MESA.pos.map(x=>x.inst));
   const pos=document.getElementById(p+'-cob-pos');
   if(pos){
-    const deMesa=new Set(MESA.pos.map(x=>x.inst));
-    pos.innerHTML=[...COB_GRUPOS.ARS,...COB_GRUPOS.USD].map(f=>{
-      const xs=todos.filter(x=>x.fam===f);
+    pos.innerHTML=Object.keys(CART_FAMS).map(f=>{
+      const xs=U.insts.filter(x=>x.fam===f);
       return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${x.ticker}${deMesa.has(x.inst)?' · en cartera':''}</option>`).join('')}</optgroup>`:'';
     }).join('');
     pos.value=P.inst;
   }
   const famSel=document.getElementById(p+'-cob-fam');
-  if(famSel)famSel.innerHTML=`<option value="">Los de la moneda de la posición</option>`
-    +[['ARS','Pesos','pesos'],['USD','Dólares','dólares']].map(([k,l,m])=>`<optgroup label="${l}"><option value="${k}">Todos los de ${m}</option>${COB_GRUPOS[k].map(f=>`<option value="${f}">${CART_FAMS[f].l}</option>`).join('')}</optgroup>`).join('');
+  if(famSel){
+    const fams=Object.keys(CART_FAMS).filter(f=>U.insts.some(x=>x.fam===f));
+    famSel.innerHTML=`<option value="">Los de la familia de la posición</option><option value="mesa">Los de la cartera de la mesa</option>`
+      +`<option value="ARS">Soberanos en pesos</option><option value="USD">Soberanos en dólares</option>`
+      +`<optgroup label="Por familia">${fams.map(f=>`<option value="${f}">${CART_FAMS[f].l}</option>`).join('')}</optgroup>`;
+  }
   const vnEl=document.getElementById(p+'-cob-vn');if(vnEl&&document.activeElement!==vnEl)vnEl.value=cartVnTxt(vn);
-  [['lado',lado],['w',String(W)],['mat',P.mat],['fam',P.fam]].forEach(([k,v])=>{const el=document.getElementById(`${p}-cob-${k}`);if(el)el.value=v;});
+  [['lado',lado],['w',String(W)],['hz',String(h)],['cob',filtro],['mat',P.mat],['fam',famM]].forEach(([k,v])=>{const el=document.getElementById(`${p}-cob-${k}`);if(el)el.value=v;});
   // La tabla de coberturas
-  const T=cobTabla(G,P.inst,W),vende=lado!=='v';
+  const T=cobTabla(U,P.inst,W,h,filtro),vende=lado!=='v',per=h===5?'en 5 ruedas':'por día';
   const pct=v=>v==null||!isFinite(v)?'—':(v*100).toFixed(1)+'%';
   const vnOp=d=>{const x=Math.round(d*vn);return(x<0?(vende?'compra ':'venta '):'')+cartVnTxt(Math.abs(x));};
   const th='padding:6px 8px;font-size:var(--fs9);color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.04em;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border2)';
   const td='padding:5px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
   document.getElementById(p+'-cob-h').innerHTML=`<tr><th style="${th};text-align:left">Cobertor</th><th style="${th};text-align:left">Familia</th>
-    <th style="${th}" title="Correlación de las variaciones diarias de precio en la ventana">Corr.</th>
+    <th style="${th}" title="Correlación de las variaciones de valor en la ventana">Corr.</th>
     <th style="${th}" title="Nominales del cobertor por nominal de la posición">Delta</th>
     <th style="${th}">${vende?'VN a vender':'VN a comprar'}</th>
     <th style="${th}" title="√(1 − corr²) del desvío sin cubrir, con la ventana elegida">Riesgo que queda</th>
-    <th style="${th}" title="El desvío diario que queda, en la moneda del bono">${mon==='USD'?'US$':'$'} por día</th>
-    <th style="${th}" title="Desde enero de 2025: cada 20 ruedas se calcula la cobertura con la ventana anterior y se mide lo que quedó en las 20 siguientes">En la historia</th>
-    <th style="${th}" title="Los nominales que igualan el DV01 (precio × MD): suponen que las dos TIR se mueven igual">VN con DV01</th>
+    <th style="${th}" title="El desvío que queda, en la moneda de la posición">${mon==='USD'?'US$':'$'} ${per}</th>
+    <th style="${th}" title="Cada 20 observaciones se calcula la cobertura con la ventana anterior y se mide lo que quedó en las 20 siguientes">En la historia</th>
+    <th style="${th}" title="Los nominales que igualan el DV01 de hoy (valor × MD): suponen que las dos tasas se mueven igual">VN con DV01</th>
     <th style="${th}" title="Lo que dejó la cobertura por DV01, medido igual. En rojo, cuando dejó más riesgo que no cubrir">DV01 en la historia</th></tr>`;
   const r=document.getElementById(p+'-cob-res');
   if(!T||!T.filas.length){
-    b.innerHTML=`<tr><td colspan="10" style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">${A.ticker} no tiene ${W} ruedas en común con otro bono.</td></tr>`;
+    b.innerHTML=`<tr><td colspan="10" style="padding:1.2rem;color:var(--text3);font-size:var(--fs11)">${X.ticker} no tiene ${W} observaciones en común con otro bono${filtro!=='todos'?' de los elegidos':''}${h===5?' a 5 ruedas':''}.</td></tr>`;
     if(r)r.textContent='';
   }else{
     b.innerHTML=T.filas.map(f=>{
-      const F=CART_FAMS[f.B.fam];
-      return`<tr data-inst="${f.B.inst}"><td style="${td};text-align:left;color:${F.c};font-weight:600">${f.B.ticker}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}</td>
+      const F=CART_FAMS[f.B.fam],otra=f.B.X.mon!==mon;
+      return`<tr data-inst="${f.B.inst}"><td style="${td};text-align:left;color:${F.c};font-weight:600">${f.B.ticker}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}${otra?` <span title="De la otra moneda: la cobertura lleva el dólar adentro" style="color:var(--warn)">${f.B.X.mon==='USD'?'US$':'$'}</span>`:''}</td>
         <td style="${td}">${cartN(f.rho)}</td><td style="${td}">${cartN(f.delta)}</td><td style="${td};color:var(--text)">${vnOp(f.delta)}</td>
         <td style="${td};color:var(--accent)">${pct(f.queda)}</td><td style="${td}">${T.sa!=null?cartFmt(f.queda*T.sa*vn/100,mon):'—'}</td>
         <td style="${td}">${pct(f.hist)}</td><td style="${td}">${f.dv01!=null?vnOp(f.dv01):'—'}</td>
         <td style="${td}${f.histDv01>1?';color:var(--danger)':''}">${pct(f.histDv01)}</td></tr>`;
     }).join('');
-    const m=T.filas[0];
-    if(r)r.innerHTML=T.sa==null?'':`Sin cubrir, ${cartVnTxt(vn)} VN de <b>${A.ticker}</b>${enMesa?' (en la cartera de la mesa)':''} mueven <b>${cartFmt(T.sa*vn/100,mon)} por día</b> (un desvío, con las últimas ${W} ruedas). `
-      +`La cobertura que menos riesgo deja con esta ventana es <b>${m.B.ticker}</b>: ${vende?'vender':'comprar'} ${vnOp(m.delta)} VN deja el ${pct(m.queda)}, ${cartFmt(m.queda*T.sa*vn/100,mon)} por día`
+    const m=T.filas[0],otra=m.B.X.mon!==mon;
+    if(r)r.innerHTML=T.sa==null?'':`Sin cubrir, ${cartVnTxt(vn)} VN de <b>${X.ticker}</b>${enMesa?' (en la cartera de la mesa)':''} mueven <b>${cartFmt(T.sa*vn/100,mon)} ${per}</b> (un desvío, con las últimas ${W} observaciones). `
+      +`La cobertura que menos riesgo deja con esta ventana es <b>${m.B.ticker}</b>${otra?` (en ${m.B.X.mon==='USD'?'dólares':'pesos'}: lleva el dólar adentro)`:''}: ${vende?'vender':'comprar'} ${vnOp(m.delta)} VN deja el ${pct(m.queda)}, ${cartFmt(m.queda*T.sa*vn/100,mon)} ${per}`
       +(m.hist!=null?`; en la historia, esa misma cobertura dejó el ${pct(m.hist)}.`:'.')
-      +`<br><span style="color:var(--text3)">Riesgo que queda: qué parte del movimiento diario de la posición sigue ahí después de cubrirla. 100% es como no cubrir; ${pct(m.queda)} quiere decir que la cobertura saca el ${pct(1-m.queda)}; más de 100%, que la cobertura agrega riesgo.</span>`;
+      +`<br><span style="color:var(--text3)">Riesgo que queda: qué parte del movimiento de la posición sigue ahí después de cubrirla. 100% es como no cubrir; ${pct(m.queda)} quiere decir que la cobertura saca el ${pct(1-m.queda)}; más de 100%, que la cobertura agrega riesgo.</span>`;
   }
-  const Mfuera=cobPintarMatriz(sec,GG[monM],W,{...P,fam:famM});
+  const Mt=cobPintarMatriz(sec,U,cobSeleccion(U,famM,P.inst),W,h,P.mat);
   const n=document.getElementById(p+'-cob-nota');
-  if(n)n.innerHTML=`Delta: nominales del cobertor por nominal de la posición. Es la pendiente de las variaciones diarias de precio de las dos (por 100 VN, en la moneda del bono) en la ventana, la cobertura de mínima varianza. `
-    +`Riesgo que queda: √(1 − corr²) del desvío sin cubrir, con esa misma ventana. En la historia: desde enero de 2025, cada 20 ruedas se calcula la cobertura con la ventana anterior y se mide el desvío que quedó en las 20 siguientes; con correlaciones altas suele quedar bastante más que lo que dice la fórmula. `
-    +`DV01: los nominales que igualan precio × MD, como si las dos TIR se movieran igual; en rojo cuando dejó más riesgo que no cubrir. `
-    +`Sin la rueda de hoy ni las de corte de cupón o amortización. ${G.insts.length} bonos en ${mon==='USD'?'dólares':'pesos'} con historia; última rueda archivada ${betrF(G.fin)}.`
-    +(Mfuera&&Mfuera.length?` Fuera de la matriz por tener menos de ${W} ruedas de historia: ${Mfuera.map(x=>x.ticker).join(', ')}.`:'');
+  const cuenta=f=>U.insts.filter(f).length;
+  if(n)n.innerHTML=`Delta: nominales del cobertor por nominal de la posición. Es la pendiente de las variaciones de valor de las dos (por 100 VN, en la moneda de la posición) en la ventana, la cobertura de mínima varianza. `
+    +`Cada variación es el cambio de precio de los flujos de hoy con lo que se movió la tasa propia de ese bono, así que la sensibilidad es la de hoy; uno de la otra moneda pasa por el MEP de cada rueda, y el dollar linked sigue al A3500. `
+    +`Riesgo que queda: √(1 − corr²) del desvío sin cubrir, con esa misma ventana. En la historia: cada 20 observaciones se calcula la cobertura con la ventana anterior y se mide el desvío que quedó en las 20 siguientes; con correlaciones altas suele quedar bastante más que lo que dice la fórmula. `
+    +`DV01: los nominales que igualan valor × MD de hoy, como si las dos tasas se movieran igual; en rojo cuando dejó más riesgo que no cubrir. `
+    +`${h===5?'A 5 ruedas: la variación entre una rueda y la de 5 antes; las observaciones se pisan. ':''}Sin la rueda de hoy. Entran los días en que el bono tiene tasa propia en las dos puntas: las ONs, sólo los que operaron. `
+    +`${cuenta(x=>COB_SOBERANOS.includes(x.fam))} soberanos, ${cuenta(x=>x.fam==='ON'||x.fam==='ONDL')} ONs y ${cuenta(x=>/^CR/.test(x.fam))} de Crédito $ con historia; última rueda ${betrF(U.fin)}. Las provincias en dólares no tienen historia propia y no entran.`
+    +(U.sinOns?' Las ONs todavía no llegaron de su página: se suman cuando lleguen.':'')
+    +(Mt&&Mt.fuera.length?` Fuera de la matriz por tener menos de ${W} observaciones: ${Mt.fuera.map(x=>x.ticker).join(', ')}.`:'')
+    +(Mt&&Mt.base&&Mt.L.length&&Mt.L.some(x=>x.X.mon!==Mt.base)?' La matriz mezcla monedas: va en dólares MEP.':'');
 }
 
-function cobPintarMatriz(sec,G,W,P){
+function cobPintarMatriz(sec,U,sel,W,h,mat){
   const p=MESA_SEC[sec].p,tab=document.getElementById(p+'-cob-m');
-  if(!tab)return;
-  const tipo=COB_MATRICES[P.mat]?P.mat:'rho';
-  const M=cobMatriz(G,W,P.fam);
-  COB_MAT[sec]={...M,tipo,W};
+  if(!tab)return null;
+  const tipo=COB_MATRICES[mat]?mat:'rho';
+  const M=cobMatriz(U,sel,W,h);
+  COB_MAT[sec]={...M,tipo,W,h};
   const fmt=c=>c==null?'':tipo==='queda'?Math.round(c.queda*100)+'%':cartN(c[tipo]);
   const fondo=c=>{
     if(!c||c.diag)return'background:var(--surface2)';
@@ -26203,10 +26564,11 @@ function cobPintarMatriz(sec,G,W,P){
   };
   const cab='position:sticky;top:0;z-index:2;background:var(--surface);padding:4px 3px;color:var(--text3);font-weight:500;border-bottom:1px solid var(--border2)';
   const izq='position:sticky;left:0;z-index:1;background:var(--surface);padding:3px 8px;text-align:left;white-space:nowrap;font-weight:600;cursor:pointer;border-right:1px solid var(--border2)';
-  tab.innerHTML=`<thead><tr><th style="${cab};left:0;z-index:3;text-align:left;padding-left:8px">${tipo==='delta'?'fila ↓ · columna →':''}</th>${M.L.map(x=>`<th style="${cab};color:${CART_FAMS[x.fam].c}"><span style="writing-mode:vertical-rl;transform:rotate(180deg)">${x.ticker}</span></th>`).join('')}</tr></thead>`
+  tab.innerHTML=!M.L.length?`<tbody><tr><td style="padding:1rem;color:var(--text3);font-size:var(--fs11)">Ningún bono de los elegidos tiene ${W} observaciones.</td></tr></tbody>`
+    :`<thead><tr><th style="${cab};left:0;z-index:3;text-align:left;padding-left:8px">${tipo==='delta'?'fila ↓ · columna →':''}</th>${M.L.map(x=>`<th style="${cab};color:${CART_FAMS[x.fam].c}"><span style="writing-mode:vertical-rl;transform:rotate(180deg)">${x.ticker}</span></th>`).join('')}</tr></thead>`
     +`<tbody>${M.L.map((A,i)=>`<tr><th style="${izq};color:${CART_FAMS[A.fam].c}" onclick="cobSet('${sec}','inst','${A.inst}')" title="Ver las coberturas de ${A.ticker}">${A.ticker}</th>${M.V[i].map((c,j)=>
-      `<td style="${fondo(c)};padding:3px 5px;text-align:right;min-width:34px;font-variant-numeric:tabular-nums;color:var(--text)" title="${c&&!c.diag?`${A.ticker} con ${M.L[j].ticker}: corr ${cartN(c.rho)} · delta ${cartN(c.delta)} · queda ${Math.round(c.queda*100)}% · ${c.n} ruedas`:''}">${c&&c.diag?'·':fmt(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-  return M.fuera;
+      `<td style="${fondo(c)};padding:3px 5px;text-align:right;min-width:34px;font-variant-numeric:tabular-nums;color:var(--text)" title="${c&&!c.diag?`${A.ticker} con ${M.L[j].ticker}: corr ${cartN(c.rho)} · delta ${cartN(c.delta)} · queda ${Math.round(c.queda*100)}% · ${c.n} observaciones`:''}">${c&&c.diag?'·':fmt(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  return M;
 }
 
 async function cobCopiarMatriz(sec){
@@ -26214,7 +26576,7 @@ async function cobCopiarMatriz(sec){
   const aviso=t=>{if(av)av.textContent=t;};
   if(!M||!M.L.length){aviso('Todavía no hay matriz para copiar.');return;}
   const num=c=>c==null?'':M.tipo==='queda'?String(+(c.queda*100).toFixed(1)).replace('.',','):String(+c[M.tipo].toFixed(4)).replace('.',',');
-  const filas=[[COB_MATRICES[M.tipo].copia+` · ${M.W} ruedas`,...M.L.map(x=>x.ticker)],...M.L.map((A,i)=>[A.ticker,...M.V[i].map(num)])];
+  const filas=[[COB_MATRICES[M.tipo].copia+` · ${M.W} observaciones${M.h===5?' a 5 ruedas':''}`,...M.L.map(x=>x.ticker)],...M.L.map((A,i)=>[A.ticker,...M.V[i].map(num)])];
   const ok=await mesaCopiar(filas.map(r=>r.join('\t')).join('\n'),'<table>'+filas.map(r=>'<tr>'+r.map(c=>`<td>${betrEsc(c)}</td>`).join('')+'</tr>').join('')+'</table>');
   aviso(ok===true?`Copiada: ${M.L.length} × ${M.L.length}, pegala en Excel.`:`No se pudo copiar la matriz (${ok}).`);
 }
@@ -26225,12 +26587,14 @@ async function cobCopiarMatriz(sec){
 // supabase/mesa.sql): la carga sólo el admin y la ven él y el equipo
 // (brief_lectores, los mismos que ven el Morning Brief). Todo va en dólares MEP.
 //
-// El riesgo sale de la historia de precios con la cartera de hoy. El resultado
-// diario de cada posición en dólares es nominales / 100 × la variación de su
-// precio; los bonos en pesos pasan por el MEP de cada rueda, así que el dólar
-// entra en el riesgo. Se usan las ruedas en que todas las posiciones tienen
-// variación, sin la de hoy ni las de corte de cupón (como en Cobertura). Una
-// posición con menos de 20 ruedas de historia queda afuera y se avisa.
+// El riesgo sale de la historia de tasas con la cartera de hoy (ver Historia de
+// tasas, arriba): el resultado diario de cada posición en dólares es su valor de
+// hoy por el cambio de precio de sus flujos con lo que se movió su tasa ese día;
+// los bonos en pesos pasan por el MEP de cada rueda, así que el dólar entra en el
+// riesgo. Todas tienen todas las ruedas del archivo, sin la de hoy: los días sin
+// tasa propia, con su curva. El crédito sin tasa propia en la ventana suma su
+// riesgo propio (mesaMedir). Una posición que no se puede repreciar queda afuera
+// y se avisa.
 //   riesgo de un día   el desvío del resultado de la cartera en la ventana
 //   aporte             cov(posición, cartera) / desvío de la cartera: los
 //                      aportes suman el riesgo, y una cobertura aporta negativo
@@ -26322,11 +26686,12 @@ function mesaListaInst(sec){
   const p=MESA_SEC[sec].p,inst=document.getElementById(p+'-inst');
   if(!inst)return;
   const tipo=(document.getElementById(p+'-tipo')||{}).value||'';
-  const v=inst.value,cat=cartCatalogo();
+  const v=inst.value,cat=mesaCatalogo();
   inst.innerHTML=Object.keys(CART_FAMS).filter(f=>!tipo||f===tipo).map(f=>{
     const xs=cat.filter(x=>x.fam===f);
     return xs.length?`<optgroup label="${CART_FAMS[f].l}">${xs.map(x=>`<option value="${x.inst}">${betrEsc(x.l||x.ticker)}</option>`).join('')}</optgroup>`:'';
-  }).join('')||`<option value="">${tipo.startsWith('ON')&&!ONS_BONOS?onsEstado():'Sin instrumentos de ese tipo'}</option>`;
+  }).join('')||`<option value="">${(tipo.startsWith('ON')||tipo==='PROV')&&!ONS_BONOS?onsEstado():tipo==='PROV'&&!ONS_PROV?'La página de ONs todavía no manda las provincias'
+    :/^CR/.test(tipo)&&!CP_DOC?'Cargando Crédito $…':'Sin instrumentos de ese tipo'}</option>`;
   if(v&&[...inst.options].some(o=>o.value===v))inst.value=v;
 }
 
@@ -26349,8 +26714,17 @@ function mesaValuar(mep,liq){
 }
 
 // Las cuentas del riesgo sobre los resultados diarios ya armados:
-// series = [{pos, r: Map(fecha → resultado en US$)}]. Si no hay MESA_MIN ruedas
-// en común, no hay riesgo.
+// series = [{pos, r: Map(fecha → resultado en US$), propioDia, cubre}]. Si no hay
+// MESA_MIN ruedas en común, no hay riesgo.
+//
+// Lo propio del crédito: los días de la ventana en que una ON, una provincia o un
+// bono de Crédito $ no tiene tasa propia que lo ponga al día (antes de su primera
+// rueda o después de la última, cubre.ini y cubre.fin), su historia es la de la
+// curva, sin su riesgo propio. Se suma aparte, independiente de todo lo demás:
+// propioDia² (su valor × lo que el spread mueve en un día el precio de los bonos
+// parecidos, mesaSigmaPropio) por la parte de la ventana sin cubrir. Suma al riesgo de un día y a los aportes, y el
+// VaR se escala en la misma proporción; el peor día y el control del VaR son los
+// de la historia.
 function mesaMedir(series,W){
   const incl=series.filter(s=>s.r.size>=MESA_MIN),sinHist=series.filter(s=>s.r.size<MESA_MIN).map(s=>s.pos);
   if(!incl.length)return{n:0,sinHist};
@@ -26360,11 +26734,18 @@ function mesaMedir(series,W){
   const pnl=D.map(f=>incl.reduce((a,s)=>a+s.r.get(f),0));
   const Wv=Math.min(W,n),fv=D.slice(-Wv),pv=pnl.slice(-Wv);
   const sd=z=>Math.sqrt(cobVar(z)||0);
-  const sigma=sd(pv),media=pv.reduce((a,b)=>a+b,0)/Wv;
-  const aportes=incl.map(s=>{
+  const sHist=sd(pv),media=pv.reduce((a,b)=>a+b,0)/Wv;
+  const propio=incl.map(s=>{
+    if(!(s.propioDia>0))return{v:0,fuera:null};
+    const c=s.cubre||{},fuera=fv.filter(f=>!c.ini||f<=c.ini||f>c.fin).length/Wv;
+    return{v:s.propioDia*s.propioDia*fuera,fuera};
+  });
+  const vProp=propio.reduce((a,x)=>a+x.v,0),sigma=Math.sqrt(sHist*sHist+vProp),esc=sHist>0?sigma/sHist:1;
+  const aportes=incl.map((s,i)=>{
     const ri=fv.map(f=>s.r.get(f)),mi=ri.reduce((a,b)=>a+b,0)/Wv;
     const cov=ri.reduce((a,v,k)=>a+(v-mi)*(pv[k]-media),0)/(Wv-1);
-    return{pos:s.pos,solo:sd(ri),aporte:sigma>0?cov/sigma:null};
+    const c=s.cubre||{},fuera=c.d?fv.filter(f=>!c.ini||f<=c.ini||f>c.fin).length/Wv:null;
+    return{pos:s.pos,solo:Math.sqrt(Math.pow(sd(ri),2)+propio[i].v),aporte:sigma>0?(cov+propio[i].v)/sigma:null,propio:Math.sqrt(propio[i].v),fuera};
   });
   const anio=pnl.slice(-MESA_ANIO);
   let peor=0;for(let k=1;k<n;k++)if(pnl[k]<pnl[peor])peor=k;
@@ -26379,50 +26760,79 @@ function mesaMedir(series,W){
     if(pnl[k]<cartPercentil(prev,0.05))e95++;
     if(pnl[k]<cartPercentil(prev,0.01))e99++;
   }
-  return{n,W:Wv,desde:D[0],fin:D[n-1],sigma,aportes,sumaSolo:aportes.reduce((a,x)=>a+x.solo,0),
-    v95:-cartPercentil(anio,0.05),v99:-cartPercentil(anio,0.01),nAnio:anio.length,
-    peor:{v:pnl[peor],f:D[peor]},pctl:roll.length>=MESA_MIN?roll.filter(v=>v<sigma).length/roll.length:null,nRoll:roll.length,sinHist,
+  return{n,W:Wv,desde:D[0],fin:D[n-1],sigma,sigmaHist:sHist,propio:Math.sqrt(vProp),aportes,sumaSolo:aportes.reduce((a,x)=>a+x.solo,0),
+    v95:-cartPercentil(anio,0.05)*esc,v99:-cartPercentil(anio,0.01)*esc,nAnio:anio.length,
+    peor:{v:pnl[peor],f:D[peor]},pctl:roll.length>=MESA_MIN?roll.filter(v=>v<sHist).length/roll.length:null,nRoll:roll.length,sinHist,
     control:{tests,e95,e99},ultimo:{f:D[n-1],tot:pnl[n-1],por:new Map(incl.map(s=>[s.pos.inst,s.r.get(D[n-1])]))}};
 }
+// El resultado diario de cada posición en dólares MEP, con la historia de tasas: el valor de
+// hoy por el cambio de precio de sus flujos con lo que se movió su tasa ese día, y por el
+// dólar (mesaFx).
 async function mesaRiesgo(pos,W){
-  const ok=pos.filter(x=>!x.error&&CART_FAMS[x.fam]);
+  const ok=pos.filter(x=>!x.error&&CART_FAMS[x.fam]&&x.valorUsd!=null);
   if(!ok.length)return null;
-  const ons=ok.filter(x=>x.on);
-  const sectores=[...new Set(ok.filter(x=>!x.on).map(x=>CART_FAMS[x.fam].hist))];
-  const hayPesos=ok.some(x=>x.moneda==='ARS');
-  const hoy=hoyAR();
-  const clave=JSON.stringify([hoy,W,ok.map(x=>[x.inst,x.vn]),sectores.map(s=>(COB_DATOS.get(s)||{}).ts),ons.length?Math.floor(Date.now()/COB_TTL):0]);
+  const hoy=hoyAR(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
+  const hayPesos=ok.some(x=>x.moneda==='ARS'),hayDl=ok.some(x=>CART_DLK.includes(x.fam));
+  const ons=ok.filter(x=>x.fam==='ON'||x.fam==='ONDL'),crs=ok.filter(x=>x.cpb),cred=ok.some(x=>MESA_CREDITO.includes(x.fam));
+  const sectores=[...new Set(Object.values(MESA_ST_SECTORES).flat())];
+  const clave=JSON.stringify([hoy,W,ok.map(x=>[x.inst,x.vn,+x.valorUsd.toFixed(0)]),sectores.map(s=>(COB_DATOS.get(s)||{}).ts),
+    ons.length||crs.length?Math.floor(Date.now()/COB_TTL):0,cred&&COB_U&&COB_U.sig?COB_U.clave:0]);
   if(MESA_RIESGO_CACHE&&MESA_RIESGO_CACHE.clave===clave)return MESA_RIESGO_CACHE.prom;
   const prom=(async()=>{
-    const[datos,mep,hOns]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null),
-      ons.length?onsHistoria(ons.map(x=>x.ticker)):null]);
+    const[datos,mep,hOns,cr]=await Promise.all([Promise.all(sectores.map(cobTraerSector)),hayPesos?seriesMepSerie().catch(()=>null):Promise.resolve(null),
+      ons.length?onsHistoria(ons.map(x=>x.ticker)).catch(()=>new Map()):Promise.resolve(null),
+      crs.length?credCpDatos().catch(()=>new Map()):Promise.resolve(null)]);
+    if(hayDl&&!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
     const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
-    const series=ok.map(x=>({x,m:(!x.on&&porSector.get(CART_FAMS[x.fam].hist).get(x.ticker))||new Map()}));
-    const fechas=new Set();
-    series.forEach(s=>s.m.forEach((v,f)=>{if(f<hoy)fechas.add(f);}));
-    // Las ONs van sobre el calendario de los demás; si sólo hay ONs, sobre el suyo.
-    if(!fechas.size)ons.forEach(x=>hOns.get(x.ticker).forEach(q=>{if(q[0]<hoy)fechas.add(q[0]);}));
-    series.forEach(s=>{if(s.x.on)s.m=onsSerie(s.x.on,hOns.get(s.x.ticker),[...fechas].sort());});
-    const cal=[...fechas].sort(),mepDe=f=>mep?mep.mapa.get(f):null;
-    const res=mesaMedir(series.map(({x,m})=>{
-      const dP=cobCambios(m,cal,!CART_DLK.includes(x.fam)),r=new Map(),k=x.vn/100;
-      for(let j=1;j<cal.length;j++){
-        const f=cal[j],d=dP.get(f);
-        if(d==null)continue;
-        if(x.moneda==='USD'){r.set(f,k*d);continue;}
-        const m1=mepDe(f),m0=mepDe(cal[j-1]),p0=m.get(cal[j-1]).p;
-        if(m1>0&&m0>0)r.set(f,k*((p0+d)/m1-p0/m0));
+    const C=mesaCurvas(porSector,hoy),a3=mesaA3(),M=mep?mep.mapa:null;
+    const Dn={porSector,hOns,cr,a3,base:crs.length?mesaCpCtx():null};
+    // El desvío del spread de los bonos parecidos: el de Cobertura, que los tiene a todos. Si
+    // todavía no está, se espera un rato y si no, el de respaldo (y se rehace cuando llega).
+    let sig=COB_U&&COB_U.sig,sigDef=false;
+    if(cred&&!sig){
+      try{const U=await Promise.race([cobUniverso(),new Promise(r=>setTimeout(()=>r(null),8000))]);sig=U&&U.sig;}catch(e){}
+      if(!sig)sigDef=true;
+    }
+    const U0=COB_U;
+    const sigDe=fam=>{const k=MESA_PAR[fam];return(sig&&(sig[k]||sig.ON))||MESA_SIG_DEF[k]||MESA_SIG_DEF.ON;};
+    const series=[],arr=new Array(CART_TS_NODOS.length);
+    for(const x of ok){
+      const rep=mesaReprecio(x,liq),T=mesaPlazoHoy(x,liq),r=new Map();
+      if(!rep||!(T>0)){series.push({pos:x,r});continue;}
+      const Dl=mesaDeltas(mesaNiveles(x,Dn),C,mesaGrupo(x.fam),T);
+      for(let j=1;j<C.cal.length;j++){
+        const f=C.cal[j];
+        arr.fill(Dl.d.get(f));
+        const ret=rep(arr),fx=mesaFx(x,f,C.cal[j-1],M,a3);
+        if(ret==null||!isFinite(ret)||fx==null)continue;
+        r.set(f,x.valorUsd*((1+ret)*(1+fx)-1));
       }
-      return{pos:x,r};
-    }),W);
+      const credito=MESA_CREDITO.includes(x.fam);
+      series.push({pos:x,r,cubre:Dl,propioDia:credito?Math.abs(x.valorUsd)*sigDe(x.fam):0});
+    }
+    const res=mesaMedir(series,W);
     res.sinMep=hayPesos&&!mep;
+    res.sigDef=cred&&sigDef;
+    res.cred=cred;res.uClave=U0?U0.clave:null;
+    res.sig=sig;
+    if(cred)res.sigEf={ON:sigDe('ON'),ONDL:sigDe('ONDL'),CR:sigDe('CRF')};
+    // Los cierres, para el resultado de hoy: el último del archivo; en las ONs, el de BYMA (lo
+    // operado es un promedio del día); en Crédito $, el anterior al precio en vivo.
+    const fin=C.cal[C.cal.length-1],mepEn=f=>M&&f?M.get(f)||cpValorEn(M,f):null;
     res.cierres=new Map();
-    series.forEach(({x,m})=>{
-      const fs=[...m.keys()].filter(f=>f<hoy).sort(),f=fs[fs.length-1];
-      // El de una ON es el cierre de BYMA; lo operado es un promedio del día.
-      if(x.on&&x.on.previo&&cal.length)res.cierres.set(x.inst,{f:cal[cal.length-1],p:x.on.previo,mep:mepDe(cal[cal.length-1])});
-      else if(f)res.cierres.set(x.inst,{f,p:m.get(f).px||m.get(f).p,mep:mepDe(f)});
-    });
+    for(const x of ok){
+      if(x.on){if(x.on.previo&&fin)res.cierres.set(x.inst,{f:fin,p:x.on.previo,mep:mepEn(fin)});continue;}
+      if(x.cpb){
+        const px=CP_PX.get(x.ticker),k=x.k||1;
+        if(px&&px.fuente!=='manual'&&px.precio>0&&px.pct!=null&&isFinite(px.pct)&&fin)res.cierres.set(x.inst,{f:fin,p:px.precio/(1+px.pct/100)*k,mep:mepEn(fin)});
+        else{const u=((cr&&cr.get(x.ticker))||[]).filter(q=>q.f<hoy).pop();if(u)res.cierres.set(x.inst,{f:u.f,p:u.p*k,mep:mepEn(u.f)});}
+        continue;
+      }
+      const m=x.F&&x.F.hist?porSector.get(x.F.hist):null,s=m&&m.get(x.ticker);
+      if(!s)continue;
+      const fs=[...s.keys()].filter(f=>f<hoy).sort(),f=fs[fs.length-1];
+      if(f)res.cierres.set(x.inst,{f,p:s.get(f).p,mep:mepEn(f)});
+    }
     return res;
   })();
   MESA_RIESGO_CACHE={clave,prom};
@@ -26455,12 +26865,15 @@ var MESA_EPISODIOS=[
   {id:'previa',l:'Previa de la elección nacional',desde:'2025-10-13',hasta:'2025-10-24'},
   {id:'eleccion',l:'Elección nacional',desde:'2025-10-24',hasta:'2025-10-27'},
 ];
-var MESA_ST_SECTORES={TF:['TF'],CER:['CER'],TAMAR:['TAMAR'],DLK:['DLK'],USD:['BON','GLO','BOP']};
-var MESA_ST_VER={TF:[2,'1a'],CER:[3,'2a'],TAMAR:[2,'1a'],DLK:[2,'1a'],USD:[5,'5a']};
+// Las curvas: las mismas del stress y de la historia de tasas. Los Bopreales van con la suya:
+// juntos con Bonares y Globales aplanaban la parte corta (en la corrida bonaerense, el nodo de
+// un año daba 883 pb con ellos y 1636 sin ellos).
+var MESA_ST_SECTORES={TF:['TF'],CER:['CER'],TAMAR:['TAMAR'],DLK:['DLK'],USD:['BON','GLO'],BOP:['BOP']};
+var MESA_ST_VER={TF:[2,'1a'],CER:[3,'2a'],TAMAR:[2,'1a'],DLK:[2,'1a'],USD:[5,'5a'],BOP:[2,'1a']};
 var MESA_STRESS_CACHE=null;
 
-// Los pb por nodo, de unos puntos {x: plazo en años, d: pb}.
-function mesaNodosDe(pts){
+// Los pb por nodo, de unos puntos {x: plazo en años, d: pb}. Redondeados, salvo crudo.
+function mesaNodosDe(pts,crudo){
   const P=pts.filter(p=>p.x>=1/12&&isFinite(p.d)).sort((a,b)=>a.x-b.x);
   if(!P.length)return null;
   const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2;};
@@ -26470,7 +26883,7 @@ function mesaNodosDe(pts){
     for(let i=0;i<P.length-1;i++)if(t<=P[i+1].x){const a=(P[i+1].x-t)/((P[i+1].x-P[i].x)||1);return a*P[i].d+(1-a)*P[i+1].d;}
     return P[P.length-1].d;
   };
-  return CART_TS_NODOS.map(t=>{const w=P.filter(p=>p.x>=t/1.7&&p.x<=t*1.7).map(p=>p.d);return Math.round(w.length?med(w):interp(t));});
+  return CART_TS_NODOS.map(t=>{const w=P.filter(p=>p.x>=t/1.7&&p.x<=t*1.7).map(p=>p.d),v=w.length?med(w):interp(t);return crudo?v:Math.round(v);});
 }
 // La TIR efectiva de una fila del archivo, en %.
 function mesaTeaArchivo(g,r){
@@ -26503,7 +26916,7 @@ function mesaEpisodioCurvas(porSector,ep){
     out[g]=mesaNodosDe(pts);out.n[g]=pts.length;
   }
   if(!out.TAMAR&&out.TF){out.TAMAR=out.TF;out.tamarDeTf=true;}
-  out.DUAL=out.TAMAR;
+  if(!out.BOP&&out.USD){out.BOP=out.USD;out.bopDeUsd=true;}
   return out;
 }
 // El cambio de precio de una posición con unos pb por nodo, o null.
@@ -26526,7 +26939,7 @@ function mesaValorEn(mapa,f){
   return v;
 }
 async function mesaStress(pos,liq){
-  const ok=pos.filter(x=>x.valorUsd!=null&&cartTsGrupoDe(x.fam));
+  const ok=pos.filter(x=>x.valorUsd!=null&&mesaGrupo(x.fam));
   if(!ok.length)return null;
   const sectores=[...new Set(Object.values(MESA_ST_SECTORES).flat())];
   const hayPesos=ok.some(x=>x.moneda==='ARS');
@@ -26537,7 +26950,7 @@ async function mesaStress(pos,liq){
     if(hayPesos&&ok.some(x=>CART_DLK.includes(x.fam))&&!DLK_INDEX.length){try{await dlkFetchIndex();}catch(e){}}
     const porSector=new Map(sectores.map((s,i)=>[s,datos[i]]));
     const a3=new Map(DLK_INDEX.map(r=>[r.fecha,r.valor]));
-    const rep=ok.map(x=>({x,g:cartTsGrupoDe(x.fam),f:mesaReprecio(x,liq)}));
+    const rep=ok.map(x=>({x,g:mesaGrupo(x.fam),f:mesaReprecio(x,liq)}));
     return MESA_EPISODIOS.map(ep=>{
       const C=mesaEpisodioCurvas(porSector,ep);
       const m0=mep?mesaValorEn(mep.mapa,ep.desde):null,m1=mep?mesaValorEn(mep.mapa,ep.hasta):null;
@@ -26650,6 +27063,11 @@ function mesaPaginaHTML(sec){
       </section>
     </div>
     <section>
+      <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px;flex-wrap:wrap"><span style="${st.tit}">Concentración</span>
+        <span style="${st.sub}">por emisor, con su sector y calificación · los soberanos son del Tesoro y los Bopreales del BCRA</span></div>
+      <div id="${p}-conc"></div>
+    </section>
+    <section>
       <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px;flex-wrap:wrap"><span style="${st.tit}">Si se repitiera…</span>
         <span style="${st.sub}">la cartera de hoy con las tasas y el dólar moviéndose como en cada episodio de 2025, de una vez y sin que pase el tiempo</span></div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:900px">
@@ -26665,7 +27083,7 @@ function mesaInit(sec){
   const S=MESA_SEC[sec],pg=document.getElementById(S.pagina);
   if(!pg)return;
   if(!pg.innerHTML.trim())pg.innerHTML=mesaPaginaHTML(sec);
-  if(isAdmin())onsPedirDatos();   // para que estén en la lista de instrumentos
+  if(isAdmin()){onsPedirDatos();mesaPedirCp();}   // para que estén en la lista de instrumentos
   mesaListaInst(sec);
   mesaRender(sec,true).catch(e=>console.warn('[riesgo]',e.message));
 }
@@ -26682,7 +27100,8 @@ async function mesaRender(sec,forzar){
   await mesaTraer();
   const mep=await mesaMep(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
   const pos=mesaValuar(mep,liq);
-  if(MESA.pos.some(cartEsOn))onsPedirDatos();
+  if(MESA.pos.some(x=>/^(ON|PROV)/.test(x.inst)))onsPedirDatos();
+  if(MESA.pos.some(x=>/^CR/.test(x.inst))&&(!CP_DOC||!CP_PX.size))mesaPedirCp();
   if(MESA.pos.length)cartPedirUsd({pos:MESA.pos.map(x=>({inst:x.inst,vn:Math.abs(x.vn)}))});
   const act=document.activeElement;
   if(!forzar&&act&&act.closest&&act.closest(`#${p}-tbody,#${p}-form,#${p}-capital`))return;
@@ -26702,6 +27121,8 @@ async function mesaRender(sec,forzar){
   if(MESA_FIRMA[sec]!==firma)return;      // llegó otro repintado en el medio
   MESA_RES={firma,riesgo,stress,pos,mep};
   mesaPintar(sec,pos,mep,riesgo,stress);
+  // Si el universo de Cobertura cambió mientras se calculaba, el riesgo propio se rehace.
+  if(riesgo&&riesgo.cred&&COB_U&&riesgo.uClave!==COB_U.clave)setTimeout(()=>mesaRepintarTodo(true),0);
   return cobRender(sec,true);
 }
 
@@ -26776,7 +27197,7 @@ function mesaPintar(sec,pos,mep,R,ST){
     <div style="font-size:var(--fs10);color:var(--text3);line-height:1.4">${sb}</div></div>`;
   el('tiles').innerHTML=!pos.length?'':
     tile('Capital usado',mesaUsd(S.bruto),`${mesaPct(S.bruto/S.capital,0)} de ${mesaUsd(S.capital)} · neto ${mesaUsd(S.neto)} · pesos ${mesaPct(S.pesosBruto/(S.bruto||1),0)}`,'Suma de los valores absolutos: comprado y vendido suman')
-    +tile('Riesgo de un día',hayR?mesaUsd(R.sigma):calc,hayR?`${mesaPct(R.sigma/S.capital,2)} del capital · un desvío, ${R.W} ruedas · cada posición sola sumaría ${mesaUsd(R.sumaSolo)}`:'con la historia de precios')
+    +tile('Riesgo de un día',hayR?mesaUsd(R.sigma):calc,hayR?`${mesaPct(R.sigma/S.capital,2)} del capital · un desvío, ${R.W} ruedas · cada posición sola sumaría ${mesaUsd(R.sumaSolo)}${R.propio>=1?` · riesgo propio del crédito ${mesaUsd(R.propio)}`:''}`:'con la historia de tasas')
     +tile('VaR 1 día 95%',hayR?mesaUsd(R.v95):calc,hayR?`99%: ${mesaUsd(R.v99)} · histórico, ${R.nAnio} ruedas`:'')
     +tile('Peor día',hayR?mesaUsd(R.peor.v):calc,hayR?`el ${betrF(R.peor.f)} · con la cartera de hoy, desde el ${betrF(R.desde)}`:'')
     +tile('Frente a su historia',hayR&&R.pctl!=null?mesaPct(R.pctl,0):calc,hayR&&R.pctl!=null?`de ${mesaRuedas(R)} tuvo menos riesgo que hoy, con la misma cartera y ventana`:'')
@@ -26786,7 +27207,7 @@ function mesaPintar(sec,pos,mep,R,ST){
       +(hayR&&R.ultimo?` · ayer ${mesaUsd(R.ultimo.tot)} (${mesaNum(R.ultimo.tot/R.sigma,1)} desvíos), el ${betrF(R.ultimo.f)}`:''),'Con la cartera de hoy: si se operó en el día, no es el resultado de la mesa');
   // Mensaje
   const msg=el('mensaje');
-  if(msg)msg.textContent=!pos.length?(MESA.sinAcceso?'—':'La cartera de la mesa está vacía.'):R===undefined?'Calculando con la historia de precios…':mesaMensaje(pos,mep,hayR?R:null,ST);
+  if(msg)msg.textContent=!pos.length?(MESA.sinAcceso?'—':'La cartera de la mesa está vacía.'):R===undefined?'Calculando con la historia de tasas…':mesaMensaje(pos,mep,hayR?R:null,ST);
   // Posiciones
   const th='padding:6px 8px;font-size:var(--fs9);color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.04em;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border2)';
   const td='padding:5px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums';
@@ -26808,7 +27229,8 @@ function mesaPintar(sec,pos,mep,R,ST){
       const vnC=admin?`<input type="text" inputmode="decimal" value="${cartVnTxt(Math.abs(x.vn))}" oninput="cartVnTipear(this)" onkeydown="if(event.key==='Enter')this.blur()" onchange="mesaSetVn('${x.inst}',this.value)" style="width:125px;text-align:right;background:transparent;border:1px solid var(--border2);border-radius:3px;color:var(--text);font-family:var(--mono);font-size:var(--fs12);padding:2px 5px">`
         :cartVnTxt(Math.abs(x.vn));
       const quitar=admin?`<button onclick="mesaQuitar('${x.inst}')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs11)" title="Quitar">✕</button>`:'';
-      const ini=`<td style="${td};text-align:left;color:${F.c};font-weight:600">${x.ticker}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}</td><td style="${td};text-align:left;color:${x.signo<0?'var(--warn)':'var(--text2)'}">${lado}</td><td style="${td}">${vnC}</td>`;
+      const curva=a&&a.fuera>=0.5?` <span title="Sin tasa propia en el ${mesaPct(a.fuera,0)} de la ventana: esos días se mueve con su curva${a.propio>0?', más un riesgo propio estimado con bonos parecidos':''}" style="font-size:var(--fs9);color:var(--info);font-weight:400">curva</span>`:'';
+      const ini=`<td style="${td};text-align:left;color:${F.c};font-weight:600">${x.ticker}${curva}</td><td style="${td};text-align:left;color:var(--text3)">${F.l}</td><td style="${td};text-align:left;color:${x.signo<0?'var(--warn)':'var(--text2)'}">${lado}</td><td style="${td}">${vnC}</td>`;
       if(x.error)return`<tr data-inst="${x.inst}">${ini}<td colspan="8" style="${td};text-align:left;color:var(--text3)">${betrEsc(x.error)}</td><td style="${td}">${quitar}</td></tr>`;
       return`<tr data-inst="${x.inst}">${ini}
         <td style="${td}">${x.moneda==='USD'?'US$ ':'$ '}${fmtPrecio(x.precio,'').trim()}${x.marca||''}</td>
@@ -26847,17 +27269,64 @@ function mesaPintar(sec,pos,mep,R,ST){
       <div style="font-size:var(--fs10);color:var(--text3);margin-top:4px">por +1 pb en la tasa de cada bono: tasa fija y TAMAR en pesos, CER real, dollar linked y hard dollar en dólares</div>`
       :'<div style="color:var(--text3);font-size:var(--fs11)">—</div>';
   }
+  mesaPintarConc(sec,pos,R,th,td);
   mesaPintarStress(sec,pos,R,ST,th,td,colPnl);
   const nota=el('nota');
-  if(nota)nota.innerHTML=`El riesgo sale de la historia de precios con la cartera de hoy: el resultado diario de cada posición es nominales / 100 × la variación de su precio, y los bonos en pesos pasan a dólares con el MEP de cada rueda, así que el dólar entra en el riesgo. `
+  const sg=R&&R.sigEf;
+  if(nota)nota.innerHTML=`El riesgo sale de la historia de tasas con la cartera de hoy: el resultado de cada posición en cada rueda es lo que cambia su precio de hoy si su tasa se mueve lo que se movió ese día, y los bonos en pesos pasan a dólares con el MEP de cada rueda, así que el dólar entra en el riesgo. La sensibilidad es la de hoy: un bono que en la historia estaba lejos del vencimiento no presta el riesgo de entonces. `
+    +`Cada bono va con la curva de su familia (hard dollar es Bonares y Globales; los Bopreales tienen la suya; el crédito, la soberana de su moneda): los días en que tiene tasa propia se mueve la curva en su plazo de hoy más lo que se movió su spread; los días sin tasa propia, sólo la curva (en la tabla, "curva" si le falta más de la mitad de la ventana), y cuando vuelve a tener se pone al día. `
+    +(sg?`El crédito sin tasa propia en parte de la ventana (las provincias nunca la tienen) suma aparte su riesgo propio: su valor × lo que el spread mueve en un día el precio de los bonos parecidos, ${mesaPct(sg.ON,2)} en las ONs, ${mesaPct(sg.ONDL,2)} en dollar linked y ${mesaPct(sg.CR,2)} en Crédito $${R.sigDef?' (de respaldo: todavía no llegó la historia del crédito)':''}. `:'')
     +`Riesgo de un día: el desvío del resultado de la cartera en la ventana; ya cuenta las correlaciones, por eso es menor que la suma de cada posición sola. Aporte: cuánto del riesgo pone cada posición (suman el total; una cobertura aporta negativo). `
-    +`VaR: el resultado del 5% de los peores días del último año. Peor día: el peor resultado desde que todas tienen historia. Sin la rueda de hoy ni las de corte de cupón o amortización. `
-    +`Si se repitiera: cada curva se mueve plazo por plazo lo que se movió en el episodio, y cada bono de hoy se reprecia con sus flujos; es el movimiento de la curva, no el de cada bono, que pudo haberse movido más o menos. `
+    +`VaR: el resultado del 5% de los peores días del último año${R&&R.propio>=1?', escalado por el riesgo propio':''}. Peor día: el peor resultado de la historia en común. Sin la rueda de hoy. `
+    +`Si se repitiera: cada curva se mueve plazo por plazo lo que se movió en el episodio, y cada bono de hoy se reprecia con sus flujos; es el movimiento de la curva, no el de cada bono, que pudo haberse movido más o menos. El crédito va con la curva soberana de su moneda y el spread quieto. `
     +`Ayer y Hoy: con los nominales de hoy, así que si se operó en el día no es el resultado de la mesa.`
-    +(pos.some(cartEsOn)?` ONs: la historia es lo operado en el libro de BYMA desde abril de 2026, y el día que una no operó repite su último precio; no entran en los episodios de 2025, porque no hay historia de esa época.`:'')
+    +(pos.some(x=>x.fam==='ON'||x.fam==='ONDL')?' ONs: su tasa propia sale de lo operado en el libro de BYMA desde abril de 2026.':'')
+    +(pos.some(x=>x.cpb)?' Crédito $: de las ruedas archivadas desde julio de 2026 (en TAMAR y BADLAR, el margen).':'')
     +(R&&R.sinMep?' Sin la serie del MEP: los bonos en pesos quedan fuera del cálculo.':'')
     +(R&&R.n>0&&R.n<MESA_MIN?` Sólo ${R.n} ruedas en común: hacen falta ${MESA_MIN}.`:'')
     +(R&&R.error?` No se pudo traer la historia (${betrEsc(R.error)}).`:'');
+}
+
+// Concentración por emisor: lo comprado más lo vendido de cada uno sobre el capital, el neto,
+// el DV01 y lo que aporta al riesgo. Abajo, por sector y por calificación. Sector y
+// calificación, los de las páginas de ONs y de Crédito $.
+function mesaEmisor(x){
+  if(x.fam==='BOP')return{e:'BCRA',s:'Soberano',r:''};
+  if(COB_SOBERANOS.includes(x.fam))return{e:'Tesoro Nacional',s:'Soberano',r:''};
+  const o=x.on||x.cpb||{};
+  return{e:o.emisor||x.ticker,s:o.sector||(x.fam==='PROV'||(x.cpb&&x.cpb.tipo!=='Corporativo')?'Provincias':''),r:o.rating||''};
+}
+function mesaConcentracion(pos,R){
+  const aps=new Map(R&&R.sigma>0?R.aportes.map(a=>[a.pos.inst,a.aporte/R.sigma]):[]);
+  const suma=(m,k,x,a)=>{const v=m.get(k)||{k,bruto:0,neto:0,dv01:0,aporte:0,n:0,s:'',r:''};
+    v.bruto+=Math.abs(x.valorUsd);v.neto+=x.valorUsd;v.dv01+=x.dv01Usd||0;v.aporte+=a||0;v.n++;m.set(k,v);return v;};
+  const por=new Map(),sec=new Map(),cal=new Map();
+  pos.filter(x=>x.valorUsd!=null).forEach(x=>{
+    const E=mesaEmisor(x),a=aps.get(x.inst),v=suma(por,E.e,x,a);
+    v.s=v.s||E.s;v.r=v.r||E.r;
+    suma(sec,E.s||'Sin sector',x,a);
+    suma(cal,E.r||(E.s==='Soberano'?'Soberano':'Sin calificación'),x,a);
+  });
+  const orden=m=>[...m.values()].sort((a,b)=>b.bruto-a.bruto);
+  return{emisores:orden(por),sectores:orden(sec),calif:orden(cal),hayAporte:aps.size>0};
+}
+function mesaPintarConc(sec,pos,R,th,td){
+  const el=document.getElementById(MESA_SEC[sec].p+'-conc');
+  if(!el)return;
+  const K=mesaConcentracion(pos,R),cap=MESA.capital;
+  if(!K.emisores.length){el.innerHTML='<div style="color:var(--text3);font-size:var(--fs11)">—</div>';return;}
+  const top=K.emisores.slice(0,10),resto=K.emisores.slice(10);
+  const fila=v=>`<tr><td style="${td};text-align:left;color:var(--text)">${betrEsc(v.k)}</td><td style="${td};text-align:left;color:var(--text3)">${betrEsc(v.s||'—')}</td><td style="${td};text-align:left;color:var(--text3)">${betrEsc(v.r||'—')}</td>
+    <td style="${td}">${v.n}</td><td style="${td};color:var(--text)">${cartFmt(v.neto,'USD')}</td><td style="${td}">${mesaPct(v.bruto/cap)}</td>
+    <td style="${td}">${cartFmt(v.dv01,'USD')}</td><td style="${td};color:${v.aporte<0?'var(--warn)':'var(--accent)'}">${K.hayAporte?mesaPct(v.aporte):R===undefined?'…':'—'}</td></tr>`;
+  const otros=resto.reduce((a,v)=>({...a,n:a.n+v.n,neto:a.neto+v.neto,bruto:a.bruto+v.bruto,dv01:a.dv01+v.dv01,aporte:a.aporte+v.aporte}),{k:`Otros ${resto.length}`,s:'',r:'',n:0,neto:0,bruto:0,dv01:0,aporte:0});
+  const linea=(t,xs)=>`<div style="margin-top:6px;font-size:var(--fs11);color:var(--text2);line-height:1.6"><span style="color:var(--text3)">${t}:</span> ${xs.map(v=>`${betrEsc(v.k)} ${mesaPct(v.bruto/cap,0)}`).join(' · ')}</div>`;
+  el.innerHTML=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);min-width:760px">
+    <thead><tr><th style="${th};text-align:left">Emisor</th><th style="${th};text-align:left">Sector</th><th style="${th};text-align:left">Calificación</th>
+      <th style="${th}">Posiciones</th><th style="${th}" title="Comprado menos vendido">Neto US$</th><th style="${th}" title="Comprado más vendido, sobre el capital">% capital</th>
+      <th style="${th}">DV01 US$</th><th style="${th}" title="Lo que aporta al riesgo de un día: suman el total">Aporte</th></tr></thead>
+    <tbody>${top.map(fila).join('')}${resto.length?fila(otros):''}</tbody></table></div>`
+    +linea('Por sector',K.sectores)+linea('Por calificación',K.calif);
 }
 
 function mesaPintarStress(sec,pos,R,ST,th,td,colPnl){
@@ -26869,19 +27338,19 @@ function mesaPintarStress(sec,pos,R,ST,th,td,colPnl){
   if(!Array.isArray(ST)){
     b.innerHTML=`<tr><td colspan="6" style="${td};text-align:left;color:var(--text3)">${ST===undefined?'calculando…':ST&&ST.error?`No se pudo calcular (${betrEsc(ST.error)}).`:'—'}</td></tr>`;
   }else{
-    const grupos=[...new Set(pos.map(x=>cartTsGrupoDe(x.fam)).filter(Boolean))].map(g=>g==='DUAL'?'TAMAR':g).filter(g=>MESA_ST_VER[g]);
-    const nombre={TF:'tasa fija',CER:'CER',TAMAR:'TAMAR',DLK:'dollar linked',USD:'hard dollar'};
+    const grupos=[...new Set(pos.map(x=>mesaGrupo(x.fam)).filter(Boolean))].filter(g=>MESA_ST_VER[g]);
+    const nombre={TF:'tasa fija',CER:'CER',TAMAR:'TAMAR',DLK:'dollar linked',USD:'hard dollar',BOP:'Bopreales'};
     const peor=mesaPeorEpisodio(ST);
     b.innerHTML=ST.map(e=>{
       const mov=[...new Set(grupos)].map(g=>{
         const a=e.curvas[g],[i,l]=MESA_ST_VER[g],n=e.curvas.n[g];
-        return a?`${nombre[g]} ${l} ${a[i]>0?'+':''}${mesaNum(a[i])} pb${n<3&&!(g==='TAMAR'&&e.curvas.tamarDeTf)?` (${n===1?'un solo bono':n+' bonos'})`:''}`:null;
+        return a?`${nombre[g]} ${l} ${a[i]>0?'+':''}${mesaNum(a[i])} pb${n<3&&!(g==='TAMAR'&&e.curvas.tamarDeTf)&&!(g==='BOP'&&e.curvas.bopDeUsd)?` (${n===1?'un solo bono':n+' bonos'})`:''}`:null;
       }).filter(Boolean);
       if(pos.some(x=>x.moneda==='ARS')&&e.dM!=null)mov.push(`MEP ${e.dM>0?'+':''}${mesaPct(e.dM)}`);
       const m=e.filas[0],sd=e.sinDato.length?` · sin dato: ${e.sinDato.join(', ')}`:'';
       return`<tr${e===peor?' style="background:color-mix(in srgb,var(--danger) 10%,transparent)"':''}><td style="${td};text-align:left;color:var(--text)">${e.l}</td>
         <td style="${td};text-align:left;color:var(--text3)">${betrF(e.desde).slice(0,5)} → ${betrF(e.hasta)}</td>
-        <td style="${td};text-align:left;white-space:normal;color:var(--text2);font-size:var(--fs11)">${mov.join(' · ')||'—'}${e.curvas.tamarDeTf&&grupos.includes('TAMAR')?' · TAMAR con la curva de tasa fija':''}${sd}</td>
+        <td style="${td};text-align:left;white-space:normal;color:var(--text2);font-size:var(--fs11)">${mov.join(' · ')||'—'}${e.curvas.tamarDeTf&&grupos.includes('TAMAR')?' · TAMAR con la curva de tasa fija':''}${e.curvas.bopDeUsd&&grupos.includes('BOP')?' · Bopreales con la de hard dollar':''}${sd}</td>
         <td style="${td}">${e.filas.length?colPnl(e.tot):'—'}</td><td style="${td}">${e.filas.length?mesaPct(e.tot/MESA.capital):'—'}</td>
         <td style="${td};text-align:left">${m&&m.d<0?`${m.x.ticker} <span style="color:var(--text3)">${cartFmt(m.d,'USD')}</span>`:'—'}</td></tr>`;
     }).join('');
