@@ -37,10 +37,12 @@
 //
 // Cron triggers (Cloudflare Dashboard → Workers & Pages → royal-resonance-d470
 // → Settings → Trigger events → Cron Triggers), en UTC:
-//   20 20 * * 1-5     17:20 ART  dispara daily-snapshot.yml
-//   0 21-23 * * 1-5   18, 19 y 20 ART  dispara licitaciones.yml
-// La ruta sale del texto del cron y, si está escrito de otra forma ("MON-FRI"),
-// de la hora del disparo. Por el texto se puede probar desde el editor de
+//   20 20 * * MON-FRI     17:20 ART  dispara daily-snapshot.yml
+//   0 21-23 * * MON-FRI   18, 19 y 20 ART  dispara licitaciones.yml
+// Los días van con nombre: en Cloudflare el 1 es domingo, no lunes como en
+// GitHub, así que "1-5" es de domingo a jueves. Con "1-5" el 18/12/2026, viernes,
+// no disparó nada. La ruta sale del texto del cron y, si está escrito de otra
+// forma (como estos, con MON-FRI), de la hora del disparo. Por el texto se puede probar desde el editor de
 // Cloudflare: pestaña Schedule, "20 20 * * 1-5", Trigger. Si GitHub rechaza el
 // pedido o falta el token, el disparo termina con error: se ve en la consola del
 // editor y en la lista de eventos del cron, sin tener que activar los logs.
