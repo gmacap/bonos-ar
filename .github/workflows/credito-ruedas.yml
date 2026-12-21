@@ -16,7 +16,11 @@ name: Crédito $ · archivo de ruedas
 # horario sólo corre desde main.
 on:
   schedule:
-    - cron: '0 21 * * 1-5'    # 18:00 ART, lunes a viernes
+    # 00:30 ART, de martes a sábado: croArchivar guarda hasta el día anterior, así
+    # que recién pasada la medianoche entra la rueda que acaba de terminar. A las
+    # 18:00 quedaba una atrás, y Riesgo usa el último cierre antes de la apertura.
+    # GitHub suele correrlo con horas de atraso: llega igual antes de las 11.
+    - cron: '30 3 * * 2-6'
   workflow_dispatch:
   push:
     branches: [dev]
