@@ -405,6 +405,7 @@ body.theme-light .mny-filtros .mny-mes{color-scheme:light;}
 .mny-lista{display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid var(--border2);background:var(--surface);}
 .mny-lista-tit{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border2);background:var(--surface2);font-family:var(--mono);font-size:var(--fs12);font-weight:600;letter-spacing:.06em;color:var(--text);cursor:help;}
 .mny-lista-tit span{font-weight:400;letter-spacing:0;color:var(--text3);font-size:var(--fs10);}
+.mny-scroll,#page-usd-monitor{overflow-anchor:none;}
 .mny-scroll{flex:1;min-height:0;overflow:auto;}
 .mny-tabla{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-family:var(--mono);font-size:var(--fs12);font-variant-numeric:tabular-nums;}
 .mny-tabla thead th{position:sticky;top:0;z-index:1;background:var(--surface);box-shadow:inset 0 -2px 0 var(--border);border-bottom:0;padding:6px 10px;text-align:right;font-weight:500;color:var(--text3);font-size:var(--fs10);letter-spacing:.045em;white-space:nowrap;cursor:help;}
@@ -17850,7 +17851,7 @@ const MNY_REFRESCO_MS=30000;
 const MNY_LIBROS=[['ars','ARS'],['cable','CABLE'],['mep','MEP']];
 const MNY_GRUPOS=[['sob','SOVS','Globales del Tesoro Nacional'],['prov','PROVS','Provincias y Ciudad de Buenos Aires de ley Nueva York'],['on','CORPO LEY NY','ONs de ley Nueva York']];
 var MNY={px:null,ts:0,err:null,cred:null,credLiq:null,credErr:null,credTs:0,credPidiendo:false,pidiendo:false,timer:null,todos:false,
-  f:{tk:'',emis:[],desde:'',hasta:''},tablas:{sob:true,prov:true,on:true},prefOk:false,emiOps:[],emiFirma:null};
+  f:{tk:'',emis:[],desde:'',hasta:''},fFirma:null,tablas:{sob:true,prov:true,on:true},prefOk:false,emiOps:[],emiFirma:null};
 function mnyVisible(){
   try{return currentSection==='usd'&&currentUsdTab==='usd-monitor'&&document.visibilityState!=='hidden';}
   catch(e){return false;}
@@ -17993,8 +17994,59 @@ function mnyPintar(){
   // Sólo las tablas que están puestas, y la grilla con tantas columnas como tablas
   const vis=MNY_GRUPOS.filter(([g])=>MNY.tablas[g]!==false);
   cu.style.setProperty('--mny-n',Math.max(1,vis.length));
-  cu.innerHTML=vis.length?vis.map(([g,nom,tit])=>mnyLista(g,nom,tit,B[g],px,fx,liq,e)).join('')
-    :'<div class="mny-vacio">No hay tablas a la vista: ponelas arriba, en Tablas.</div>';
+  const volver=mnyAnclar(pg);
+  mnyPoner(cu,vis.length?vis.map(([g,nom,tit])=>mnyLista(g,nom,tit,B[g],px,fx,liq,e)).join('')
+    :'<div class="mny-vacio">No hay tablas a la vista: ponelas arriba, en Tablas.</div>');
+  // Un precio nuevo deja cada tabla donde estaba; un filtro nuevo es otra lista, y va desde arriba.
+  const firma=JSON.stringify(MNY.f);
+  if(MNY.fFirma!=null&&MNY.fFirma!==firma)cu.querySelectorAll('.mny-scroll').forEach(x=>{x.scrollTop=0;});
+  else volver();
+  MNY.fFirma=firma;
+}
+// Lo que se está mirando no se mueve aunque un bono de más arriba entre o salga de la lista: antes
+// de pintar anota a qué altura está cada bono a la vista y después corre la tabla lo que haga falta
+// para dejar en su lugar al primero que siga. En pantalla angosta se desplaza la página entera.
+function mnyAnclar(pg){
+  const cajas=[pg,...pg.querySelectorAll('.mny-scroll')].filter(c=>c.scrollTop>0).map(c=>{
+    const r=c.getBoundingClientRect(),cab=c===pg?null:c.querySelector('thead'),desde=r.top+(cab?cab.offsetHeight:0);
+    const ven=[];
+    for(const t of c.querySelectorAll('tbody.mny-bono')){const q=t.getBoundingClientRect();if(q.bottom>desde&&q.top<r.bottom)ven.push([t,q.top]);}
+    return[c,ven];
+  });
+  return()=>cajas.forEach(([c,ven])=>{
+    const v=ven.find(([t])=>t.isConnected),d=v?v[0].getBoundingClientRect().top-v[1]:0;
+    if(Math.abs(d)>=1)c.scrollTop+=d;
+  });
+}
+// Pone lo nuevo tocando sólo lo que cambió. El monitor se repinta con cada precio (con el dólar en
+// vivo, hasta una vez por segundo) y rehacer las tablas las devolvía arriba de todo, cortaba el
+// arrastre de la barra y cerraba el globo abierto. Las tablas y los bonos se emparejan por su nombre
+// (data-grupo, data-tk) y el resto por su lugar: así, si un bono entra o sale, los demás siguen
+// siendo los mismos.
+function mnyPoner(el,html){
+  const t=document.createElement('template');
+  t.innerHTML=html;
+  mnyHijos(el,t.content);
+}
+function mnyHijos(y,x){
+  const suelto=n=>[...n.childNodes].some(c=>c.nodeType!==1);
+  if(!x.firstChild||suelto(x)||suelto(y)){y.replaceChildren(...x.childNodes);return;}
+  const claves=n=>{
+    const v={};
+    return[...n.children].map(c=>{const k=c.dataset.grupo||c.dataset.tk||c.tagName;v[k]=(v[k]||0)+1;return[k+'·'+v[k],c];});
+  };
+  const ya=new Map(claves(y)),van=claves(x).map(([k,c])=>{const a=ya.get(k);ya.delete(k);return[a,c];});
+  ya.forEach(c=>c.remove());
+  let sig=y.firstElementChild;
+  for(const[a,c]of van){
+    if(a&&!a.isEqualNode(c)){
+      for(const at of[...a.attributes])if(!c.hasAttribute(at.name))a.removeAttribute(at.name);
+      for(const at of c.attributes)if(a.getAttribute(at.name)!==at.value)a.setAttribute(at.name,at.value);
+      mnyHijos(a,c);
+    }
+    if(a&&a===sig)sig=sig.nextElementSibling;
+    else y.insertBefore(a||c,sig);
+  }
 }
 // El dólar en dos líneas, T+0 y T+1, como en la solapa FX: MEP, cable y canje con sus puntas; al
 // costado, el spot y el riesgo país. T+1 es, para el equipo, el de 24 hs en vivo del Trader; si
@@ -18024,14 +18076,14 @@ function mnyPintarFx(el,fx1,e){
   const uno=`<td rowspan="2" class="mny-fx-uno mny-fx-sep" data-fx="spot" title="${e(spTit)}"><b>${sp?n(sp.valor):'—'}</b><span class="mny-fx-f">${sp?(sp24?'T+1':'T+0')+(sp.hora?' · '+e(sp.hora):''):'MAE'}</span></td>`
     +`<td rowspan="2" class="mny-fx-uno" data-fx="riesgo" title="${e(rpTit)}"><b>${u?mnyN(u.v,0)+' pb':'—'}</b><span class="mny-fx-f">${u?'cierre '+e(cantFec(u.f)):'EMBI'}</span></td>`;
   const th=(t,tit,c)=>`<th${c?` class="${c}"`:''} title="${e(tit)}">${t}</th>`;
-  el.innerHTML=`<table class="mny-fx-tabla"><thead><tr><th></th>`
+  mnyPoner(el,`<table class="mny-fx-tabla"><thead><tr><th></th>`
     +th('CABLE','AL30 / AL30C · bid = AL30 bid / AL30C offer · offer = AL30 offer / AL30C bid. Los precios en pesos pasan a cable con el de T+1: el bid con el offer y el offer con el bid')
     +th('MEP','AL30 / AL30D · bid = AL30 bid / AL30D offer · offer = AL30 offer / AL30D bid')
     +th('CANJE','AL30D / AL30C − 1, directo entre los dos dólares · bid = AL30D bid / AL30C offer − 1 · offer = AL30D offer / AL30C bid − 1. Los precios MEP pasan a cable con el de T+1: el bid con el offer y el offer con el bid')
     +th('SPOT',spTit,'mny-fx-sep')+th('RIESGO PAÍS',rpTit)+`</tr></thead><tbody>`
     +fila(0,fx0,t0,marca0,'Liquida el '+dia(t0)+'. '+de0,uno)
     +fila(1,fx1,t1,marca1,'Liquida el '+dia(t1)+'. '+de1)
-    +'</tbody></table>';
+    +'</tbody></table>');
 }
 // Una lista: cada bono en un bloque de tres filas (ARS, cable y MEP) con bid, offer y TIR.
 function mnyLista(g,nom,tit,bonos,px,fx,liq,e){

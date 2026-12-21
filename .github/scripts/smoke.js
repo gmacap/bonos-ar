@@ -9901,6 +9901,32 @@ const omitir = (label, motivo) =>
       pg.querySelector('.mny-tablas [data-g="prov"]').click();
       tab.con = grupos();
       tab.ok = tab.sin === 'sob,on' && tab.cols === 2 && tab.boton === 'false' && tab.guardado === false && !tab.emi && tab.con === 'sob,prov,on';
+      // Entra un precio con la tabla bajada: queda donde estaba, también si un bono de más arriba se
+      // queda sin puntas (sale de la lista) o las recupera. Un filtro nuevo sí la lleva arriba.
+      const baj = out.bajar = {}, pxAntes = MNY.px, credAntes = MNY.cred, todosAntes = MNY.todos, cuadro = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const tkn = i => 'ZZ' + String(i).padStart(2, '0');
+      MNY.cred = [...credAntes, ...Array.from({ length: 40 }, (_, i) => ({ ticker: tkn(i), tipo: 'ON', emisor: 'Zeta', venc: en(1 + i / 10), simbolos: { ars: tkn(i), mep: tkn(i) + 'D', cable: tkn(i) + 'C' }, saldo: 100, corrido: 0, flujos: [[en(1 + i / 10), 105]] }))];
+      const tanda = (cable, sin) => { MNY.px = new Map(pxAntes); MNY.px.set('AL30C', it('AL30C', cable, cable + 0.1));
+        for (let i = 0; i < 40; i++) if (i !== sin) MNY.px.set(tkn(i), it(tkn(i), 170000 + 100 * i, 171000 + 100 * i)); };
+      MNY.todos = false; tanda(49.2); mnyPintar(); await cuadro();
+      const caja = () => pg.querySelector('[data-grupo="on"] .mny-scroll'), c0 = caja(), donde = tk => c0.querySelector(`tbody[data-tk="${tk}"]`).getBoundingClientRect().top;
+      c0.scrollTop = 900; await cuadro();
+      const arr = c0.getBoundingClientRect().top + 40, mira = [...c0.querySelectorAll('tbody.mny-bono')].find(t => t.getBoundingClientRect().top > arr).dataset.tk;
+      const px0 = c0.querySelector(`tbody[data-tk="${mira}"] td.mny-px`).textContent, y0 = donde(mira), s0 = c0.scrollTop;
+      tanda(49.6); mnyPintar(); await cuadro();
+      baj.precio = [s0 > 800, caja() === c0, c0.scrollTop - s0, c0.querySelector(`tbody[data-tk="${mira}"] td.mny-px`).textContent !== px0].join();
+      tanda(49.9, 2); mnyPintar(); await cuadro();
+      baj.sale = [!c0.querySelector(`tbody[data-tk="${tkn(2)}"]`), Math.round(donde(mira) - y0)].join();
+      tanda(49.2); mnyPintar(); await cuadro();
+      baj.entra = [!!c0.querySelector(`tbody[data-tk="${tkn(2)}"]`), Math.round(donde(mira) - y0)].join();
+      // Lo que queda armado de a partes es lo mismo que si se rehiciera entero
+      const cu = pg.querySelector('.mny-cuerpo'), deAPartes = cu.cloneNode(true);
+      cu.innerHTML = ''; mnyPintar();
+      baj.igual = cu.isEqualNode(deAPartes);
+      caja().scrollTop = 900; MNY.f = { ...mnyFiltroVacio(), tk: 'zz' }; mnyPintar(); await cuadro();
+      baj.filtro = caja().scrollTop;
+      MNY.f = mnyFiltroVacio(); MNY.px = pxAntes; MNY.cred = credAntes; MNY.todos = todosAntes; mnyPintar();
+      baj.ok = baj.precio === 'true,true,0,true' && baj.sale === 'true,0' && baj.entra === 'true,0' && baj.igual && baj.filtro === 0;
       // Para el equipo, con el 24 hs del Trader llegando: T+1 en vivo, y los bonos pasan a cable con
       // ése; el contado sigue siendo el de BYMA, que el vivo de 24 hs no lo toca.
       const eq = BRIEF_EQUIPO, ya = new Date().toISOString();
@@ -9947,6 +9973,7 @@ const omitir = (label, motivo) =>
   check(mny.ayuda && mny.ayuda.ok, 'Monitor NY: el dólar en orden cable, MEP y canje, y la explicación detrás del ?, que se abre al pasar por arriba', JSON.stringify(mny.ayuda || mny));
   check(mny.filtros && mny.filtros.ok, 'Monitor NY: filtros por ticker, emisor y mes de vencimiento, para las tres tablas, que se limpian y quedan guardados', JSON.stringify(mny.filtros || mny));
   check(mny.tablas && mny.tablas.ok, 'Monitor NY: cada tabla se saca y se vuelve a poner entera, y queda guardado', JSON.stringify(mny.tablas || mny));
+  check(mny.bajar && mny.bajar.ok, 'Monitor NY: al entrar un precio cada tabla queda donde estaba, y vuelve arriba sólo con un filtro nuevo', JSON.stringify(mny.bajar || mny));
   check(mny.cred && mny.cred.ok, 'Monitor NY: Crédito USD manda las provincias y las ONs de ley Nueva York', JSON.stringify(mny.cred || mny.credErr));
 
   // El mail de la mañana enlaza a #liquidez: es donde se lee el comentario del
