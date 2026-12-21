@@ -7680,6 +7680,9 @@ const omitir = (label, motivo) =>
     out.hist = VR.hist ? VR.hist.size : 0;
     const C = vrCalcular();
     out.bonos = C.filas.length; out.conBanda = C.filas.filter(f => f.banda).length;
+    // Tiene banda el que junta la historia que pide la app, y sólo ése. Cuántos son depende de qué
+    // licitó el Tesoro y de cuáles están por vencer: el 16/12/2026 eran 4 de 10 y todo andaba bien.
+    out.malBanda = C.filas.filter(f => !!f.banda !== (f.nHist >= VR_MIN)).map(f => `${f.ticker} ${f.nHist} ruedas ${f.banda ? 'con' : 'sin'} banda`);
     out.grafico = !!VR.chart && VR.chart.data.labels.length === C.filas.length;
     out.ciclo = /Ciclo de la licitación/.test(document.getElementById('vr-ciclo').textContent);
     out.aviso = /no recomendaciones/.test(document.getElementById('page-valor').textContent);
@@ -7689,7 +7692,7 @@ const omitir = (label, motivo) =>
   check(vr.ajuste && vr.banda && vr.camino, 'la curva recorta los atípicos, la banda es mediana ± desvío absoluto mediano, y el camino de las nuevas se interpola', JSON.stringify({ ajuste: vr.ajuste, banda: vr.banda, camino: vr.camino }));
   if (!vr.hist) omitir('valor relativo: la banda contra la historia', 'sin historia de la curva');
   else if (!vr.bonos) omitir('valor relativo: el gráfico', 'sin precios de tasa fija');
-  else check(vr.pagina && vr.hist >= 10 && vr.conBanda >= 5 && vr.grafico && vr.ciclo && vr.aviso,
+  else check(vr.pagina && vr.hist >= 10 && vr.conBanda >= 1 && !vr.malBanda.length && vr.grafico && vr.ciclo && vr.aviso,
              'la solapa muestra cada LECAP y BONCAP contra su banda, el ciclo de la licitación y que no son recomendaciones', JSON.stringify(vr));
 
   console.log('\nSolapas en desarrollo: sólo para admins');
