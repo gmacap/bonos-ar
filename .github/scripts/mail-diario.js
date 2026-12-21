@@ -144,7 +144,7 @@ async function juntar() {
       try {
         const S = liqSemaforo();
         if (S) sem = { nivel: S.nivel, texto: liqSemTexto(S), dia: liqSemDia(S.T, S.hoy), ultima: liqDia(S.u.f), atrasado: S.atrasado,
-          tasa: S.u.n, sobrePiso: S.tasa, bcra: S.bcra, bcraOficial: S.bcraOficial, cal: S.cal.map(c => c.t) };
+          aviso: liqSemAviso(S), minimo: S.minimo, tasa: S.minimo ? S.u.t : S.u.n, sobrePiso: S.tasa, bcra: S.bcra, bcraOficial: S.bcraOficial, cal: S.cal.map(c => c.t) };
       } catch (e) {}
       const hasta = fmtDate(new Date(parseDate(hoy).getTime() + 16 * 864e5));
       const L = LIC_DATA || {};
@@ -226,12 +226,18 @@ function armar(d) {
   // Plegado con <details> no sirve: Gmail lo mostraba abierto y Outlook de escritorio
   // no lo despliega.
   const S = d.sem;
-  let bloqueSem = nada('Sin el semáforo: no hay datos de liquidez.'), notaSem = '', sc = null;
+  // Si falta una rueda el aviso va arriba de todo: en letra chica pasaba por el mail
+  // de siempre con el semáforo del día anterior.
+  let bloqueSem = nada('Sin el semáforo: no hay datos de liquidez.'), notaSem = '', sc = null, avisoSem = '';
   if (S) {
     sc = SEM[S.nivel] || SEM.amarillo;
     notaSem = 'tasa a un día, ' + S.dia + (S.atrasado ? ` · con la última rueda publicada, del ${S.ultima}` : '');
-    const linea = [`REPO sin el BCRA ${n(S.tasa)}% (${sg(S.sobrePiso)} pts)`,
-      S.bcra == null ? 'tasa en el piso' : `BCRA absorbió $ ${n(S.bcra)} bill.${S.bcraOficial ? '' : ' (est.)'}`,
+    if (S.aviso) avisoSem = `
+<tr><td style="padding:0 0 10px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+  <td style="background:#fef3c7;border-left:4px solid #d97706;padding:9px 14px;font-family:${SANS};font-size:13px;line-height:19px;color:#78350f"><b>Liquidez atrasada.</b> ${esc(S.aviso)}</td>
+</tr></table></td></tr>`;
+    const linea = [S.minimo ? `REPO ${n(S.tasa)}% con el BCRA adentro (${S.sobrePiso >= 0 ? 'al menos ' : ''}${sg(S.sobrePiso)} pts)` : `REPO sin el BCRA ${n(S.tasa)}% (${sg(S.sobrePiso)} pts)`,
+      S.bcra == null ? (S.minimo ? 'lo que absorbió el BCRA, sin dato' : 'tasa en el piso') : `BCRA absorbió $ ${n(S.bcra)} bill.${S.bcraOficial ? '' : ' (est.)'}`,
       S.cal.length ? S.cal.join(' y ') : 'sin calendario'].join(' · ');
     bloqueSem = `
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -315,7 +321,7 @@ function armar(d) {
   }).join(`<span style="color:${C.tinta3}"> &nbsp;·&nbsp; </span>`);
 
   const titular = fechaLarga(hoy).replace(/^./, c => c.toUpperCase());
-  const asunto = `bonos-ar · ${diaCorto(hoy)}${S ? ' · liquidez en ' + sc[2].toLowerCase() : ''}`;
+  const asunto = `bonos-ar · ${diaCorto(hoy)}${S ? ' · liquidez en ' + sc[2].toLowerCase() + (S.atrasado ? ` (del ${S.ultima})` : '') : ''}`;
   const pre = [S ? `Liquidez en ${sc[2].toLowerCase()}` : '', ...evHoy.filter(e => e.tipo === 'ipc_nacion').map(e => `${e.corto} a las ${e.hora}`),
     ...(() => { const v = evHoy.filter(e => e.tipo === 'vencimiento'); return v.length ? [`vencen ${v.map(e => e.ticker).join(' y ')}`] : []; })()].filter(Boolean).join(' · ');
 
@@ -332,7 +338,7 @@ function armar(d) {
     <td align="right" style="font-family:${MONO};font-size:11px;letter-spacing:1px;color:${C.acento};white-space:nowrap">BONOS-AR</td>
   </tr></table>
 </td></tr>
-${bloque('Dólar', F ? `cierre del ${diaCorto(F.fin)} contra el ${diaCorto(F.ini)}` : '', bloqueFX)}
+${avisoSem}${bloque('Dólar', F ? `cierre del ${diaCorto(F.fin)} contra el ${diaCorto(F.ini)}` : '', bloqueFX)}
 ${bloque('Liquidez', notaSem, bloqueSem)}
 ${bloque('Hoy', diaCorto(hoy), bloqueHoy)}
 ${ferTxt ? bloque('Feriados que vienen', '', `<div style="font-family:${SANS};font-size:13px;line-height:20px;color:${C.tinta}">${ferTxt}</div>`) : ''}

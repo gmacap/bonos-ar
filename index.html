@@ -25127,9 +25127,34 @@ function cartPedirUsd(c){
 // Sin la lista de ONs: se está cargando, o su página no responde.
 function onsEstado(){return Date.now()-ONS_FALLO<60000?'ONs no responde: se reintenta en un minuto':'Cargando ONs…';}
 // La marca de un precio que no es de hoy, la misma que en los demás bonos.
-function onsMarca(o){
-  if(!o.fecha)return'';
-  return` <span title="Sin puntas hoy: es el último operado, del ${betrF(o.fecha)}" style="display:inline-block;margin-left:5px;padding:0 4px;border:1px solid var(--info);border-radius:3px;color:var(--info);font-size:var(--fs9);line-height:13px;font-weight:400;white-space:nowrap">cierre ${o.fecha.slice(8,10)}/${o.fecha.slice(5,7)}</span>`;
+function cierreMarca(f,titulo){
+  return` <span title="${titulo}" style="display:inline-block;margin-left:5px;padding:0 4px;border:1px solid var(--info);border-radius:3px;color:var(--info);font-size:var(--fs9);line-height:13px;font-weight:400;white-space:nowrap">cierre ${f.slice(8,10)}/${f.slice(5,7)}</span>`;
+}
+function onsMarca(o){return o.fecha?cierreMarca(o.fecha,`Sin puntas hoy: es el último operado, del ${betrF(o.fecha)}`):'';}
+// Un bono de Crédito $ sin precio en vivo (antes de la apertura, o si hoy no operó): su último
+// cierre archivado, sin lo que pagó desde entonces. null si hay precio o no hay archivo, y
+// también si el cierre es de hace más de 30 días: con un precio tan viejo la tasa no dice nada.
+var CRED_ULT=new Map();           // ticker → {f, p}, el último cierre; lo carga credCp
+var CRED_ULT_MAX=30;              // días corridos que vale un cierre
+function credCierre(b,ctx){
+  if(cpPrecio(b).precio>0)return null;
+  const c=CRED_ULT.get(b.ticker);
+  if(!c||!(c.p>0)||diasACT(parseDate(c.f),TODAY)>CRED_ULT_MAX)return null;
+  const liq0=addHabiles(parseDate(c.f),1),liqS=fmtDate(ctx.liq);
+  let precio=c.p,pagado=0;
+  if(fmtDate(liq0)<liqS){
+    const F=cpFlujos(b,{...ctx,liq:liq0}),u0=cpUnidad(b,liq0);
+    if(!F||!(u0>0))return null;
+    for(const x of F.flujos){
+      if(x.f>liqS)break;
+      const u=cpUnidad(b,x.pago);
+      if(!(u>0))return null;
+      pagado+=x.total*u;
+    }
+    if(b.indice==='UVA'&&c.p/u0<2)pagado/=100;   // cotizado cada 1 UVA y no cada 100
+    precio-=pagado;
+  }
+  return precio>0?{precio,fuente:'cierre',bid:null,ask:null,pct:null,f:c.f,pagado}:null;
 }
 
 // Una posición: precio, valor, tasas, flujos para repreciar y factor.
@@ -25187,8 +25212,10 @@ function cartEvaluar(pos,liq){
       // que cotizan cada 1, por 100); los flujos, en pesos a la unidad de hoy (CER, UVA o A3500).
       const b=CP_DOC&&CP_DOC.bonos.find(x=>x.ticker===ticker);
       if(!b)return{...out,error:CP_DOC?'No está en Crédito $':'Cargando Crédito $…'};
-      const r=cpCalcular(b,mesaCpCtx()),u=r.unidad,px=r.precioU>0&&u>0?r.precioU*u:null,flot=croFlot(b.indice);
-      Object.assign(out,{cpb:b,cp:r,precio:px,k:px&&r.precio>0?px/r.precio:1,marca:r.fuente==='manual'?' (a mano)':'',
+      const ctx=mesaCpCtx(),cie=credCierre(b,ctx),r=cpCalcular(b,ctx,cie),u=r.unidad,px=r.precioU>0&&u>0?r.precioU*u:null,flot=croFlot(b.indice);
+      if(!px&&CRED_ULT.has(ticker))return{...out,error:`Sin precio; el último cierre es del ${betrF(CRED_ULT.get(ticker).f)}`};
+      Object.assign(out,{cpb:b,cp:r,precio:px,k:px&&r.precio>0?px/r.precio:1,viejo:cie?cie.f:null,
+        marca:cie?cierreMarca(cie.f,`Sin precio hoy: es el cierre archivado del ${betrF(cie.f)}${cie.pagado>0?', menos lo que pagó desde entonces':''}`):r.fuente==='manual'?' (a mano)':'',
         propia:{v:flot?r.margen:r.tir,u:flot?'margen':b.indice==='CER'||b.indice==='UVA'?'real':b.indice==='DL'?'USD':'TIR'},
         tirMoneda:b.indice==='Fija'?r.tir:null,y:r.tir!=null&&isFinite(r.tir)?r.tir:null,md:isFinite(r.md)?r.md:null,
         flujos:(r.flujos||[]).map(q=>({fecha:fmtDate(q.pago),flujo:q.total*u}))});
@@ -26145,15 +26172,19 @@ async function credCp(){
     if(!m.has(r.ticker))m.set(r.ticker,[]);
     m.get(r.ticker).push({f:r.fecha,p:+r.precio,tir:r.tir,md:r.md});
   }
+  CRED_ULT=new Map([...m].map(([t,h])=>[t,h[h.length-1]]));
   return m;
 }
-// Riesgo, con bonos de Crédito $: las condiciones, los precios y las calificaciones, una vez.
-var MESA_CP_PIDE=0;
+// Riesgo, con bonos de Crédito $: las condiciones, los precios, los últimos cierres y las
+// calificaciones. La primera vez repinta todo; después sólo renueva los precios, que si la
+// página se abrió antes de la rueda son pocos, y repinta si algo cambió.
+var MESA_CP_PIDE=0,MESA_CP_TTL=5*60*1000;
 function mesaPedirCp(){
   if(Date.now()-MESA_CP_PIDE<120000)return;
   MESA_CP_PIDE=Date.now();
-  cpCargar().then(()=>{crCargarRatings();return cpPrecios(false);})
-    .then(()=>{['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo(true);})
+  const primera=!CP_DOC||!CP_PX.size||!CRED_ULT.size;
+  cpCargar().then(()=>{crCargarRatings();return Promise.all([cpPrecios(false),credCpDatos().catch(e=>console.warn('[riesgo] cierres de crédito $:',e.message))]);})
+    .then(()=>{if(primera)['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo(primera);})
     .catch(e=>console.warn('[riesgo] crédito $:',e.message));
 }
 
@@ -26991,7 +27022,7 @@ function mesaHoy(pos,R,mep){
   let tot=0,n=0,f=null;const por=new Map();
   for(const x of pos){
     const c=R.cierres.get(x.inst);
-    if(!c||!(x.precio>0))continue;
+    if(!c||!(x.precio>0)||x.viejo)continue;   // con el cierre archivado, hoy no hay resultado
     let d;
     if(x.moneda==='USD')d=x.vn/100*(x.precio-c.p);
     else{if(!(mep>0)||!(c.mep>0))continue;d=x.vn/100*(x.precio/mep-c.p/c.mep);}
@@ -27101,11 +27132,11 @@ async function mesaRender(sec,forzar){
   const mep=await mesaMep(),liq=bopFmtDate(G_LIQ||addHabiles(TODAY,1));
   const pos=mesaValuar(mep,liq);
   if(MESA.pos.some(x=>/^(ON|PROV)/.test(x.inst)))onsPedirDatos();
-  if(MESA.pos.some(x=>/^CR/.test(x.inst))&&(!CP_DOC||!CP_PX.size))mesaPedirCp();
+  if(MESA.pos.some(x=>/^CR/.test(x.inst))?!CP_DOC||!CRED_ULT.size||Date.now()-CP_PX_TS>MESA_CP_TTL:CP_PX_TS>0&&Date.now()-CP_PX_TS>MESA_CP_TTL)mesaPedirCp();
   if(MESA.pos.length)cartPedirUsd({pos:MESA.pos.map(x=>({inst:x.inst,vn:Math.abs(x.vn)}))});
   const act=document.activeElement;
   if(!forzar&&act&&act.closest&&act.closest(`#${p}-tbody,#${p}-form,#${p}-capital`))return;
-  const firma=JSON.stringify([MESA.pos,MESA.capital,MESA.actualizado,mep>0?+mep.toFixed(2):null,pos.map(x=>[x.inst,x.precio,x.error||'']),
+  const firma=JSON.stringify([MESA.pos,MESA.capital,MESA.actualizado,mep>0?+mep.toFixed(2):null,pos.map(x=>[x.inst,x.precio,x.error||x.viejo||'']),
     MESA_W,MESA.falta,MESA.sinAcceso,MESA.error,MESA.aviso,!!isAdmin()]);
   if(!forzar&&firma===MESA_FIRMA[sec]&&document.getElementById(p+'-tiles').innerHTML)return cobRender(sec);
   MESA_FIRMA[sec]=firma;
@@ -27281,7 +27312,7 @@ function mesaPintar(sec,pos,mep,R,ST){
     +`Si se repitiera: cada curva se mueve plazo por plazo lo que se movió en el episodio, y cada bono de hoy se reprecia con sus flujos; es el movimiento de la curva, no el de cada bono, que pudo haberse movido más o menos. El crédito va con la curva soberana de su moneda y el spread quieto. `
     +`Ayer y Hoy: con los nominales de hoy, así que si se operó en el día no es el resultado de la mesa.`
     +(pos.some(x=>x.fam==='ON'||x.fam==='ONDL')?' ONs: su tasa propia sale de lo operado en el libro de BYMA desde abril de 2026.':'')
-    +(pos.some(x=>x.cpb)?' Crédito $: de las ruedas archivadas desde julio de 2026 (en TAMAR y BADLAR, el margen).':'')
+    +(pos.some(x=>x.cpb)?' Crédito $: de las ruedas archivadas desde julio de 2026 (en TAMAR y BADLAR, el margen); sin precio en vivo, va con su último cierre archivado (de hasta 30 días), sin lo que pagó desde entonces, y "Hoy" queda vacío.':'')
     +(R&&R.sinMep?' Sin la serie del MEP: los bonos en pesos quedan fuera del cálculo.':'')
     +(R&&R.n>0&&R.n<MESA_MIN?` Sólo ${R.n} ruedas en común: hacen falta ${MESA_MIN}.`:'')
     +(R&&R.error?` No se pudo traer la historia (${betrEsc(R.error)}).`:'');
@@ -33723,6 +33754,7 @@ function liqSerie(){
 function liqB(v,d){return v==null||!isFinite(v)?'—':licN(v,d==null?2:d);}
 function liqDia(f){return f.slice(8,10)+'/'+f.slice(5,7);}
 function liqNotaRueda(x){
+  if(x.n==null)return'Sin estimación: el MAE no publicó la tasa sin el BCRA de esta rueda, sólo la de todo el REPO.';
   if(x.indet)return'Sin estimación: la tasa sin BCRA está casi en el '+LIQ_TASA_BCRA+'% al que toma el BCRA, y con dos decimales la cuenta no da.';
   if(x.imprecisa)return`Estimación imprecisa: la tasa sin BCRA está a ${licN(x.n-LIQ_TASA_BCRA)} puntos del ${LIQ_TASA_BCRA}%; con tasas de dos decimales, la parte del BCRA puede moverse ±${licN(x.err*100,0)} puntos.`;
   return'';
@@ -33756,6 +33788,7 @@ function liqPaginaHTML(sec){
     +`(tasa sin BCRA − tasa) / (tasa sin BCRA − ${LIQ_TASA_BCRA}). `
     +`El BCRA publica su posición con un día de atraso en el informe monetario diario: "Otros" en la hoja de instrumentos, el saldo de sus operaciones de corto plazo a tasa de mercado, que incluye las simultáneas de BYMA y es negativo cuando presta. `
     +`El primer gráfico muestra ese dato, con la estimación encima para compararla; la rueda que el BCRA todavía no publicó va con la estimación, más tenue. La mezcla y la variación usan la estimación, que reparte el volumen del MAE. `
+    +`Las ruedas que el MAE saltea en esa consulta salen de su histórico, que no trae la tasa sin el BCRA: van sin estimación. `
     +`Las tasas vienen con dos decimales: cuando el mercado opera cerca del ${LIQ_TASA_BCRA}% la cuenta pierde precisión, y esas ruedas van atenuadas. Si una rueda el BCRA además inyecta, a otra tasa, la estimación mezcla las dos puntas. `
     +`Alrededor del REPO, del BCRA (con uno o dos días de atraso): los depósitos del Tesoro en el BCRA en pesos, la cuenta corriente de los bancos en el BCRA, la liquidez en pesos de los bancos como porcentaje de sus depósitos y la BAIBAR, la tasa de los préstamos entre bancos. `
     +`La liquidez del sistema son los pesos que los bancos tienen sin vender títulos: la cuenta corriente en el BCRA, el efectivo en sus cajas y lo que tienen colocado en REPO con el BCRA, sobre los depósitos en pesos de los sectores público y privado no financieros (series 19, 18, 198 y 91 del BCRA; los depósitos salen un día después y se usa el último). La punteada es la liquidez en pesos que publica el BCRA (1221), que suma los títulos. `
@@ -33830,10 +33863,11 @@ function liqRender(sec){
   const tiles=document.getElementById(p+'-tiles');
   tiles.innerHTML=licTile(`REPO total · ${liqDia(ult.f)}`,'$ '+liqB(ult.total)+' bill.',null,'Volumen del REPO en pesos a un día, todas las ruedas del MAE')
     +licTile(ult.of!=null?'Tomado por el BCRA · su dato':'Tomado por el BCRA · estimado',ult.val!=null?`$ ${liqB(ult.val)} bill. · ${licN(ult.val/ult.total*100,1)}%`:'—',null,
-      ult.of!=null?`Posición del BCRA en el informe monetario diario. Nuestra estimación: $ ${liqB(ult.bcra)} bill.`
+      ult.of!=null?`Posición del BCRA en el informe monetario diario. ${ult.bcra!=null?`Nuestra estimación: $ ${liqB(ult.bcra)} bill.`:nota}`
         :(nota||'Estimado con las dos tasas promedio del MAE')+(hayOf?' · El BCRA publica con un día de atraso: esta rueda todavía no salió.':''))
     +licTile('Resto del mercado',ult.resto!=null?'$ '+liqB(ult.resto)+' bill.':'—',null,nota||'Estimado: el volumen del MAE menos lo estimado para el BCRA')
-    +licTile('Tasa promedio',`${licN(ult.t)}% · sin BCRA ${licN(ult.n)}%`,null,`TNA promedio ponderada de todo el REPO y sin las operaciones del BCRA, que toma a ${LIQ_TASA_BCRA}%`)
+    +licTile('Tasa promedio',`${licN(ult.t)}%${ult.n!=null?` · sin BCRA ${licN(ult.n)}%`:''}`,null,ult.n!=null?`TNA promedio ponderada de todo el REPO y sin las operaciones del BCRA, que toma a ${LIQ_TASA_BCRA}%`
+      :'TNA promedio ponderada de todo el REPO, con el BCRA adentro: el MAE no publicó la tasa sin el BCRA de esta rueda')
     +(ant&&ant.val!=null&&ult.val!=null?licTile('BCRA contra la rueda anterior',(ult.val-ant.val>=0?'+':'')+liqB(ult.val-ant.val)+' bill.',ult.val>=ant.val?'var(--var-pos)':'var(--var-neg)',`El ${liqDia(ant.f)} tomó $ ${liqB(ant.val)} bill.${ant.of!=null?'':' (estimado)'}`):'')
     +(cmp.length?licTile(`Estimación vs. BCRA · ${cmp.length} ruedas`,`± ${liqB(medD)} bill. mediana`,null,
       `En las ${cmp.length} ruedas de la ventana con dato del BCRA, la estimación le erra por ${liqB(medD)} billones de mediana; `
@@ -33893,7 +33927,7 @@ function liqRender(sec){
       plugins:{legend:{display:hayOf,labels:{color:col.texto,font:{size:10},boxWidth:12}},tooltip:{...tip(),callbacks:{...tip().callbacks,
         label:c=>{const x=X[c.dataIndex];
           if(c.datasetIndex===0)return x.of!=null?`Dato del BCRA: $ ${liqB(x.of)} bill. (${licN(x.of/x.total*100,1)}% del REPO del MAE)`
-            :`Estimado: $ ${liqB(x.bcra)} bill.${hayOf?' · el BCRA todavía no publicó esta rueda':''}`;
+            :x.bcra==null?'Sin dato del BCRA ni estimación':`Estimado: $ ${liqB(x.bcra)} bill.${hayOf?' · el BCRA todavía no publicó esta rueda':''}`;
           return`Nuestra estimación: $ ${liqB(x.bcra)} bill. · diferencia ${x.bcra-x.of>=0?'+':''}${liqB(x.bcra-x.of)}`;},
         afterBody:tip(x=>[`Total del REPO del MAE: $ ${liqB(x.total)} bill.`]).callbacks.afterBody}}},
       scales:{x:ejeX,y:{beginAtZero:true,ticks:{...tick,callback:v=>licN(v,1)},grid:grilla,title:{display:true,text:'billones de $',color:col.texto,font:{size:10}}}}}});
@@ -33926,7 +33960,7 @@ function liqRender(sec){
   // 4. Las tasas a un día: el REPO con y sin el BCRA, la caución y la BAIBAR,
   // contra el 20% al que toma el BCRA.
   const lin=(label,data,color,extra)=>({label,data,borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:pocos?2:0,tension:.2,spanGaps:false,datalabels:{display:false},...(extra||{})});
-  const dsT=[lin('Todo el REPO',X.map(x=>x.t),pal.total),lin('Sin el BCRA',X.map(x=>x.n),pal.sin)];
+  const dsT=[lin('Todo el REPO',X.map(x=>x.t),pal.total),lin('Sin el BCRA',X.map(x=>x.n),pal.sin,{spanGaps:true})];
   if(X.some(x=>x.c!=null))dsT.push(lin('Caución a un día',X.map(x=>x.c),pal.caucion,{borderWidth:1.5}));
   if(LIQ_BCRA.baibar)dsT.push(lin('BAIBAR',X.map(x=>liqDeBCRA('baibar',x.f)),pal.baibar,{borderWidth:1.5}));
   dsT.push({label:`BCRA, ${LIQ_TASA_BCRA}%`,data:X.map(()=>LIQ_TASA_BCRA),borderColor:pal.bcraLinea,backgroundColor:pal.bcraLinea,borderDash:[5,4],borderWidth:1.5,pointRadius:0,datalabels:{display:false}});
@@ -34251,6 +34285,7 @@ var LIQ_SEM_DESDE='2026-03-01';
 var LIQ_SEM_ESTRES=2.5;          // puntos sobre el piso desde los que hay estrés
 var LIQ_SEM_TASA=[1,1.5];        // tasa sin el BCRA sobre el piso: atención · fuerte
 var LIQ_SEM_BCRA=[1,1.5];        // lo que absorbió el BCRA, en billones: poco · algo
+var LIQ_SEM_TOTAL=0.5;          // con la tasa de todo el REPO, desde acá ya no es verde
 var LIQ_SEM_SIS_MESES=3;        // la ventana del cuartil bajo de la liquidez del sistema
 var LIQ_SEM_SIS_MIN=30;         // días con dato que hacen falta para el cuartil
 var LIQ_SEM_SIS_ATRASO=2;       // días hábiles que tarda el BCRA en publicarla
@@ -34354,16 +34389,25 @@ function liqSemHistoria(hasta){
 // calendario de la que sigue. Si esa es hoy y está el REPO en vivo, lo que va
 // del día también cuenta: con la tasa del día en estrés pasa a rojo, y 1,5
 // puntos arriba lo saca del verde.
+// Si el MAE no publicó la tasa sin el BCRA de la última rueda (minimo), cuenta
+// la de todo el REPO: el BCRA toma al piso y la baja, así que es un mínimo. Lo
+// fue en 225 de 230 ruedas de 2026. Verde sólo con menos de medio punto: desde
+// marzo, de 106 ruedas así, en 104 la tasa sin el BCRA no llegó a 1 punto.
 function liqSemaforo(){
   if(!LIQ_DATA||!LIQ_DATA.ruedas.length)return null;
   const R=LIQ_DATA.ruedas.map(liqEstimar),piso=LIQ_TASA_BCRA;
   const u=R[R.length-1];
-  if(u.n==null)return null;
+  const minimo=u.n==null;
+  if(minimo&&u.t==null)return null;
   const ab=liqSemAbsorbio(u),liqs=liqSemLiquidaciones();
   const T=liqSemHabilSig(u.f),sig=liqSemHabilSig(T),sig2=liqSemHabilSig(sig);
-  const cal=liqSemCal(T,u.f,sig,sig2,liqs),tasa=u.n-piso;
+  const cal=liqSemCal(T,u.f,sig,sig2,liqs),tasa=(minimo?u.t:u.n)-piso;
   let nivel=liqSemNivel(tasa,ab.v,cal);
+  if(minimo&&nivel==='verde'&&tasa>=LIQ_SEM_TOTAL)nivel='amarillo';
   const hoy=liqHoraAR().f;
+  // Las ruedas que ya pasaron y todavía no están.
+  const faltan=[];
+  for(let f=T;f<hoy&&faltan.length<15;f=liqSemHabilSig(f))faltan.push(f);
   let vivo=null;
   const V=typeof LIQ_VIVO!=='undefined'?LIQ_VIVO:null;
   if(T===hoy&&V&&V.data&&V.data.repo&&V.data.fecha===hoy){
@@ -34382,7 +34426,7 @@ function liqSemaforo(){
       a=f;f=s1;
     }
   }
-  return{nivel,u,T,hoy,atrasado:T<hoy,tasa,bcra:ab.v,bcraOficial:ab.oficial,cal,vivo,prox,sis:liqSemSistema(u.f),hist:liqSemHistoria()};
+  return{nivel,u,T,hoy,atrasado:T<hoy,faltan,minimo,tasa,bcra:ab.v,bcraOficial:ab.oficial,cal,vivo,prox,sis:liqSemSistema(u.f),hist:liqSemHistoria()};
 }
 
 function liqSemDia(f,hoy){
@@ -34390,6 +34434,15 @@ function liqSemDia(f,hoy){
   if(n===0)return'hoy';
   if(n===1)return'mañana';
   return`el ${LIQ_SEM_DIAS[parseDate(f).getDay()]} ${liqDia(f)}`;
+}
+// El aviso de que falta una rueda, para la app y para el mail. Un día hábil sin
+// rueda puede ser que no liquidó: no se afirma que el MAE la deba.
+function liqSemAviso(S){
+  if(!S||!S.atrasado||!S.faltan.length)return'';
+  const d=f=>`${LIQ_SEM_DIAS[parseDate(f).getDay()]} ${liqDia(f)}`,F=S.faltan.map(d),n=F.length;
+  return(n===1?`Falta la rueda del ${F[0]}: el MAE no la publicó, o ese día no hubo liquidación.`
+    :`Faltan ${n} ruedas, del ${F[0]} al ${F[n-1]}: el MAE no las publicó, o esos días no hubo liquidación.`)
+    +` El semáforo sale de la última que hay, la del ${d(S.u.f)}.`;
 }
 // El comentario: qué dice cada señal, con su número, y qué pasó en 2026 en
 // ruedas como esta. Sin causas ni pronósticos.
@@ -34402,13 +34455,16 @@ function liqSemTexto(S){
   const frases=[];
   // La última rueda: la tasa sin el BCRA y lo que absorbió, con lo que dice
   // cada una cuando es señal.
-  let tasa=`el REPO sin el BCRA cerró en ${licN(S.u.n)}%, ${S.tasa>=0?'':'−'}${licN(Math.abs(S.tasa))} puntos ${S.tasa>=0?'sobre':'bajo'} el piso del ${piso}%`;
+  const lejos=`${licN(Math.abs(S.tasa))} puntos ${S.tasa>=0?'sobre':'bajo'} el piso del ${piso}%`;
+  let tasa=S.minimo?`el REPO cerró en ${licN(S.u.t)}% con el BCRA adentro, ${S.tasa>=0?'al menos ':''}${lejos}`
+    :`el REPO sin el BCRA cerró en ${licN(S.u.n)}%, ${S.tasa>=0?'':'−'}${lejos}`;
   if(S.tasa>=LIQ_SEM_TASA[1]&&h.tasa.n)tasa+=` (con 1,5 puntos o más, la rueda siguiente tuvo estrés ${veces(h.tasa)} veces)`;
-  let bcra=S.bcra==null?'la tasa quedó pegada al piso: sobran pesos'
+  let bcra=S.bcra==null?(S.minimo?'cuánto absorbió el BCRA todavía no se sabe':'la tasa quedó pegada al piso: sobran pesos')
     :`el BCRA absorbió ${liqB(S.bcra)} billones${S.bcraOficial?'':' (estimado)'}`;
   if(S.bcra!=null&&S.bcra<LIQ_SEM_BCRA[0])bcra+=`: queda poco excedente${h.bcra.n?` (con menos de 1 billón, la rueda siguiente tuvo estrés ${veces(h.bcra)} veces)`:''}`;
   else if(S.bcra!=null&&S.nivel==='verde')bcra+=': queda excedente';
   frases.push(`El ${liqDia(S.u.f)} ${tasa}, y ${bcra}.`);
+  if(S.minimo)frases.push('El MAE no publicó la tasa sin el BCRA de esa rueda, que suele ser más alta: el color es un mínimo.');
   if(S.cal.length)frases.push(`${may(dia)} ${calTxt(S.cal)}${h.cal.n?`: hasta ahora, días así tuvieron estrés ${veces(h.cal)} veces`:''}.`);
   const o=h[S.nivel];
   if(o&&o.n)frases.push(S.nivel==='verde'
@@ -34439,16 +34495,18 @@ function liqSemPintar(sec){
   box.style.borderColor=alfa(col,.45);
   const tit='font-family:var(--serif);font-size:15px;font-weight:300;font-style:italic;color:var(--accent)';
   const fila=(n,o)=>`${n}: ${o.n?`${o.k} de ${o.n} con estrés (${licN(o.k/o.n*100,0)}%)`:'sin casos'}`;
+  const conN=LIQ_DATA.ruedas.filter(r=>r[3]!=null),alReves=conN.filter(r=>r[3]<r[2]-0.005).length;
   const nota=`Si la tasa a un día puede estresarse en la próxima rueda. Estrés es el REPO sin el BCRA en ${licN(piso+LIQ_SEM_ESTRES,1)}% o más, ${licN(LIQ_SEM_ESTRES,1)} puntos sobre el ${piso}% al que toma el BCRA. `
     +`Tres señales, de la última rueda publicada: la tasa sin el BCRA (atención con 1 punto sobre el piso, fuerte con 1,5); lo que absorbió el BCRA, que es lo que le sobra al mercado (su dato o, si no salió, la estimación; poco, menos de 1 billón); y el calendario de la rueda que viene: fin o principio de mes, liquidación de una licitación, o el REPO a más de un día hábil antes de un feriado. `
     +`Verde: ninguna señal. Amarillo: alguna. Rojo: la tasa 1,5 puntos arriba y además el BCRA bajo 1,5 billones o un día de calendario. Con el REPO de hoy en vivo, si lo que va del día ya está en estrés pasa a rojo. `
+    +`Si el MAE no publicó la tasa sin el BCRA de la última rueda, cuenta la de todo el REPO como un mínimo: el BCRA toma al ${piso}% y la baja (fue al revés en ${alReves} de ${conN.length} ruedas). Ahí es verde sólo con menos de ${licN(LIQ_SEM_TOTAL,1)} puntos sobre el piso. `
     +`Lo que pasó desde el ${betrF(LIQ_SEM_DESDE)} en la rueda siguiente — ${fila('verde',h.verde)}; ${fila('amarillo',h.amarillo)}; ${fila('rojo',h.rojo)}; ${fila('todas',h.total)}. `
     +`En rojo, el texto suma la liquidez del sistema (cuenta corriente, efectivo y REPO con el BCRA sobre los depósitos en pesos): si está debajo del cuartil bajo de sus últimos ${LIQ_SEM_SIS_MESES} meses, y qué pasó en las rojas así (${fila('con la liquidez baja',h.rojoSis)}; ${fila('sin',h.rojoNoSis)}), con el dato que el BCRA había publicado ${LIQ_SEM_SIS_ATRASO} días hábiles antes. No es una señal más: buena parte de lo que dice ya está en lo que absorbió el BCRA. `
     +`La cuenta corriente sola, la liquidez en % que publica el BCRA, los encajes, el interés abierto de los futuros y el volumen de los dollar linked no anticiparon nada en 2026, así que no entran. Los umbrales se eligieron mirando estos mismos datos: es una lectura de condiciones, no un pronóstico.`;
   const estado=(v,a,b,inv)=>v==null?'var(--text3)':(inv?(v<a?LIQ_SEM_COL.rojo:v<b?LIQ_SEM_COL.amarillo:LIQ_SEM_COL.verde):(v>=b?LIQ_SEM_COL.rojo:v>=a?LIQ_SEM_COL.amarillo:LIQ_SEM_COL.verde));
-  const chips=licTile(`Tasa sin el BCRA · ${liqDia(S.u.f)}`,`${licN(S.u.n)}% · ${S.tasa>=0?'+':'−'}${licN(Math.abs(S.tasa))}`,estado(S.tasa,LIQ_SEM_TASA[0],LIQ_SEM_TASA[1]),
+  const chips=licTile(`${S.minimo?'Tasa de todo el REPO':'Tasa sin el BCRA'} · ${liqDia(S.u.f)}`,`${licN(S.minimo?S.u.t:S.u.n)}% · ${S.minimo&&S.tasa>=0?'al menos ':''}${S.tasa>=0?'+':'−'}${licN(Math.abs(S.tasa))}`,estado(S.tasa,LIQ_SEM_TASA[0],LIQ_SEM_TASA[1]),
       `Puntos sobre el ${piso}% al que toma el BCRA: atención desde ${licN(LIQ_SEM_TASA[0],1)}, fuerte desde ${licN(LIQ_SEM_TASA[1],1)}`)
-    +licTile(`BCRA absorbió · ${liqDia(S.u.f)}`,S.bcra==null?'tasa en el piso':`$ ${liqB(S.bcra)} bill.${S.bcraOficial?'':' (est.)'}`,S.bcra==null?LIQ_SEM_COL.verde:estado(S.bcra,LIQ_SEM_BCRA[0],LIQ_SEM_BCRA[1],true),
+    +licTile(`BCRA absorbió · ${liqDia(S.u.f)}`,S.bcra==null?(S.minimo?'sin dato':'tasa en el piso'):`$ ${liqB(S.bcra)} bill.${S.bcraOficial?'':' (est.)'}`,S.bcra==null?(S.minimo?'var(--text3)':LIQ_SEM_COL.verde):estado(S.bcra,LIQ_SEM_BCRA[0],LIQ_SEM_BCRA[1],true),
       `Lo que le sobra al mercado: poco con menos de ${licN(LIQ_SEM_BCRA[0],0)} billón`)
     +licTile(`Calendario · ${liqSemDia(S.T,S.hoy)}`,S.cal.length?S.cal.map(c=>({fin:'fin de mes',lic:'licitación',plazo:'plazo largo'})[c.k]).filter((v,i,a)=>a.indexOf(v)===i).join(' · '):'nada',
       S.cal.length?LIQ_SEM_COL.amarillo:LIQ_SEM_COL.verde,S.cal.length?S.cal.map(c=>c.t).join('; '):'Ni fin de mes, ni licitación, ni plazo largo')
@@ -34456,8 +34514,8 @@ function liqSemPintar(sec){
   box.innerHTML=`<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
       <span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:${alfa(col,.16)};color:${colVar(col)};font-size:var(--fs11);font-weight:600;letter-spacing:.04em;text-transform:uppercase"><span style="width:8px;height:8px;border-radius:50%;background:${col}"></span>${LIQ_SEM_NOMBRE[S.nivel]}</span>
       <span style="${tit}">Tasa a un día · ${liqSemDia(S.T,S.hoy)}</span>${ayuda(nota,'Cómo se arma el semáforo')}
-      ${S.atrasado?`<span style="${LIC_SUB};margin-left:auto">con la última rueda publicada, del ${liqDia(S.u.f)}</span>`:''}
     </div>
+    ${S.atrasado?`<div id="${p}-sem-aviso" style="font-size:var(--fs12);color:var(--warn);font-weight:600;line-height:1.5;margin-bottom:4px;max-width:120ch">⚠ ${liqSemAviso(S)}</div>`:''}
     <div style="font-size:var(--fs12);color:var(--text);line-height:1.55;max-width:120ch">${liqSemTexto(S)}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin-top:10px">${chips}</div>`;
 }

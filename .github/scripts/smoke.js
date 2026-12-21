@@ -5916,6 +5916,32 @@ const omitir = (label, motivo) =>
         out.sem.sis = { bajo: a.sis ? a.sis.bajo : null, q1: a.sis && a.sis.q1 != null ? +a.sis.q1.toFixed(2) : null,
           frase: /La liquidez del sistema está en [\d,]+% de los depósitos \(\d{2}\/\d{2}\), (debajo|arriba) del cuartil bajo de los últimos 3 meses \([\d,]+%\)/.test(liqSemTexto(a)),
           verde: !/liquidez del sistema/.test(liqSemTexto(v)) };
+      // Una rueda sin la tasa sin el BCRA, que es como la da el histórico del MAE:
+      // cuenta la de todo el REPO como mínimo, y sin lo que absorbió el BCRA (su
+      // dato, que entra si ya salió) no se dice que sobran pesos.
+      const otros0 = LIQ_BCRA.otros, h0 = liqHoraAR, base = R0.filter(r => r[0] <= '2026-10-20');
+      const con = (t, hoy, bcra) => {
+        LIQ_BCRA.otros = new Map(bcra == null ? [] : [['2026-10-21', bcra]]); LIQ_SIS_CACHE.de = null;
+        liqHoraAR = () => ({ ...h0(), f: hoy });
+        LIQ_DATA.ruedas = [...base, ['2026-10-21', 3e6, t, null, 21, 2e6]];
+        const s = liqSemaforo(); return { ...s, texto: liqSemTexto(s), aviso: liqSemAviso(s) };
+      };
+      try {
+        const m = con(21.5, '2026-10-22', null), rojo = con(21.5, '2026-10-22', 1.2), quieto = con(20.4, '2026-10-22', null), medio = con(20.6, '2026-10-22', null);
+        out.sem.minimo = { niveles: [m, rojo, quieto, medio].map(s => s.nivel).join(),
+          texto: /cerró en 21,50% con el BCRA adentro, al menos 1,50 puntos sobre el piso del 20%.*, y cuánto absorbió el BCRA todavía no se sabe\./.test(m.texto)
+            && /el color es un mínimo/.test(m.texto) && !/pegada al piso|—|null|NaN/.test(m.texto) && /absorbió 1,20 billones/.test(rojo.texto) };
+        // Con ruedas de menos, el aviso dice cuáles; al día no hay aviso.
+        const una = con(21.5, '2026-10-23', null), dos = con(21.5, '2026-10-26', null);
+        liqSemPintar('ars');
+        const av = document.getElementById('liq-sem-aviso');
+        out.sem.aviso = { alDia: m.aviso === '', una: /^Falta la rueda del jue 22\/10: .* la del mié 21\/10\.$/.test(una.aviso), dos: /^Faltan 2 ruedas, del jue 22\/10 al vie 23\/10/.test(dos.aviso),
+          caja: !!av && av.textContent.includes('Faltan 2 ruedas'), chips: /al menos \+1,50/.test(document.getElementById('liq-sem').textContent) && /sin dato/.test(document.getElementById('liq-sem').textContent) };
+        // Las tarjetas y los gráficos con esa rueda al final.
+        liqRender('ars');
+        const tt = document.getElementById('liq-tiles').textContent;
+        out.sem.tarjetas = /21,50%/.test(tt) && !/sin BCRA —|NaN|null/.test(tt) && /no publicó la tasa sin el BCRA/.test(liqNotaRueda(liqEstimar(LIQ_DATA.ruedas[LIQ_DATA.ruedas.length - 1])));
+      } finally { LIQ_BCRA.otros = otros0; LIQ_SIS_CACHE.de = null; liqHoraAR = h0; }
     } finally { LIQ_DATA.ruedas = R0; }
     liqRender('ars'); await espera(200);
     const caja = document.getElementById('liq-sem');
@@ -5989,6 +6015,10 @@ const omitir = (label, motivo) =>
     check(se.antes && se.antes['05/11'] === 'rojo 2026-11-05' && se.antes['21/10'] === 'verde 2026-10-21' && se.texto && se.caja,
           'el semáforo daba rojo antes del 05/11 y verde antes del 21/10, y el comentario dice los números sin inventar',
           JSON.stringify({ antes: se.antes, texto: se.texto, caja: se.caja }));
+    check(se.minimo && se.minimo.niveles === 'amarillo,rojo,verde,amarillo' && se.minimo.texto && se.tarjetas,
+          'sin la tasa sin el BCRA, el semáforo usa la de todo el REPO como mínimo y lo dice', JSON.stringify({ minimo: se.minimo, tarjetas: se.tarjetas }));
+    check(se.aviso && Object.values(se.aviso).every(Boolean),
+          'si falta una rueda, el semáforo avisa cuál y de qué día es el dato', JSON.stringify(se.aviso));
     if (!se.sis) omitir('semáforo: la liquidez del sistema', 'el BCRA no respondió ahora');
     else {
       const par = s => String(s || '0/0').split('/').map(Number);
@@ -6607,6 +6637,43 @@ const omitir = (label, motivo) =>
       && Math.abs(mesaNodosDe([{ x: 1, d: 100 }, { x: 10, d: 300 }], true)[5] - (100 + 200 * 4 / 9)) < 1e-9
       && MESA_ST_SECTORES.USD.join() === 'BON,GLO' && MESA_ST_SECTORES.BOP.join() === 'BOP' && mesaGrupo('BOP') === 'BOP' && mesaGrupo('PROV') === 'USD' && mesaGrupo('CRT') === 'TAMAR'
       && Math.abs(mesaTeaArchivo('TF', { tir: 36.5, dias: 365 }) - 36.5) < 1e-9 && mesaTeaArchivo('TF', { tir: 36.5, dias: 30 }) > 36.5 && mesaTeaArchivo('CER', { tir: 8 }) === 8;
+    // Crédito $ sin precio en vivo: el último cierre archivado, sin lo que pagó desde
+    // entonces, con su fecha y sin resultado de hoy. Con precio, vuelve el precio.
+    const hayCp = await cpCargar().then(() => credCpDatos()).then(() => CRED_ULT.size > 0, () => false);
+    if (hayCp) try {
+      const ctx = mesaCpCtx(), liqS = fmtDate(ctx.liq), px0 = CP_PX, ult0 = CRED_ULT, man0 = CP_MANUAL, max0 = CRED_ULT_MAX;
+      const ev = b => cartEvaluar({ inst: mesaCatalogo().find(q => q.ticker === b.ticker && /^CR/.test(q.fam)).inst, vn: 1e6 }, bopFmtDate(ctx.liq));
+      const vivos = CP_DOC.bonos.filter(b => b.vto > liqS && mesaFamCp(b) && CRED_ULT.has(b.ticker) && diasACT(parseDate(CRED_ULT.get(b.ticker).f), TODAY) <= CRED_ULT_MAX);
+      out.cierre = { archivo: CRED_ULT.size, con: 0, ruedaDe: [...CRED_ULT.values()].map(q => q.f).sort().pop() };
+      try {
+        CP_PX = new Map(); CP_MANUAL = {};
+        const evs = vivos.map(b => ({ b, e: ev(b) }));
+        out.cierre.vivos = vivos.length;
+        out.cierre.con = evs.filter(q => !q.e.error && q.e.viejo === CRED_ULT.get(q.b.ticker).f && /cierre \d\d\/\d\d/.test(q.e.marca) && q.e.precio > 0).length;
+        // Un bono que pagó hace poco: un cierre de antes del pago vale eso menos el pago.
+        const F = vivos.map(b => {
+          const pg = (b.capitaliza ? [] : b.pagos || []).filter(f => f < liqS && f > fmtDate(addHabiles(parseDate(hoyAR()), -120))).pop();
+          return pg && b.indice === 'Fija' ? { b, pg } : null;
+        }).filter(Boolean)[0];
+        if (F) {
+          const antes = fmtDate(restarHabiles(parseDate(F.pg), 5)), fl = cpFlujos(F.b, { ...ctx, liq: addHabiles(parseDate(antes), 1) }).flujos.filter(q => q.f <= liqS);
+          const pago = fl.reduce((s, q) => s + q.total, 0);
+          CRED_ULT = new Map([[F.b.ticker, { f: antes, p: 104 }]]); CRED_ULT_MAX = 400;
+          const e = ev(F.b);
+          CRED_ULT_MAX = 1;
+          out.cierre.vencido = /^Sin precio; el último cierre es del/.test(ev(F.b).error || '');
+          CRED_ULT_MAX = max0;
+          out.cierre.pago = pago > 0 && Math.abs(e.precio - (104 - pago)) < 1e-6 && /menos lo que pagó/.test(e.marca);
+        }
+        CRED_ULT = ult0;
+        // Hoy: con el cierre no hay resultado; con precio en vivo, sí, y sin la marca.
+        const q0 = evs.find(q => !q.e.error), R = { cierres: new Map([[q0.e.inst, { f: '2026-12-01', p: q0.e.precio * 0.99, mep: 1500 }]]) };
+        const viejo = mesaHoy([{ ...q0.e, moneda: 'ARS' }], R, 1500);
+        CP_PX = new Map([[q0.b.ticker, { precio: ult0.get(q0.b.ticker).p, fuente: 'data912', bid: null, ask: null, pct: null }]]);
+        const v = ev(q0.b), vivo = mesaHoy([{ ...v, moneda: 'ARS' }], R, 1500);
+        out.cierre.hoy = viejo === null && !!vivo && vivo.tot > 0 && !v.viejo && !v.marca;
+      } finally { CP_PX = px0; CRED_ULT = ult0; CP_MANUAL = man0; CRED_ULT_MAX = max0; }
+    } catch (e) { out.cierre = { error: e.message }; }
     // Sin acceso: el aviso, y ninguna posición.
     switchSection('pesos'); switchTab('mesa');
     await esperar(() => (document.getElementById('mesa-aviso') || {}).style && document.getElementById('mesa-aviso').style.display === 'block', 8000);
@@ -6717,6 +6784,9 @@ const omitir = (label, motivo) =>
   check(rg.historia, 'cobertura: en la historia, una cobertura exacta deja cero y la de DV01 1 a 1 deja la mitad', JSON.stringify(rg));
   check(rg.deltas, 'historia de tasas: sin tasa propia se mueve la curva, y el día que vuelve se pone al día con lo que se movió su spread', JSON.stringify(rg));
   check(rg.saltos, 'historia de tasas: un precio suelto que salta y vuelve no cuenta; un salto que se queda, sí', JSON.stringify(rg));
+  if (!rg.cierre) omitir('riesgo: Crédito $ con el último cierre', 'Supabase o el BCRA no respondieron ahora');
+  else check(!rg.cierre.error && rg.cierre.con >= rg.cierre.vivos * 0.9 && rg.cierre.con >= 10 && rg.cierre.pago !== false && rg.cierre.vencido !== false && rg.cierre.hoy,
+    'riesgo: un bono de Crédito $ sin precio en vivo va con su último cierre archivado, sin lo que pagó desde entonces, con la fecha y sin resultado de hoy', JSON.stringify(rg.cierre));
   check(rg.propio, 'riesgo: lo propio del crédito suma aparte por la parte de la ventana sin tasa propia, y escala el VaR', JSON.stringify(rg));
   check(rg.medir, 'riesgo: los aportes suman el riesgo de la cartera, el desvío de la ventana; sin historia queda afuera', JSON.stringify(rg));
   check(rg.control, 'riesgo: el control del VaR cuenta las ruedas que lo pasaron contra el año anterior, con su veredicto', JSON.stringify(rg));
