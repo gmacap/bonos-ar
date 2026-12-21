@@ -2035,6 +2035,93 @@ const omitir = (label, motivo) =>
   check(tcproy.cola === 'respaldo' || tcproy.cola === 'extrap',
         'pasado el último contrato el sendero sigue con el respaldo', tcproy.cola);
 
+  // Un mes sin precio en el medio: va entre sus vecinos a ritmo diario constante. Antes
+  // repetía el último, el dólar quedaba quieto y después saltaba.
+  const hueco = await page.evaluate(() => {
+    const guardado = (typeof MAE_FUTUROS !== 'undefined' ? MAE_FUTUROS : []).slice();
+    const prev = PROJ_FUENTE.tcn, spot = dlkTCHoy(), hoyMes = proyMesHoy();
+    const sembrar = salteo => {
+      MAE_FUTUROS = [];
+      for (let k = 0; k < 12; k++) {
+        const [y, m] = proyMesAdd(hoyMes, k).split('-').map(Number);
+        // El mes 7 sube más que el resto: si el hueco lo copiara de un lado, se nota.
+        MAE_FUTUROS.push({ ticker: `X${k}`, mes: m, anio: y, precio: salteo.includes(k) ? 0 : +(spot * Math.pow(1.02, k + 1) * (k >= 7 ? 1.1 : 1)).toFixed(2), hora: '14:00' });
+      }
+      PROJ_FUENTE.tcn = 'futuros'; proyInvalidar();
+      return dlkSendero().lista.slice(0, 12).map(p => ({ mes: p.mes, v: p.v, origen: p.origen, fin: proyUltDiaMes(p.mes) }));
+    };
+    const ritmo = (a, b) => Math.log(b.v / a.v) / diasACT(parseDate(a.fin), parseDate(b.fin));
+    const l = sembrar([5, 6]), entero = sembrar([]);
+    const r = [ritmo(l[4], l[5]), ritmo(l[5], l[6]), ritmo(l[6], l[7])];
+    // Falta el primero: arranca en el dólar de hoy, no se queda quieto un mes.
+    const p = sembrar([0, 1]);
+    MAE_FUTUROS = guardado; PROJ_FUENTE.tcn = prev; proyInvalidar();
+    return { origenes: l.map(x => x.origen).join(), parejo: Math.max(...r) - Math.min(...r) < 1e-12 && r[0] > 0,
+             contratos: l.every((x, k) => [5, 6].includes(k) || x.v === entero[k].v), sinHueco: entero.every(x => x.origen === 'futuro'),
+             primero: p[1].v > spot && p[1].v < p[2].v && p[1].origen === 'interp', r };
+  });
+  check(hueco.parejo && hueco.contratos && hueco.sinHueco && hueco.primero && /futuro,interp,interp,futuro/.test(hueco.origenes),
+        'un mes sin futuro va en línea recta entre sus vecinos, sin tocar los que tienen precio', JSON.stringify(hueco));
+
+  // Un dollar linked paga al A3500 de 3 hábiles antes: el publicado si ya salió, y si no
+  // el proyectado a ese día. Con el del día del pago, la TIR en pesos de los cortos daba
+  // varios puntos de más.
+  const dlkFija = await page.evaluate(() => {
+    const out = { n: 0, mal: [], resumen: [], escalon: 0 };
+    const liq = G_LIQ || addHabiles(TODAY, 1), ult = DLK_INDEX.length ? DLK_INDEX[DLK_INDEX.length - 1] : null, ov = dlkTCOverride;
+    const atras = (f, n) => { const d = parseDate(f); while (n) { d.setDate(d.getDate() - 1); if (esHabil(d)) n--; } return fmtDate(d); };
+    const tir = (P, monto, vcto) => (Math.pow(monto / P, 365 / diasAlPago(liq, parseDate(vcto))) - 1) * 100;
+    for (const b of DLK_BONDS.filter(x => x.precio > 0 && x.vcto > fmtDate(liq))) {
+      if (dlkBuildFF(b, liq).ff.length !== 1) continue;
+      const f = atras(b.vcto, 3), pub = DLK_INDEX.find(x => x.fecha === f), tc = pub ? pub.valor : dlkTCProy(f), e = dlkEnrich(b);
+      out.n++; if (tc !== dlkTCProy(b.vcto)) out.escalon++;
+      if (Math.abs(e.tirPesos - tir(b.precio, 100 * tc, b.vcto)) > 1e-4) out.mal.push([b.ticker, e.tirPesos, tir(b.precio, 100 * tc, b.vcto)]);
+      const r = beCPEnrich({ ticker: b.ticker, tipo: 'dlk' });
+      if (!r || r.fixing !== f.split('-').reverse().join('/')) out.resumen.push([b.ticker, r && r.fixing, f]);
+    }
+    // Uno que ya fijó: paga el A3500 publicado aunque el dólar de hoy sea otro.
+    if (ult) {
+      const vcto = fmtDate(addHabiles(parseDate(ult.fecha), 3)), P = 100 * ult.valor * 0.99;
+      try {
+        dlkTCOverride = ult.valor * 1.05; proyInvalidar();
+        const e = dlkEnrich({ ticker: 'ZZDLK', emision: '2026-01-02', vcto, cupon: 0, freqCuponMeses: 0, amortTipo: 'bullet', precio: P });
+        out.fijo = vcto > fmtDate(liq) ? Math.abs(e.tirPesos - tir(P, 100 * ult.valor, vcto)) < 1e-4 : null;
+      } finally { dlkTCOverride = ov; proyInvalidar(); }
+    }
+    // La rama dólar de un dual, en la solapa Dual y en Escenarios.
+    const t = TAMAR_BONDS.find(x => dualTipo(x) === 'dlk' && x.vcto > fmtDate(liq));
+    if (t) {
+      const r = dualCalcular(t), f = atras(t.vcto, 3), tc = (DLK_INDEX.find(x => x.fecha === f) || {}).valor || dlkTCProy(f);
+      out.dual = Math.abs(r.ramaA - 100 * tc) < 1e-6 && r.dlk.fecha === f && Math.abs(escDualA({ b: t }) - r.ramaA) < 1e-6;
+    }
+    return out;
+  });
+  if (!dlkFija.n) omitir('la TIR en pesos de los dollar linked', 'sin DLK con precio');
+  else check(!dlkFija.mal.length && dlkFija.escalon > 0, `la TIR en pesos de los ${dlkFija.n} dollar linked usa el A3500 de 3 hábiles antes del pago`, JSON.stringify(dlkFija));
+  if (dlkFija.n) check(!dlkFija.resumen.length, 'el Resumen muestra esa misma fecha de fixing, también en los que vencen a mitad de mes', JSON.stringify(dlkFija.resumen));
+  if (dlkFija.fijo == null) omitir('un dollar linked que ya fijó', 'el A3500 publicado no alcanza para uno de prueba');
+  else check(dlkFija.fijo, 'un dollar linked que ya fijó paga el A3500 publicado, no el dólar de hoy', JSON.stringify(dlkFija));
+  if (dlkFija.dual != null) check(dlkFija.dual, 'la rama dólar de un dual usa el mismo A3500, en Dual y en Escenarios', JSON.stringify(dlkFija));
+
+  // El DICP paga el 30/6 y el 31/12. Sumarle seis meses al 30/6 daba el 30/12.
+  const finMes = await page.evaluate(() => {
+    const f = (...a) => cerCouponDates(...a).map(fmtDate), dia = l => [...new Set(l.map(x => x.slice(5)))].sort().join();
+    const r = CER_BONDS.find(b => b.ticker === 'DICP'), ds = cerCouponDates(r.emision, r.vcto, 6, r.primerCupon), am = cerBuildAmortTable(r, ds, 6);
+    const liq = G_LIQ || addHabiles(TODAY, 1), fl = cerBuildFlujos(r, r.precio || 50000, 600).slice(1), quedan = ds.filter(d => d > liq);
+    return {
+      dicp: dia(ds.map(fmtDate)), n: ds.length, cuotas: am.length, calzan: am.every(a => ds.some(d => fmtDate(d) === a.fecha)),
+      flujos: fl.length === quedan.length && fl.every((x, i) => fmtDate(x.fecha) === fmtDate(siguienteHabil(quedan[i])) && x.monto > 0), ult: fl.length ? fmtDate(fl[fl.length - 1].fecha) : null,
+      medianoche: ds.every(d => d.getHours() === 0),
+      par: dia(f('2003-12-31', '2038-12-31', 6, '2004-09-30')), tx: dia(f('2020-09-04', '2031-11-30', 6, '2021-05-30')), nueve: dia(f('2020-09-04', '2028-11-09', 6, '2021-05-09')),
+      atras31: dia(f('2024-12-31', '2028-12-31', 6)), atras30: dia(f('2024-11-30', '2028-11-30', 6)), trim: f('2025-11-30', '2026-11-30', 3).join(),
+    };
+  });
+  check(finMes.dicp === '06-30,12-31' && finMes.n === 60 && finMes.cuotas === 20 && finMes.calzan && finMes.flujos && finMes.medianoche,
+        'el DICP paga el 30/6 y el 31/12, con cada cuota de capital en la fecha de su cupón', JSON.stringify(finMes));
+  check(finMes.par === '03-31,09-30,12-31' && finMes.tx === '05-30,11-30' && finMes.nueve === '05-09,11-09' && finMes.atras31 === '06-30,12-31'
+        && finMes.atras30 === '05-30,11-30' && finMes.trim === '2026-02-28,2026-05-30,2026-08-30,2026-11-30',
+        'los demás cupones quedan en su día, y ninguno se pasa al mes siguiente', JSON.stringify(finMes));
+
   // Sin contratos —rueda cerrada— el dólar no puede quedar plano.
   const sinRueda = await page.evaluate(() => {
     const guardado = (typeof MAE_FUTUROS !== 'undefined' ? MAE_FUTUROS : []).slice();

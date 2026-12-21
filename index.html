@@ -7481,6 +7481,16 @@ function cerFactor(emision){
 }
 
 // ── FECHAS DE CUPÓN ───────────────────────────────────────────────────────────
+// d0 más n meses, sin que un 31 caiga en el mes siguiente. Con fin, el último día de ese mes.
+function cerMasMeses(d0,n,fin){
+  const ult=new Date(d0.getFullYear(),d0.getMonth()+n+1,0).getDate();
+  return new Date(d0.getFullYear(),d0.getMonth()+n,fin?ult:Math.min(d0.getDate(),ult));
+}
+// Paga a fin de mes si arranca un fin de mes y vence un 31. El DICP, del 30/6/2004 al
+// 31/12/2033, paga el 30/6 y el 31/12: sumarle seis meses al 30/6 daba el 30/12.
+function cerPagaFinDeMes(d0,vctoStr){
+  return cerMasMeses(d0,0,true).getDate()===d0.getDate()&&parseDate(vctoStr).getDate()===31;
+}
 // Si primerCuponStr está definido, el primer pago es esa fecha (período corto/largo inicial)
 // Los siguientes se generan cada freqMeses desde el primer cupón hasta el vencimiento
 function cerCouponDates(emisionStr, vctoStr, freqMeses, primerCuponStr){
@@ -7490,11 +7500,11 @@ function cerCouponDates(emisionStr, vctoStr, freqMeses, primerCuponStr){
 
   if(primerCuponStr){
     // primer cupón explícito → generar desde ahí hacia adelante cada freqMeses
-    let d=parseDate(primerCuponStr);
-    while(d<=vcto){
-      dates.push(new Date(d));
-      d=new Date(d);
-      d.setMonth(d.getMonth()+freqMeses);
+    const d0=parseDate(primerCuponStr),fin=cerPagaFinDeMes(d0,vctoStr);
+    for(let k=0;;k++){
+      const d=cerMasMeses(d0,k*freqMeses,fin);
+      if(d>vcto)break;
+      dates.push(d);
     }
     // asegurar que el vencimiento está incluido como último flujo
     if(dates.length===0||fmtDate(dates[dates.length-1])!==vctoStr){
@@ -7502,13 +7512,10 @@ function cerCouponDates(emisionStr, vctoStr, freqMeses, primerCuponStr){
     }
   } else {
     // comportamiento original: hacia atrás desde vto
-    let d=new Date(vcto);
-    while(true){
-      dates.unshift(new Date(d));
-      const prev=new Date(d);
-      prev.setMonth(prev.getMonth()-freqMeses);
-      if(prev<=emision)break;
-      d=prev;
+    for(let k=0;;k++){
+      const d=cerMasMeses(vcto,-k*freqMeses,false);
+      if(k&&d<=emision)break;
+      dates.unshift(d);
     }
   }
 
@@ -7616,12 +7623,9 @@ function cerBuildAmortTable(r, dates, freq){
       vnAtAmortStart=vn;
     }
     const pctPerInstall=vnAtAmortStart/n;
-    const sched=[];
-    let d=parseDate(firstStr);
-    for(let i=0;i<n;i++){
-      sched.push({fecha:fmtDate(d),pct:pctPerInstall});
-      d=new Date(d);d.setMonth(d.getMonth()+af);
-    }
+    // Las mismas fechas que los cupones: si no, la cuota sale como un pago aparte.
+    const sched=[],fin=cerPagaFinDeMes(firstAmortDate,r.vcto);
+    for(let i=0;i<n;i++)sched.push({fecha:fmtDate(cerMasMeses(firstAmortDate,i*af,fin)),pct:pctPerInstall});
     return sched;
   }
   if(r.amort==='bullet'){
@@ -9924,6 +9928,19 @@ function dlkSenderoLista(){
       .filter(p=>p.mes>=hoy&&p.v>0)
       .sort((a,b)=>a.mes.localeCompare(b.mes));
     if(base.length){
+      // Un mes sin precio —no hay contrato, o no operó— va entre sus vecinos a ritmo diario
+      // constante, como dlkTCProy adentro del mes. Repetir el anterior dejaba el dólar
+      // quieto y después un salto.
+      const lleno=[];
+      let a=spot>0?{mes:proyMesAdd(hoy,-1),f:TODAY,v:spot}:null;
+      base.forEach(p=>{
+        const f=parseDate(proyUltDiaMes(p.mes));
+        if(a)for(let mes=proyMesAdd(a.mes,1);mes<p.mes;mes=proyMesAdd(mes,1))
+          lleno.push({mes,v:a.v*Math.pow(p.v/a.v,diasACT(a.f,parseDate(proyUltDiaMes(mes)))/diasACT(a.f,f)),origen:'interp'});
+        lleno.push(p);
+        a={mes:p.mes,f,v:p.v};
+      });
+      base=lleno;
       // Más allá del último contrato seguimos con el ritmo del respaldo,
       // enganchado en el último precio para que no haya un salto.
       const fin=base[base.length-1];
@@ -10660,7 +10677,7 @@ function proySetTamarReal(mes,val){
 
 const PROY_ORIGEN_ESTILO={
   rem:['REM','#6366f1'],ancla:['ancla REM','#6366f1'],extrap:['extrap','#6b7280'],
-  futuro:['futuro','#f59e0b'],respaldo:['respaldo','#6b7280'],
+  futuro:['futuro','#f59e0b'],interp:['interpolado','#6b7280'],respaldo:['respaldo','#6b7280'],
   manual:['manual','#f59e0b'],auto:['auto','#6b7280'],'5dias':['5 días','#38bdf8'],'1dia':['1 día','#38bdf8'],
   gma:['GMA',PROY_GMA_COLOR],
 };
@@ -13356,7 +13373,7 @@ var TAB_MES_DIAS=30.4;
 // Dinero. BYMA publica la rueda del día y nada de historia.
 var TAB_CAU=null,TAB_CAU_PIDIENDO=false,TAB_CAU_FALLO=0;
 var TAB_TIMER=null;
-var TAB_ORIGEN={futuro:'Futuros',respaldo:'REM',rem:'REM',ancla:'REM',manual:'Manual',gma:'GMA',
+var TAB_ORIGEN={futuro:'Futuros',interp:'Futuros',respaldo:'REM',rem:'REM',ancla:'REM',manual:'Manual',gma:'GMA',
   '5dias':'5 días','1dia':'1 día',extrap:'extrapolado',real:'realizada',plano:'plano'};
 
 // La TAMAR que espera el REM sobre la ventana que proyecta el breakeven: de la
@@ -14025,8 +14042,8 @@ function dualCalcular(t,puros){
     const ff=db?dlkBuildFF(db,liq).ff:[];
     if(ff.length===1){
       const ev=ff[0];
-      const tc=dlkTCProy(ev.fecha);
-      out.dlk={fecha:ev.fecha,cf:ev.cf,tc,spot:dlkTCHoy()};
+      const tc=dlkTCPago(ev.fecha),fecha=calcFechaFixing('dlk',ev.fecha);
+      out.dlk={fecha,cf:ev.cf,tc,spot:dlkTCHoy(),publicado:fijA3500(fecha)>0};
       if(tc>0)out.ramaA=ev.cf*tc;
       else out.errorA='Sin sendero del dólar';
     }else out.errorA=ff.length?'Paga antes del vencimiento: la rama dólar no es un solo pago':'Sin flujos de la rama dólar';
@@ -14094,6 +14111,7 @@ function dualIndiferencia(r){
   }
   if(r.tipo==='dlk'){
     if(!r.dlk||!(r.dlk.spot>0))return null;
+    if(r.dlk.publicado)return{fijado:true,texto:'el A3500 del vencimiento ya se publicó'};
     const dias=diasACT(TODAY,parseDate(r.dlk.fecha));
     if(dias<=0)return null;
     const mens=tc=>(Math.pow(tc/r.dlk.spot,30.4/dias)-1)*100;
@@ -14312,7 +14330,8 @@ function dualCeldaRamaA(r){
     t=`100 × CER del fixing del vencimiento (${betrF(r.cer.fixVto)}) ${dualN(r.cer.vto,4)} / CER de emisión (${betrF(r.cer.fixEm)}) ${dualN(r.cer.em,4)}`
       +(r.cer.proyectado?` · CER proyectado con inflación ${dualFuente('infla')}`:' · CER ya publicado');
   else
-    t=`${dualN(r.dlk.cf,0)} USD × A3500 ${dualN(r.dlk.tc)} proyectado al ${betrF(r.dlk.fecha)} con dólar ${dualFuente('tcn')} · hoy ${dualN(r.dlk.spot)}`;
+    t=`${dualN(r.dlk.cf,0)} USD × A3500 del fixing (${betrF(r.dlk.fecha)}, 3 hábiles antes del pago) ${dualN(r.dlk.tc)}`
+      +(r.dlk.publicado?' · ya publicado':` · proyectado con dólar ${dualFuente('tcn')} · hoy ${dualN(r.dlk.spot)}`);
   const gana=r.gana==='A';
   return{html:`<span style="color:${gana?tip.color:'var(--text2)'};${gana?'font-weight:600':''}">${fmtPrecio(r.ramaA)}</span>`,title:t};
 }
@@ -15112,7 +15131,7 @@ function escDualA(x){
     const db=DLK_BONDS.find(b=>b.ticker===t.ticker);
     const ff=db?dlkBuildFF(db,G_LIQ||addHabiles(TODAY,1)).ff:[];
     if(ff.length!==1)return null;
-    const tc=dlkTCProy(ff[0].fecha);
+    const tc=dlkTCPago(ff[0].fecha);
     return tc>0?ff[0].cf*tc:null;
   }
   return null;
@@ -16456,13 +16475,7 @@ function beCPEnrich(item){
       if(diasACT(liq,parseDate(b.vcto))<=0)return{ticker,tipo,expired:true};
       const e=dlkEnrich(b);
       const vctoStr=b.vcto.split('-').reverse().join('/');
-      // Fixing: T-3 hábiles desde el último día hábil del mes de vencimiento
-      const d=parseDate(b.vcto);
-      const lastBiz=sintLastBizDay(d.getFullYear(),d.getMonth());
-      const fixDate=new Date(lastBiz);
-      let cnt=0;
-      while(cnt<3){fixDate.setDate(fixDate.getDate()-1);if(esHabil(fixDate))cnt++;}
-      const fixStr=fmtDate(fixDate).split('-').reverse().join('/');
+      const fixStr=calcFechaFixing('dlk',b.vcto).split('-').reverse().join('/');
       // La columna real lleva la TIR en dólares; el trío proyectado, que para
       // DLK salía vacío, lleva la tasa en pesos del sendero de tipo de cambio.
       const temP=(e.tirPesos!=null&&isFinite(e.tirPesos))
@@ -20835,18 +20848,24 @@ function dlkTIRtoPrice(tir, bond, liq, tc){
 }
 
 // ── Enrich ────────────────────────────────────────────────────────────────────
-// TIR en pesos: los mismos flujos en dólares, cada uno convertido con el
-// tipo de cambio proyectado de su fecha. La TIR en dólares de dlkCalcTIR es el
-// caso particular de un sendero plano en el spot.
+// El dólar con el que paga un dollar linked: el A3500 de 3 hábiles antes del pago,
+// el publicado si ya salió y si no el proyectado a ese día.
+function dlkTCPago(fechaPago){
+  const f=calcFechaFixing('dlk',fechaPago);
+  return fijA3500(f)||dlkTCProy(f);
+}
+// TIR en pesos: los mismos flujos en dólares, cada uno convertido con el dólar que
+// fija su pago. La TIR en dólares de dlkCalcTIR es el caso particular de un sendero
+// plano en el spot.
 function dlkCalcTIRPesos(precioPesos, bond, liq){
   if(!precioPesos||precioPesos<=0) return null;
   return dlkTIRPesosFF(precioPesos,dlkBuildFF(bond,liq).ff);
 }
-function dlkTIRPesosFF(precioPesos,ff){
+function dlkTIRPesosFF(precioPesos,ff,tcDe=dlkTCPago){
   if(!precioPesos||!ff.length) return null;
   const flujos=[];
   for(const ev of ff){
-    const tc=dlkTCProy(ev.fecha);
+    const tc=tcDe(ev.fecha);
     if(tc==null||!isFinite(tc)||tc<=0) return null;
     flujos.push({cf:ev.cf*tc,t:ev.dias/365});
   }
@@ -21033,7 +21052,7 @@ function dlkRenderPanel(r){
     <div class="section-label">Tasas implícitas</div>
     <table class="res-table" style="margin-bottom:10px">
       <tr class="bl"><td>TIR USD (anual, base ACT/365)</td><td id="dlk-r-tir">${r.tir!=null?r.tir.toFixed(2)+'%':'—'}</td></tr>
-      <tr class="bl"><td>TIR $ · sendero ${proyFuenteLabel('tcn')}</td><td id="dlk-r-tir-pesos" style="color:var(--warn)">${r.tirPesos!=null&&isFinite(r.tirPesos)?r.tirPesos.toFixed(2)+'%':'—'}</td></tr>
+      <tr class="bl"><td title="Cada pago, al A3500 de 3 días hábiles antes: el publicado si ya salió, y si no el proyectado">TIR $ · sendero ${proyFuenteLabel('tcn')}</td><td id="dlk-r-tir-pesos" style="color:var(--warn)">${r.tirPesos!=null&&isFinite(r.tirPesos)?r.tirPesos.toFixed(2)+'%':'—'}</td></tr>
       <tr class="mu"><td>Días residuales</td><td>${diasResid}</td></tr>
       <tr class="mu"><td>VN residual</td><td id="dlk-r-vn">${f2(vnResidual)}%</td></tr>
     </table>
@@ -24822,7 +24841,7 @@ function abFlujos(sector,b){
     if(sector==='CER')return abCerFlujos(b);
     if(sector==='DLK'){
       const{ff}=dlkBuildFF(b,new Date(parseDate(b.emision).getTime()-86400000));
-      return ff.map(ev=>{const tc=dlkIndexGet(ev.fecha);return tc>0?{fecha:ev.fecha,monto:ev.cf*tc}:null;}).filter(Boolean);
+      return ff.map(ev=>{const tc=dlkIndexGet(calcFechaFixing('dlk',ev.fecha));return tc>0?{fecha:ev.fecha,monto:ev.cf*tc}:null;}).filter(Boolean);
     }
     if(sector==='BON'||sector==='GLO'||sector==='BOP')return bopGenFlows(b).map(f=>({fecha:f.fecha,monto:f.flujo}));
   }catch(e){console.warn('[a/b] flujos '+b.ticker+':',e.message);}
@@ -25254,11 +25273,12 @@ function cartEvaluar(pos,liq){
     }else if(fam==='ON'||fam==='ONDL'||fam==='PROV'){
       const L=fam==='PROV'?ONS_PROV:ONS_BONOS,o=L&&L.get(ticker);
       if(!o)return{...out,error:L?`No está en la lista de ${fam==='PROV'?'provincias':'ONs'}`:fam==='PROV'&&ONS_BONOS?'La página de ONs todavía no manda las provincias':onsEstado()};
-      // Las dollar linked, como los DLK: flujos en dólares al A3500 de hoy.
+      // Las dollar linked, como los DLK: flujos en dólares al A3500 de hoy. Su TIR en pesos,
+      // con el dólar del día del pago, que es la cuenta de la página de ONs.
       const tc=o.dl?dlkTCHoy()||1:1,l=parseDate(liq);
       const ff=o.flujos.filter(q=>q[0]>liq).map(q=>({fecha:q[0],cf:q[1],dias:diasACT(l,parseDate(q[0]))}));
       Object.assign(out,{on:o,precio:o.precio,marca:onsMarca(o),propia:{v:o.tir,u:o.dl?'USD':'TIR'},
-        tirMoneda:o.dl?dlkTIRPesosFF(o.precio,ff):o.tir,y:o.tir,flujos:ff.map(q=>({fecha:q.fecha,flujo:q.cf*tc}))});
+        tirMoneda:o.dl?dlkTIRPesosFF(o.precio,ff,dlkTCProy):o.tir,y:o.tir,flujos:ff.map(q=>({fecha:q.fecha,flujo:q.cf*tc}))});
     }else if(/^CR[FCTD]$/.test(fam)){
       // Crédito $, con la calculadora de Crédito $. El precio, en pesos cada 100 VN (los UVA
       // que cotizan cada 1, por 100); los flujos, en pesos a la unidad de hoy (CER, UVA o A3500).
