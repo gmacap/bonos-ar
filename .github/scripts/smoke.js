@@ -6652,8 +6652,8 @@ const omitir = (label, motivo) =>
         out.cierre.con = evs.filter(q => !q.e.error && q.e.viejo === CRED_ULT.get(q.b.ticker).f && /cierre \d\d\/\d\d/.test(q.e.marca) && q.e.precio > 0).length;
         // Un bono que pagó hace poco: un cierre de antes del pago vale eso menos el pago.
         const F = vivos.map(b => {
-          const pg = (b.capitaliza ? [] : b.pagos || []).filter(f => f < liqS && f > fmtDate(addHabiles(parseDate(hoyAR()), -120))).pop();
-          return pg && b.indice === 'Fija' ? { b, pg } : null;
+          const pg = (b.capitaliza ? [] : b.pagos || []).filter(f => f < liqS && f > fmtDate(restarHabiles(parseDate(hoyAR()), 80))).pop();
+          return pg && ['Fija', 'TAMAR', 'BADLAR'].includes(b.indice) ? { b, pg } : null;   // los que pagan en pesos sin ajuste
         }).filter(Boolean)[0];
         if (F) {
           const antes = fmtDate(restarHabiles(parseDate(F.pg), 5)), fl = cpFlujos(F.b, { ...ctx, liq: addHabiles(parseDate(antes), 1) }).flujos.filter(q => q.f <= liqS);
@@ -6785,7 +6785,7 @@ const omitir = (label, motivo) =>
   check(rg.deltas, 'historia de tasas: sin tasa propia se mueve la curva, y el día que vuelve se pone al día con lo que se movió su spread', JSON.stringify(rg));
   check(rg.saltos, 'historia de tasas: un precio suelto que salta y vuelve no cuenta; un salto que se queda, sí', JSON.stringify(rg));
   if (!rg.cierre) omitir('riesgo: Crédito $ con el último cierre', 'Supabase o el BCRA no respondieron ahora');
-  else check(!rg.cierre.error && rg.cierre.con >= rg.cierre.vivos * 0.9 && rg.cierre.con >= 10 && rg.cierre.pago !== false && rg.cierre.vencido !== false && rg.cierre.hoy,
+  else check(!rg.cierre.error && rg.cierre.con >= rg.cierre.vivos * 0.9 && rg.cierre.con >= 10 && rg.cierre.pago === true && rg.cierre.vencido === true && rg.cierre.hoy,
     'riesgo: un bono de Crédito $ sin precio en vivo va con su último cierre archivado, sin lo que pagó desde entonces, con la fecha y sin resultado de hoy', JSON.stringify(rg.cierre));
   check(rg.propio, 'riesgo: lo propio del crédito suma aparte por la parte de la ventana sin tasa propia, y escala el VaR', JSON.stringify(rg));
   check(rg.medir, 'riesgo: los aportes suman el riesgo de la cartera, el desvío de la ventana; sin historia queda afuera', JSON.stringify(rg));
