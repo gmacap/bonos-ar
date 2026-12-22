@@ -3829,8 +3829,10 @@ const omitir = (label, motivo) =>
   }
   // El par con el BONTE al put: el TY30P cobra capital y cupón el 31/05/2027, el
   // día que vence el TZXY7. Su fila va debajo de la del TZXY7, que sigue con las
-  // LECAP; su breakeven usa el pago único del BONTE sin interpolar, y el forward
-  // del bono siguiente sigue saliendo de la fila con LECAP.
+  // LECAP, con el mismo formato que las demás: el fixing y tu sendero, el IPC, el
+  // breakeven con su tasa fija abajo, el REM, el forward y la ✕. Su breakeven usa
+  // el pago único del BONTE sin interpolar; su forward sale del bono de arriba, y
+  // el del bono siguiente, de la fila con LECAP.
   const bePar = await page.evaluate(async () => {
     const out = {};
     const tz = CER_BONDS.find(b => b.ticker === 'TZXY7'), ty = TF_CUPON.find(b => b.ticker === 'TY30P');
@@ -3845,31 +3847,36 @@ const omitir = (label, motivo) =>
     const r = beCalcular('TZXY7', p[0]), r0 = beCalcular('TZXY7');
     out.exacto = !!(r && !r.error && r.tfTicker === 'TY30P put' && Math.abs(r.pfBE - bePrecioSucioCER(tz) * p[0].monto / ty.precio) < 1e-6);
     out.lecap = !!(r0 && !r0.error && r0.tfTicker !== 'TY30P put');
+    const conBE = b => { const x = beCalcular(b.ticker); return b.precio > 0 && b.tipo !== 'cupon' && x && !x.error; };
+    const ant = CER_BONDS.filter(b => b.vcto && b.vcto < tz.vcto && conBE(b)).sort((a, b) => a.vcto.localeCompare(b.vcto)).pop();
+    const sig = CER_BONDS.filter(b => b.vcto > tz.vcto && conBE(b)).sort((a, b) => a.vcto.localeCompare(b.vcto))[0];
     const guardado = [...(BE_BONOS || [])];
-    const sig = CER_BONDS.filter(b => b.vcto > tz.vcto && b.precio > 0 && b.tipo !== 'cupon').map(b => b.ticker)
-      .find(t => { const x = beCalcular(t); return x && !x.error; });
-    BE_BONOS = sig ? ['TZXY7', sig] : ['TZXY7'];
+    BE_BONOS = [ant, tz, sig].filter(Boolean).map(b => b.ticker);
     switchSection('pesos'); switchTab('breakeven'); beRecalc();
     const trs = [...document.querySelectorAll('#be-tbody tr')];
-    out.filas = trs.map(tr => tr.classList.contains('be-par') ? 'par' : (tr.querySelector('td div') || {}).textContent);
-    const tp = trs.find(x => x.classList.contains('be-par'));
-    out.celda = tp ? tp.children[2].textContent.replace(/\s+/g, ' ').trim() : null;
-    out.esperado = r && !r.error ? fmtP2(r.inflaBE) : null;
+    const txt = el => el ? el.textContent.replace(/\s+/g, ' ').trim() : null;
+    out.filas = trs.map(tr => (tr.classList.contains('be-par') ? 'par:' : '') + txt(tr.querySelector('td div')));
+    const tp = trs.find(x => x.classList.contains('be-par')), tm = trs.find(x => !x.classList.contains('be-par') && txt(x.querySelector('td div')) === 'TZXY7');
+    out.forma = tp && tm ? { celdas: tp.children.length, linea: txt(tp.children[0]) === txt(tm.children[0]), ipc: txt(tp.children[1]) === txt(tm.children[1]),
+      be: txt(tp.children[2]), esperado: fmtP2(r.inflaBE) + ' TY30P put', cruz: !!tp.querySelector('button[onclick="beRemove(\'TZXY7\')"]') } : null;
+    out.forma && (out.forma.ok = out.forma.celdas === 6 && out.forma.linea && out.forma.ipc && out.forma.be === out.forma.esperado && out.forma.cruz);
+    const fwdDe = (tk, res, prev) => { const f = beForward({ ticker: tk, res }, prev ? [{ ticker: prev.ticker, res: beCalcular(prev.ticker) }] : []); return f ? fmtP2(f.valor) : null; };
+    const celdaFwd = tr => tr ? txt(tr.children[4]) : null;
+    out.fwd = { par: [celdaFwd(tp), ant ? fwdDe('TZXY7', r, ant) : null] };
     if (sig && out.lecap) {
-      const f = beForward({ ticker: sig, res: beCalcular(sig) }, [{ ticker: 'TZXY7', res: r0 }]);
-      const ts = trs.find(x => !x.classList.contains('be-par') && (x.querySelector('td div') || {}).textContent === sig);
-      out.fwd = { esperado: f && fmtP2(f.valor), celda: ts ? ts.children[4].textContent.replace(/\s+/g, ' ').trim() : null };
-      out.fwd.ok = !!(f && out.fwd.celda && out.fwd.celda.startsWith(out.fwd.esperado));
+      const ts = trs.find(x => txt(x.querySelector('td div')) === sig.ticker);
+      out.fwd.sig = [celdaFwd(ts), fwdDe(sig.ticker, beCalcular(sig.ticker), { ticker: 'TZXY7' })];
     }
+    const empieza = ([c, e]) => e == null ? true : !!(c && c.startsWith(e));
+    out.fwd.ok = empieza(out.fwd.par) && (!out.fwd.sig || empieza(out.fwd.sig));
     BE_BONOS = guardado; beRecalc();
     return out;
   });
   if (!bePar.vigente) omitir('el par TZXY7 con el TY30P al put', 'pasó el aviso del put o al TY30P le queda más de un pago');
   else if (!bePar.precios) omitir('el par TZXY7 con el TY30P al put', 'sin precio del TZXY7 o del TY30P');
   else check(bePar.pares === 'TY30P put' && !bePar.otros.length && bePar.exacto && bePar.lecap
-             && bePar.filas[0] === 'TZXY7' && bePar.filas[1] === 'par' && bePar.celda && bePar.celda.startsWith(bePar.esperado)
-             && (!bePar.fwd || bePar.fwd.ok),
-             'BE · debajo del TZXY7, su breakeven contra el TY30P al put, con el pago único del BONTE; la fila del TZXY7 y el forward siguen con las LECAP',
+             && bePar.filas.indexOf('par:TZXY7') === bePar.filas.indexOf('TZXY7') + 1 && bePar.forma && bePar.forma.ok && bePar.fwd.ok,
+             'BE · debajo del TZXY7, su breakeven contra el TY30P al put con el formato de las demás filas: el pago único del BONTE, y el forward del siguiente sigue con las LECAP',
              JSON.stringify(bePar));
 
   // Breakeven de devaluación de los dollar linked y el tablero del Resumen.

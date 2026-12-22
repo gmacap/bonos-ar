@@ -12781,10 +12781,14 @@ function beRecalc(){
   });
 
   resultados.forEach((item,i)=>{item.fwd=beForward(item,resultados.slice(0,i));});
-  // Debajo de cada CER, su par con el BONTE al put del mismo día (beParesBonte).
-  // Van después del forward, que sale de las filas con LECAP.
-  const filas=resultados.flatMap(item=>[item,...beParesBonte(item.ticker)
-    .map(p=>({ticker:item.ticker,par:p,res:beCalcular(item.ticker,p),fwd:null}))]);
+  // Debajo de cada CER, su par con el BONTE al put del mismo día (beParesBonte),
+  // con el mismo formato que las demás filas. Su forward sale de los bonos de
+  // arriba, y el del bono siguiente, de la fila con LECAP.
+  const filas=resultados.flatMap((item,i)=>[item,...beParesBonte(item.ticker).map(p=>{
+    const x={ticker:item.ticker,par:p,res:beCalcular(item.ticker,p)};
+    x.fwd=beForward(x,resultados.slice(0,i));
+    return x;
+  })]);
 
   beRenderTabla(filas);
   beRenderDetalle(filas);
@@ -12838,9 +12842,8 @@ function beRenderTabla(resultados){
   }
 
   tbody.innerHTML=resultados.map(({ticker,res,fwd,par})=>{
-    if(par)return beFilaPar(ticker,res,par);
     if(!res)return`<tr><td colspan="6" style="padding:2px 4px;color:var(--danger);font-size:var(--fs10)">${ticker}: sin datos</td></tr>`;
-    if(res.error)return`<tr>
+    if(res.error)return`<tr${par?' class="be-par"':''}>
       <td style="padding:2px 4px;font-family:var(--mono);font-size:var(--fs10);color:var(--accent2)">${ticker}</td>
       <td colspan="4" style="padding:2px 4px;color:var(--danger);font-size:var(--fs9);white-space:normal">${res.error}</td>
       <td style="padding:1px 2px;text-align:center"><button onclick="beRemove('${ticker}')" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:var(--fs10)">✕</button></td>
@@ -12848,13 +12851,13 @@ function beRenderTabla(resultados){
     const promStr=res.promInfla!=null?fmtP2(res.promInfla):'—';
     // dd/mm del fixing: el año y la ventana completa van en el cartel.
     const fixCorto=res.fixingVto.slice(0,5);
-    return`<tr class="bb">
+    return`<tr class="bb${par?' be-par':''}">
       <td style="padding:1px 4px;font-family:var(--mono);white-space:nowrap;vertical-align:middle" title="${betrEsc('Ventana del breakeven: '+beVentanaTexto(res)+' · tu sendero de inflación sobre esa ventana: '+promStr)}">
         <div style="font-size:var(--fs10);color:var(--accent2);font-weight:600">${ticker}</div>
         <div style="font-size:var(--fs9);color:var(--text3)">${fixCorto} · ${promStr}</div>
       </td>
       ${beCeldaIpc(res)}
-      <td style="padding:1px 4px;font-family:var(--mono);white-space:nowrap;text-align:right;vertical-align:middle">
+      <td style="padding:1px 4px;font-family:var(--mono);white-space:nowrap;text-align:right;vertical-align:middle"${par?` title="${betrEsc(beParTexto(ticker,par))}"`:''}>
         <div style="font-size:var(--fs11);color:var(--accent);font-weight:700">${fmtP2(res.inflaBE)}</div>
         <div style="font-size:var(--fs9);color:var(--text3)">${res.tfTicker||''}</div>
       </td>
@@ -12865,32 +12868,10 @@ function beRenderTabla(resultados){
   }).join('');
 }
 
-// La fila del par con el BONTE al put: el mismo bono CER con la tasa fija del
-// BONTE. Sin forward —el de ese fixing es el de la fila de arriba— y sin ✕: entra
-// y sale con su CER.
-function beFilaPar(ticker,res,par){
-  const base='padding:1px 4px;font-family:var(--mono);white-space:nowrap;vertical-align:middle';
-  const nom=`${par.bono} al put`;
-  const celda1=t=>`<td style="${base}"${t?` title="${betrEsc(t)}"`:''}>
-        <div style="font-size:var(--fs10);color:var(--accent2);font-weight:600">${ticker}</div>
-        <div style="font-size:var(--fs9);color:var(--text3)">vs ${par.ticker}</div>
-      </td>`;
-  if(!res||res.error)return`<tr class="bb be-par">${celda1('')}
-      <td colspan="5" style="padding:2px 4px;color:var(--danger);font-size:var(--fs9);white-space:normal">${betrEsc((res&&res.error)||'sin datos')}</td>
-    </tr>`;
-  const t=`Breakeven de ${ticker} contra el ${nom}: le queda un solo pago, ${fmtN(par.monto,2)} por cada 100 el ${betrF(par.pago)}`
-    +` (cupón y capital del put), el día que vence ${ticker}. A ${fmtN(par.precio,2)} rinde ${fmtP2(par.tir)} de TIR, sin interpolar;`
-    +` la fila de arriba usa las LECAP del plazo · ventana: ${beVentanaTexto(res)}`;
-  return`<tr class="bb be-par">${celda1(t)}
-      ${beCeldaIpc(res)}
-      <td style="${base};text-align:right" title="${betrEsc(t)}">
-        <div style="font-size:var(--fs11);color:var(--accent);font-weight:700">${fmtP2(res.inflaBE)}</div>
-        <div style="font-size:var(--fs9);color:var(--text3)">TIR ${fmtP2(par.tir)}</div>
-      </td>
-      ${beCeldaRem(res)}
-      <td style="${base};text-align:right;color:var(--text3);font-size:var(--fs10)" title="${betrEsc('El forward de este fixing es el de la fila de arriba, que sale de las LECAP')}">—</td>
-      <td></td>
-    </tr>`;
+// El cartel del breakeven de un par con el BONTE al put: de dónde sale su tasa fija.
+function beParTexto(ticker,par){
+  return`Breakeven de ${ticker} contra el ${par.bono} al put: le queda un solo pago, ${fmtN(par.monto,2)} por cada 100 el ${betrF(par.pago)}`
+    +` (cupón y capital del put), el día que vence ${ticker}. A ${fmtN(par.precio,2)} rinde ${fmtP2(par.tir)} de TIR, sin interpolar.`;
 }
 
 // La diferencia contra la referencia elegida —REM, GMA o tu Manual—, en puntos
