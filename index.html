@@ -7134,9 +7134,10 @@ function onsRecibir(lista,prov,masiva){
   // Después, los precios nuevos entran con el refresco de los demás.
   if(primera){cartRepintarTodo();MESA_SEC&&['ars','usd'].forEach(mesaListaInst);mesaRepintarTodo();onsCurvaRepintar();}
 }
-// Lo que la página de ONs toma de acá: el A3500, la fecha de liquidación, los feriados,
-// el dólar de Proyecciones y los bonos del Tesoro que no tiene en su lista —las letras
-// y los Bonares nuevos, que se cargan una sola vez—. Van los de tasa fija sin
+// Lo que la página de ONs toma de acá: el A3500 (el de hoy y los publicados de las últimas
+// ruedas), la fecha de liquidación, los feriados, el dólar de Proyecciones, cómo fija el
+// dólar cada dollar linked (DL_FIJACION) y los bonos del Tesoro que no tiene en su lista
+// —las letras y los Bonares nuevos, que se cargan una sola vez—. Van los de tasa fija sin
 // amortizaciones y los dollar linked sin cupón.
 // La fecha de operación que nadie tocó es la de hoy, aunque la página siga abierta desde ayer.
 var ONS_PER={mensual:1,trimestral:3,semestral:6,anual:12};
@@ -7152,6 +7153,8 @@ function onsCompartir(){
     liq:fmtDate(addHabiles(parseDate(!op||op===fmtDate(TODAY)?hoyAR():op),parseInt(document.getElementById('g-plazo').value)||0)),
     feriados:[...FERIADOS_FECHA].filter(f=>f>='2026').sort(),
     dolar:dlkSendero().puntos.map(p=>[p.fecha,p.v]),
+    a3500Hist:DLK_INDEX.slice(-15).map(x=>[x.fecha,x.valor]),
+    fijacion:Object.fromEntries(Object.keys(DL_FIJACION).map(t=>[t,dlkFijacion(t)])),
     equiv:equivParaOns()});
 }
 // Cuando cambia algo de eso, una sola vez por tanda de cambios.
@@ -20854,6 +20857,83 @@ function dlkTCPago(fechaPago){
   const f=calcFechaFixing('dlk',fechaPago);
   return fijA3500(f)||dlkTCProy(f);
 }
+// Cómo fija el dólar cada dollar linked que no es del Tesoro (ONs y provincias de Crédito $):
+// [n, k] es el promedio del A3500 de k hábiles que terminan n hábiles antes del pago. En el
+// suplemento se lee como "el promedio de los 3 hábiles previos a la Fecha de Cálculo", con la
+// Fecha de Cálculo n−1 hábiles antes del pago. Revisado el 22/12/2026 con los documentos del
+// MAE; donde hubo pagos, la regla da el tipo de cambio exacto que publicó el emisor. Las
+// letras D y los TZV del Tesoro siguen con calcFechaFixing (el de 3 hábiles antes, [3, 1]).
+var DL_FIJACION={
+  // Fecha de cálculo el hábil anterior al pago
+  PNJCO:[2,3,'Suplemento del 01/02/2022 · cotejada con 3 pagos de 2026'],
+  PNECO:[2,3,'Aviso de suscripción de julio de 2021 · cotejada con 3 pagos de 2026'],
+  PNICO:[2,3,'Aviso de suscripción del 01/02/2022 · cotejada con 2 pagos de 2026'],
+  PNRCO:[2,3,'Cotejada con 3 pagos de 2026 (el MAE no tiene el suplemento)'],
+  PNZCO:[2,3,'Sin documentos en el MAE: la regla de las clases 13, 14, 17, 18 y 26 de PAE'],
+  VSCDO:[2,3,'Aviso de suscripción del 20/08/2021 · cotejada con 3 pagos de 2025 y 2026'],
+  VSCKO:[2,3,'Suplemento del 27/02/2023 · cotejada con 3 pagos de 2026'],
+  VSCMO:[2,3,'Cotejada con 3 pagos de 2026 (el MAE no tiene el suplemento)'],
+  VSCQO:[2,3,'Aviso de suscripción del 28/06/2024 · cotejada con 3 pagos de 2026'],
+  VSCJO:[2,3,'Sin documentos en el MAE: la regla de las clases XII, XVII, XIX, XXI y XXV de Vista'],
+  AER5O:[2,3,'Cotejada con 3 pagos de 2026 (el MAE no tiene el suplemento)'],
+  TLCDO:[2,3,'Suplemento del 03/03/2022 · cotejada con 3 pagos de 2026'],
+  TLCFO:[2,3,'Aviso de suscripción del 07/02/2023 · cotejada con 3 pagos de 2026'],
+  MGCEO:[2,3,'Suplemento del 13/12/2022'],
+  LMS6O:[2,3,'Aviso de suscripción del 19/04/2023'],
+  // Fecha de cálculo 2 hábiles antes del pago
+  CP23O:[3,3,'Cotejada con 3 pagos de 2025 y 2026 (el MAE no tiene el suplemento)'],
+  CP27O:[3,3,'Aviso de suscripción del 01/06/2022 · cotejada con 3 pagos de 2025 y 2026'],
+  CP39O:[3,3,'Cotejada con 3 pagos de 2026 (el MAE no tiene el suplemento)'],
+  GN36O:[3,3,'Aviso de pago del 17/12/2026 · cotejada con 3 pagos de 2026'],
+  GN38O:[3,3,'Aviso de pago de noviembre de 2026 · cotejada con 3 pagos de 2026'],
+  GN39O:[3,3,'Aviso de suscripción del 10/07/2023 · cotejada con 3 pagos de 2026'],
+  GN42O:[3,3,'Aviso de suscripción del 10/11/2023 · cotejada con el pago del 16/11/2026'],
+  LUC3O:[3,3,'Suplemento del 29/04/2022 · cotejada con 3 pagos de 2026'],
+  YMCLO:[3,3,'Suplemento del 15/07/2021'],
+  YMCRO:[3,3,'Suplemento del 04/09/2023'],
+  YMCPO:[3,3,'Sin suplemento en el MAE: la regla de las clases XX y XXVI de YPF'],
+  YFCAO:[3,3,'Aviso de suscripción del 28/01/2022'],
+  YFCFO:[3,3,'Sin suplemento en el MAE: la regla de las clases X y XIII de YPF Luz'],
+  OLC2O:[3,3,'Aviso de pago del 09/12/2026, que cita el suplemento y trae el monto en pesos'],
+  OLC3O:[3,3,'Aviso de suscripción del 05/09/2023'],
+  PQCOO:[3,3,'Aviso de suscripción del 19/09/2023'],
+  EAC2O:[3,3,'Cotejada con 2 pagos de 2026 (el MAE no tiene el suplemento)'],
+  // Fecha de cálculo 5 hábiles antes del pago
+  PQCQO:[6,3,'Cotejada con 3 pagos de 2026 (el MAE no tiene el suplemento)'],
+  CAC4O:[6,3,'Suplemento escaneado · cotejada con el pago de la clase III, del mismo suplemento, el 27/02/2026'],
+  CAC7O:[6,3,'Suplemento escaneado · cotejada con el pago de la clase VI, del mismo suplemento, el 07/09/2026'],
+  CACAO:[6,3,'Suplemento escaneado: la regla de las clases III y VI de Capex'],
+  // Un solo día
+  MSSDO:[3,1,'Aviso de suscripción del 04/11/2022 · cotejada con 3 pagos de 2026'],
+  PBN27:[3,1,'Aviso de pago de noviembre de 2026'],
+  PBN28:[3,1,'Aviso de pago de noviembre de 2026'],
+  PBN29:[3,1,'Aviso de pago de noviembre de 2026'],
+  PBN30:[3,1,'Aviso de pago de noviembre de 2026'],
+  PU2N0:[5,1,'Resolución 37/25-EC · cotejada con el pago del 18/11/2026'],
+  PUN30:[5,1,'Cotejada con el pago del 19/05/2025'],
+};
+// Uno que no está en la lista: la regla más común entre las ONs.
+var DL_FIJACION_SUPUESTA=[3,3];
+function dlkFijacion(ticker){const r=DL_FIJACION[ticker];return r?[r[0],r[1]]:DL_FIJACION_SUPUESTA;}
+// Los días cuyo A3500 promedia un pago, del más cercano al más lejano.
+function dlkFechasFijacion(fechaPago,[n,k]){
+  const d=parseDate(fechaPago),out=[];
+  for(let j=0;j<k;j++)out.push(fmtDate(restarHabiles(d,n+j)));
+  return out;
+}
+// El dólar de un pago con su regla: cada día, el A3500 publicado si ya salió y si no el
+// proyectado a ese día.
+function dlkTCFijacion(fechaPago,fix){
+  const fs=dlkFechasFijacion(fechaPago,fix);let s=0;
+  for(const f of fs){const v=fijA3500(f)||dlkTCProy(f);if(!(v>0))return null;s+=v;}
+  return s/fs.length;
+}
+// La regla en palabras: corta para la ficha y completa para el globo.
+function dlkFijacionTexto([n,k],largo){
+  if(k===1)return`A3500 de ${n} hábiles antes del pago`;
+  if(!largo)return`Promedio A3500, ${k} hábiles hasta ${n} antes del pago`;
+  return`El promedio del A3500 de los ${k} hábiles previos a la fecha de cálculo, que es ${n===2?'el hábil anterior al pago':`${n-1} hábiles antes del pago`}`;
+}
 // TIR en pesos: los mismos flujos en dólares, cada uno convertido con el dólar que
 // fija su pago. La TIR en dólares de dlkCalcTIR es el caso particular de un sendero
 // plano en el spot.
@@ -25274,11 +25354,11 @@ function cartEvaluar(pos,liq){
       const L=fam==='PROV'?ONS_PROV:ONS_BONOS,o=L&&L.get(ticker);
       if(!o)return{...out,error:L?`No está en la lista de ${fam==='PROV'?'provincias':'ONs'}`:fam==='PROV'&&ONS_BONOS?'La página de ONs todavía no manda las provincias':onsEstado()};
       // Las dollar linked, como los DLK: flujos en dólares al A3500 de hoy. Su TIR en pesos,
-      // con el dólar del día del pago, que es la cuenta de la página de ONs.
+      // con el dólar que fija cada pago según su suplemento (DL_FIJACION), como la página de ONs.
       const tc=o.dl?dlkTCHoy()||1:1,l=parseDate(liq);
       const ff=o.flujos.filter(q=>q[0]>liq).map(q=>({fecha:q[0],cf:q[1],dias:diasACT(l,parseDate(q[0]))}));
       Object.assign(out,{on:o,precio:o.precio,marca:onsMarca(o),propia:{v:o.tir,u:o.dl?'USD':'TIR'},
-        tirMoneda:o.dl?dlkTIRPesosFF(o.precio,ff,dlkTCProy):o.tir,y:o.tir,flujos:ff.map(q=>({fecha:q.fecha,flujo:q.cf*tc}))});
+        tirMoneda:o.dl?dlkTIRPesosFF(o.precio,ff,f=>dlkTCFijacion(f,dlkFijacion(o.ticker))):o.tir,y:o.tir,flujos:ff.map(q=>({fecha:q.fecha,flujo:q.cf*tc}))});
     }else if(/^CR[FCTD]$/.test(fam)){
       // Crédito $, con la calculadora de Crédito $. El precio, en pesos cada 100 VN (los UVA
       // que cotizan cada 1, por 100); los flujos, en pesos a la unidad de hoy (CER, UVA o A3500).
@@ -38627,6 +38707,8 @@ function crcEstructura(r,ctx){
     ro(flot?'Tasa base (índice)':'Tasa base',base),ro('Periodicidad',cpFrecuencia(r)),
     ro('Base de días',r.base==='30360'?'30/360':'ACT/365'),
     ro('Rezago del índice',flot?`${r.rezago||0} hábiles`:r.indice==='CER'?`${r.rezago||10} hábiles`:'—')];
+  if(dl){const fx=dlkFijacion(r.ticker),de=DL_FIJACION[r.ticker];
+    cupon.push(`<div class="crc-fg"><span class="crc-fl">Dólar de pago</span><div class="crc-in ro" title="${cpEsc(dlkFijacionTexto(fx,true)+'. '+(de?'Fuente: '+de[2]:'Supuesto: no está en la lista revisada; es la regla más común entre las ONs')+'.')}">${cpEsc(dlkFijacionTexto(fx)+(de?'':' (supuesto)'))}</div></div>`);}
   if(r.piso!=null)cupon.push(ro('Piso de la tasa',cpN(r.piso)+'%'),ro('Pago en feriado','Hábil siguiente'));
   else cupon.push(ro('Pago en feriado','Hábil siguiente'));
   const am=(r.amort||[]).map(([f,p])=>[f,+p]);
@@ -39322,9 +39404,15 @@ function croPagoEn(b,f,base){
   const fl=cpFlujos(b,ctx);
   const x=fl&&fl.flujos.find(y=>y.f===f);
   if(!x)return null;
-  // En pesos: los DL, al A3500 del día del pago (BYMA ajusta por lo que se cobró en pesos).
-  const u=b.indice==='CER'||b.indice==='UVA'?cpUnidad(b,parseDate(f)):b.indice==='DL'?cpA3500(f):1;
+  // En pesos: los DL, al dólar que fijó ese pago (BYMA ajusta por lo que se cobró en pesos).
+  const u=b.indice==='CER'||b.indice==='UVA'?cpUnidad(b,parseDate(f)):b.indice==='DL'?cpA3500Pago(b,f):1;
   return u?x.total*u:null;
+}
+// El dólar con que cobró un pago de un DL: el promedio de los días de su regla (DL_FIJACION).
+function cpA3500Pago(b,f){
+  const fs=dlkFechasFijacion(f,dlkFijacion(b.ticker));let s=0;
+  for(const x of fs){const v=cpA3500(x);if(!(v>0))return null;s+=v;}
+  return s/fs.length;
 }
 function croDesajustar(b,serie,base){
   if(!serie.length)return serie;
