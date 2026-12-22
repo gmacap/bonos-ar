@@ -5269,12 +5269,20 @@ const omitir = (label, motivo) =>
       const b = G.flatMap(g => g[1]).find(x => x.bid > 0 && x.ask > 0);
       if (b) {
         const inp = c => document.querySelector(`#page-run input.run-in[data-t="${b.ticker}"][data-c="${c}"]`);
-        out.trae = Math.abs(runLeerPx(inp('bid').value) - b.bid) < 1e-6 && Math.abs(runLeerPx(inp('ask').value) - b.ask) < 1e-6;
+        // A dos decimales: el bid para abajo y el offer para arriba.
+        out.trae = Math.abs(runLeerPx(inp('bid').value) - runRedondeo(b.bid, 'bid')) < 1e-9 && Math.abs(runLeerPx(inp('ask').value) - runRedondeo(b.ask, 'ask')) < 1e-9;
+        out.redondeo = [runRedondeo(129.043, 'bid'), runRedondeo(129.043, 'ask'), runRedondeo(129.04, 'bid'), runRedondeo(129.04, 'ask'),
+          runRedondeo(101.2351, 'ask'), runRedondeo(0.995, 'bid'), runRedondeo(1434.5, 'ask'), runRedondeo(null, 'bid')].join('|');
+        out.lados = G.flatMap(g => g[1]).filter(x => x.ticker in runEstado().byma).every(x => {
+          const m = runEstado().byma[x.ticker], dos = v => v == null || Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+          return dos(m.bid) && dos(m.ask) && (m.bid == null || (m.bid <= x.bid + 1e-9 && x.bid - m.bid < 0.01))
+            && (m.ask == null || (m.ask >= x.ask - 1e-9 && m.ask - x.ask < 0.01));
+        });
         // BYMA se mueve y el run no
         const bid0 = b.bid;
         b.bid = +(bid0 * 1.01).toFixed(3);
         runRender(true);
-        out.fijo = Math.abs(runLeerPx(inp('bid').value) - bid0) < 1e-6;
+        out.fijo = Math.abs(runLeerPx(inp('bid').value) - runRedondeo(bid0, 'bid')) < 1e-9;
         // Se edita un precio y una cantidad
         const ed = inp('bid');
         ed.focus(); ed.value = '101,5'; ed.dispatchEvent(new Event('change', { bubbles: true }));
@@ -5287,7 +5295,7 @@ const omitir = (label, motivo) =>
         // Traer de BYMA: los precios vuelven a los de pantalla; las cantidades quedan
         await runTraer({ sinPedir: true, sinConfirmar: true });
         const E2 = runEstado();
-        out.traer = Math.abs(E2.px[b.ticker].bid - b.bid) < 1e-6 && E2.q[b.ticker].bid === '3B' && !!E2.tomado && !inp('bid').classList.contains('run-ed');
+        out.traer = Math.abs(E2.px[b.ticker].bid - runRedondeo(b.bid, 'bid')) < 1e-9 && E2.q[b.ticker].bid === '3B' && !!E2.tomado && !inp('bid').classList.contains('run-ed');
         b.bid = bid0;
         // Destildado: no sale al exportar
         const casilla = document.querySelector(`#page-run input.run-incl[data-t="${b.ticker}"]`);
@@ -5360,6 +5368,8 @@ const omitir = (label, motivo) =>
   if (run.trae === undefined) omitir('RUN: precios de BYMA, fijos y editables', 'sin libro');
   else {
     check(run.trae && run.fijo, 'RUN: trae los precios de BYMA y no se mueven aunque cambie la pantalla', JSON.stringify(run));
+    check(run.redondeo === '129.04|129.05|129.04|129.04|101.24|0.99|1434.5|' && run.lados,
+          'RUN: los precios de BYMA llegan a dos decimales, el bid para abajo y el offer para arriba', JSON.stringify({ redondeo: run.redondeo, lados: run.lados }));
     check(run.edita && run.marcado && run.traer, 'RUN: precios y cantidades se editan y se guardan; traer de BYMA cambia los precios y deja las cantidades', JSON.stringify(run));
     check(run.excluye && run.imagen, 'RUN: lo destildado no sale al exportar, y se arma la imagen y el texto', JSON.stringify(run));
   }

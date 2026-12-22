@@ -18684,7 +18684,9 @@ function calcFwdDuales(k,ex,hoy){
 // Px | Offer Px | Offer Size, para armarlo y mandarlo a los comerciales.
 //   · Los precios salen de BYMA (data912) y quedan fijos: sólo se vuelven a
 //     traer con "↻ Traer de BYMA". Un bono que todavía no tiene precio en el
-//     run toma el de pantalla; los demás no se mueven solos.
+//     run toma el de pantalla; los demás no se mueven solos. Llegan a dos
+//     decimales, del lado de la mesa: el bid para abajo y el offer para arriba
+//     (ver runRedondeo).
 //   · Todo se edita, como una planilla. Un precio distinto del que se trajo va
 //     marcado. Las cantidades son las de la mesa, como se escriban (3B, 500M),
 //     y quedan guardadas.
@@ -18733,7 +18735,15 @@ function runEstado(){
   return{px:{},byma:{},q:{},fuera:[],gruposFuera:[],ocultos:[],tomado:null,tasas:false,tasasCopia:false};
 }
 function runGuardar(E){try{localStorage.setItem('bonosAR_run_v1',JSON.stringify(E));}catch(e){}}
-function runVivo(b){return{bid:b&&b.bid>0?b.bid:null,ask:b&&b.ask>0?b.ask:null};}
+// Un precio de BYMA a dos decimales: el bid para abajo y el offer para arriba
+// (129,043 da 129,04 y 129,05). El margen de una millonésima de centavo es para
+// que un 129,04 que llega como 129,03999… no pierda un centavo.
+function runRedondeo(p,c){
+  if(!(p>0))return null;
+  const x=p*100;
+  return(c==='ask'?Math.ceil(x-1e-6):Math.floor(x+1e-6))/100;
+}
+function runVivo(b){return{bid:runRedondeo(b&&b.bid,'bid'),ask:runRedondeo(b&&b.ask,'ask')};}
 function runEditando(){const a=document.activeElement;return!!(a&&a.classList&&a.classList.contains('run-in')&&a.closest('#page-run'));}
 function runFecha(){const h=hoyAR();return h.slice(8,10)+'/'+h.slice(5,7)+'/'+h.slice(0,4);}
 function runEditado(E,t,c){
@@ -18876,7 +18886,7 @@ function runTasasFila(tr,E){
 // con «Ver tasas», la tasa de cada precio al lado de cada uno.
 function runFilaHTML(b,E,tipo){
   const e=betrEsc,f=s=>s?s.split('-').reverse().join('/'):'',fuera=E.fuera.includes(b.ticker);
-  const t=b.ticker,p=E.px[t]||{},q=E.q[t]||{},m=E.byma[t]||{},vivo=runVivo(b),dec=runDec([p]);
+  const t=b.ticker,p=E.px[t]||{},q=E.q[t]||{},m=E.byma[t]||{},vivo={bid:b.bid>0?b.bid:null,ask:b.ask>0?b.ask:null},dec=runDec([p]);
   const tip=c=>`Se trajo de BYMA: ${runPx(m[c])||'—'} · pantalla ahora: ${runPx(vivo[c])||'—'}`;
   const inp=(c,val,cls,tit,ph)=>`<input class="run-in${cls?' '+cls:''}" data-t="${e(t)}" data-c="${c}" value="${e(val)}"${tit?` title="${e(tit)}"`:''}${ph?` placeholder="${ph}"`:''} aria-label="${e(t)} ${({qb:'Bid Size',bid:'Bid Px',ask:'Offer Px',qa:'Offer Size'})[c]}" spellcheck="false" autocomplete="off">`;
   const tasa=c=>E.tasas?`<td class="run-tasa" data-c="${c}" title="${runFijada(tipo,b,p[c])!=null?'Ya fijó: la misma tasa que en tasa fija, la':e(runTasaTipo(tipo))} que implica el ${c==='bid'?'Bid':'Offer'} Px">${runTasaTxt(tipo,b,p[c])}</td>`:'';
