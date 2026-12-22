@@ -17,7 +17,9 @@ días corridos los viernes, y más antes de un feriado (el 05/11/2026 operó 2,8
 billones a 6 días y 0,01 a uno). Va en las mismas filas, para comparar tasas.
 Si el histórico de cauciones no responde —desde el 19/11/2026 da 400 con "Could
 not find stored procedure"—, sale de las series de tasa y volumen de cada plazo
-del mismo MAE, con la misma regla.
+del mismo MAE, con la misma regla. Desde la rueda del 21/12/2026 el MAE la llama
+CAU-ARS (y a la de dólares, CAU-MEP); las anteriores siguen como CAARS, así que
+se aceptan los dos nombres.
 
 Desde diciembre de 2026 esa consulta saltea ruedas: no trajo la del 11/12 ni la
 del 18/12, dos viernes con el REPO a tres días, que sí están en el histórico por
@@ -56,6 +58,7 @@ API = 'https://api.marketdata.mae.com.ar/api/mercado/repo/titulosfecha'
 API_HIST = 'https://api.marketdata.mae.com.ar/api/mercado/titulo/historicorepo'
 API_CAU = 'https://api.marketdata.mae.com.ar/api/mercado/titulo/historicocauciones'
 API_CAU_SERIE = 'https://api.marketdata.mae.com.ar/api/mercado/cauciones/valorescierre/volumentasas'
+CAU_ARS = ('CAARS', 'CAU-ARS')   # el nombre de la caución en pesos, antes y desde el 21/12/2026
 DESDE_HIST = '2026-01-01'   # desde acá el BCRA toma en el REPO a una tasa fija
 VENTANA = 40                # días corridos que se piden en cada pasada diaria
 CIERRE_HIST = 20            # hora desde la que el histórico del día ya no cambia
@@ -133,7 +136,7 @@ def cauciones(desde, hasta):
         for d in pedir(API_CAU, {'fechaDesde': d0.isoformat(), 'fechaHasta': d1.isoformat()}) or []:
             f = str(d.get('fecha') or '')[:10]
             cand = [x for x in d.get('details') or []
-                    if x.get('ticker') == 'CAARS' and x.get('moneda') == '$'
+                    if x.get('ticker') in CAU_ARS and x.get('moneda') == '$'
                     and (num(x.get('tasaPP')) or 0) > 0 and (num(x.get('montoConcertado')) or 0) > 0
                     and str(x.get('plazo') or '').isdigit() and int(x['plazo']) <= 10]
             if len(f) == 10 and cand:
@@ -149,12 +152,12 @@ def cauciones_por_plazo(desde, hasta):
     del histórico al decimal; el monto es el volumen de la serie, que difiere
     del montoConcertado del histórico en torno al 0,1%."""
     cand = {}
-    for pl in range(1, 11):
+    for tk, pl in [(tk, pl) for tk in CAU_ARS for pl in range(1, 11)]:
         try:
-            d = pedir(API_CAU_SERIE, {'codTitulo': 'CAARS', 'plazo': '%03d' % pl,
+            d = pedir(API_CAU_SERIE, {'codTitulo': tk, 'plazo': '%03d' % pl,
                                       'fechaDesde': desde, 'fechaHasta': hasta}) or {}
         except Exception as e:
-            log('  caución a %d días:' % pl, e)
+            log('  caución %s a %d días:' % (tk, pl), e)
             continue
         vol = {x.get('time'): num(x.get('value')) for x in d.get('volumen') or []}
         for x in d.get('tasa') or []:
