@@ -2103,6 +2103,31 @@ const omitir = (label, motivo) =>
   else check(dlkFija.fijo, 'un dollar linked que ya fijó paga el A3500 publicado, no el dólar de hoy', JSON.stringify(dlkFija));
   if (dlkFija.dual != null) check(dlkFija.dual, 'la rama dólar de un dual usa el mismo A3500, en Dual y en Escenarios', JSON.stringify(dlkFija));
 
+  // Las ONs y provincias dollar linked fijan con la regla de su suplemento (DL_FIJACION).
+  // Cada caso es un pago real: la regla da el tipo de cambio que publicó el emisor en su
+  // aviso, con los feriados del medio (el 12/10 y el 7 y 8 de diciembre de 2026). Los pagos
+  // del 11/11/2026 no sirven: el 6, el 9 y el 10 de noviembre no hubo A3500 y el calendario
+  // de acá los tiene como hábiles.
+  const dlFij = await page.evaluate(() => {
+    const casos = [
+      ['PNJCO', '2026-08-07', 1495.4023],    // PAE 18: promedio de 3, hasta 2 hábiles antes
+      ['VSCKO', '2026-12-03', 1609.5303],    // Vista XIX: ídem
+      ['CP27O', '2026-12-09', 1615.100433],  // CGC 27: promedio de 3, hasta 3 hábiles antes
+      ['PQCQO', '2026-10-16', 1520.0873],    // PCR Q: promedio de 3, hasta 6 hábiles antes
+      ['MSSDO', '2026-11-16', 1547.9128],    // MSU XII: el de 3 hábiles antes
+      ['PU2N0', '2026-11-18', 1547.9128],    // Chubut TIDECH 2025: el de 5 hábiles antes
+    ];
+    const ult = DLK_INDEX.length ? DLK_INDEX[DLK_INDEX.length - 1].fecha : '';
+    return {
+      ult, mal: casos.map(([t, f, v]) => [t, f, v, dlkTCFijacion(f, dlkFijacion(t))]).filter(x => !(Math.abs(x[3] - x[2]) < 6e-4)),
+      reglas: Object.values(DL_FIJACION).every(r => r[0] >= 1 && r[0] <= 8 && [1, 3].includes(r[1]) && r[2]),
+      fechas: dlkFechasFijacion('2026-12-09', [2, 3]).join(), sup: dlkFijacion('ZZZZO').join(),
+    };
+  });
+  if (dlFij.ult < '2026-12-07') omitir('la regla de fijación de las ONs dollar linked', 'el A3500 publicado no llega a diciembre de 2026');
+  else check(!dlFij.mal.length && dlFij.reglas && dlFij.fechas === '2026-12-03,2026-12-02,2026-12-01' && dlFij.sup === '3,3',
+             'las ONs y provincias dollar linked fijan el dólar con la regla de su suplemento: da el tipo de cambio de seis avisos de pago', JSON.stringify(dlFij));
+
   // El DICP paga el 30/6 y el 31/12. Sumarle seis meses al 30/6 daba el 30/12.
   const finMes = await page.evaluate(() => {
     const f = (...a) => cerCouponDates(...a).map(fmtDate), dia = l => [...new Set(l.map(x => x.slice(5)))].sort().join();
@@ -7676,14 +7701,26 @@ const omitir = (label, motivo) =>
       out.vuelta = isFinite(o.tir) && Math.abs(cpPrecioDeTir(o, o.tir) / tc - 95) < 0.01;
       out.spread = o.spreadContra || (ctx.curvaDl.length < 2 ? 'sin curva DLK' : null);
     }
-    // Operaciones: un pago ya cobrado se lleva a pesos al A3500 de ese día (deshace el ajuste de BYMA).
-    const c = dl.find(x => x.tasa > 0 && (x.pagos || []).some(f => f < hoyAR() && f > x.emision));
+    // Operaciones: un pago ya cobrado se lleva a pesos al dólar que fijó (deshace el ajuste de
+    // BYMA): el promedio del A3500 de los días de su regla. PNJCO promedia tres.
+    const atras = (f, n) => { const d = parseDate(f); while (n) { d.setDate(d.getDate() - 1); if (esHabil(d)) n--; } return fmtDate(d); };
+    const c = dl.find(x => x.ticker === 'PNJCO' && (x.pagos || []).some(f => f < hoyAR() && f > x.emision))
+      || dl.find(x => x.tasa > 0 && (x.pagos || []).some(f => f < hoyAR() && f > x.emision));
     if (c) {
-      const f = c.pagos.filter(x => x < hoyAR() && x > c.emision).pop();
+      // El de agosto: en el de noviembre, el 6, el 9 y el 10 no hubo A3500 y los tres días darían el mismo.
+      const f = c.ticker === 'PNJCO' && c.pagos.includes('2026-08-07') ? '2026-08-07' : c.pagos.filter(x => x < hoyAR() && x > c.emision).pop();
+      const [n, k] = DL_FIJACION[c.ticker] || [3, 3];
       const fl = cpFlujos(c, { ...ctx, liq: new Date(parseDate(f).getTime() - 864e5) }).flujos.find(y => y.f === f);
-      const D = croPagoEn(c, f, ctx), a = cpA3500(f);
-      out.pago = { tk: c.ticker, f, ok: !!(fl && a && Math.abs(D - fl.total * a) < 1e-6) };
+      const ds = Array.from({ length: k }, (_, j) => atras(f, n + j)), a = ds.reduce((s, x) => s + cpA3500(x), 0) / k;
+      const D = croPagoEn(c, f, ctx);
+      out.pago = { tk: c.ticker, f, ds, ok: !!(fl && a && Math.abs(D - fl.total * a) < 1e-6 && (k === 1 || Math.abs(a - cpA3500(ds[0])) > 1e-9)) };
     }
+    // Toda DL de la lista tiene su regla revisada, y la calculadora la muestra.
+    out.sinRegla = dl.filter(b => !b.alta && !DL_FIJACION[b.ticker]).map(b => b.ticker);
+    const rp = CP_DATA.find(x => x.ticker === 'PNJCO');
+    // El renglón: la regla en el texto y la fuente en el title, que en el HTML va antes.
+    const fila = rp && (crcEstructura(rp, ctx).match(/<div class="crc-fg"><span class="crc-fl">Dólar de pago<\/span>.*?<\/div><\/div>/) || [''])[0];
+    out.fila = !!fila && />Promedio A3500, 3 hábiles hasta 2 antes del pago</.test(fila) && /title="[^"]*Fuente: Suplemento del 01\/02\/2022/.test(fila);
     const fam = CR.fam, tipos = CR.tipos;
     CR.tipos = ['PROV', 'ON']; crSetFam('DL');
     out.th = [...document.querySelectorAll('#cp-thead th')].map(t => t.textContent.replace(/ [↑↓]$/, '')).filter(t => /^TIR|^Spread/.test(t)).join('|');
@@ -7700,7 +7737,9 @@ const omitir = (label, motivo) =>
   });
   check(cdl.familia && cdl.n >= 40 && cdl.prov === 'PBN27,PBN28,PBN29,PBN30,PU2N0,PUN30' && cdl.enDolares && cdl.vuelta
         && cdl.spread && cdl.th === 'TIR US$|Spread sob.' && cdl.pago && cdl.pago.ok,
-        'Crédito $ · Dollar linked: las ONs y provincias DL, con precio al A3500 y TIR en dólares; Operaciones pasa sus pagos a pesos', JSON.stringify(cdl));
+        'Crédito $ · Dollar linked: las ONs y provincias DL, con precio al A3500 y TIR en dólares; Operaciones pasa sus pagos a pesos al dólar que fijaron', JSON.stringify(cdl));
+  check(cdl.sinRegla && !cdl.sinRegla.length && cdl.fila,
+        'Crédito $ · cada dollar linked tiene la regla de fijación de su suplemento, y la calculadora la muestra con la fuente', JSON.stringify({ sinRegla: cdl.sinRegla, fila: cdl.fila }));
   check(cdl.sinBorrar && cdl.sacado && cdl.vuelve,
         'Crédito $ · un bono de la lista se saca (sólo el admin) y se vuelve a poner', JSON.stringify(cdl));
 
