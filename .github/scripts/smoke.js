@@ -4370,6 +4370,24 @@ const omitir = (label, motivo) =>
     const pd = dlkTabChart ? dlkTabChart.data.datasets[1].data : [];
     out.dlk = { titulo: titulo(dlkTabChart), n: pd.length,
       ok: pd.length > 0 && pd.every(p => { const r = DLK_DATA.find(x => x.ticker === p.ticker); return !!r && r.durMac > 0 && cerca(p.x, r.durMac / (1 + r.tir / 100)); }) };
+    // La matriz de forwards, en pesos y en dólares: ordenada y con su columna por
+    // MD; el forward sigue con los años (o la Macaulay), que van en el globo.
+    const colMd = sel => { const t = document.querySelector(sel + ' table'), cs = t ? [...t.querySelectorAll('tbody tr')].map(tr => tr.children[2]) : [];
+      return { th: t ? t.querySelectorAll('thead th')[2].textContent : null, n: cs.length, cs,
+        orden: cs.map(c => parseFloat(c.textContent.replace(',', '.'))).every((v, i, a) => i === 0 || v >= a[i - 1]) }; };
+    switchTab('lecap'); await espera(800);
+    const vT = calcEstado('lecap').vista;
+    calcPanelVista('lecap', 'fwd'); await espera(400);
+    const fT = colMd('#calc-fwd-lecap');
+    out.fwd = { th: fT.th, n: fT.n, orden: fT.orden, anios: fT.cs.every(c => /con los que se calcula el forward/.test(c.title)) };
+    calcPanelVista('lecap', vT);
+    switchSection('usd'); switchUsdTab('usd-bonares'); await espera(1500);
+    const vU = calcEstado('usd-bonares').vista;
+    calcPanelVista('usd-bonares', 'fwd'); await espera(400);
+    const fU = colMd('#calc-fwd-usd-bonares');
+    out.fwdUsd = { th: fU.th, n: fU.n, orden: fU.orden, mac: fU.cs.every(c => /Macaulay/.test(c.title)) };
+    calcPanelVista('usd-bonares', vU);
+    switchSection('pesos');
     // Resumen: con el CER en tasa nominal, su MD sale de la TIR proyectada, así
     // cae junto a la LECAP del mismo plazo.
     switchTab('breakeven'); await espera(2000);
@@ -4400,6 +4418,8 @@ const omitir = (label, motivo) =>
   check(gmd.resumen.titulo === MDX && gmd.resumen.cerTitulo === MDX && gmd.resumen.lec > 0 && gmd.resumen.lecOk && gmd.resumen.cerOk,
         'Resumen: la MD a la tasa que se grafica; el CER en nominal, con su TIR proyectada', JSON.stringify(gmd.resumen));
   check(gmd.curvas.titulo === MDX && gmd.curvas.n > 0 && gmd.curvas.ok, 'Curvas en pesos: cada bono en la MD que guarda el archivo', JSON.stringify(gmd.curvas));
+  check(gmd.fwd.th === 'MD' && gmd.fwd.n > 1 && gmd.fwd.orden && gmd.fwd.anios && gmd.fwdUsd.th === 'MD' && gmd.fwdUsd.n > 1 && gmd.fwdUsd.orden && gmd.fwdUsd.mac,
+        'la matriz de forwards se ordena y se lee por MD, en pesos y en dólares; el forward sigue con los años', JSON.stringify({ fwd: gmd.fwd, usd: gmd.fwdUsd }));
   if (gmd.dual == null) omitir('Duales por duration modificada', 'sin gráfico de duales');
   else check(gmd.dual === MDX, 'Duales: el eje X es la duration modificada', gmd.dual);
 

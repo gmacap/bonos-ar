@@ -18584,7 +18584,7 @@ function calcInvertir(k,inv){
 }
 // Cuánto del panel va para la curva cuando se ven los dos (de 0,15 a 0,85).
 // Los forwards guardan siempre un mínimo: al lado de la curva, 440 px, lo que
-// ocupan el bono, el precio, los años y tres o cuatro columnas de la matriz;
+// ocupan el bono, el precio, la MD y tres o cuatro columnas de la matriz;
 // abajo de la curva, 220 px de alto. Sin ese piso, tirar la curva hasta el
 // borde dejaba la matriz en una franja donde no se veía. Va en el CSS, así que
 // se respeta también al achicar la ventana; si no entran los dos, la curva
@@ -21595,6 +21595,21 @@ function fwdDuration(bond, tipo){
   return dias>0?dias/365:null;
 }
 
+// La duration modificada de cada bono, con la que se ordena la matriz y que se
+// muestra en su columna (ver mdEje), desde el 23/12/2026. El forward se sigue
+// calculando con los años de fwdDuration: es la cuenta del tramo entre dos
+// plazos, y con la MD daría otro número.
+function fwdMD(bond,tipo){
+  try{
+    if(tipo==='tf'&&bond&&(bond.cupon||bond.fij))return bond.modDuration>0?bond.modDuration:NaN;
+    if(tipo==='cer'){const e=cerEnrich(bond);return e&&e.modDuration>0?e.modDuration:NaN;}
+    if(tipo==='tamar'){const e=tamarVista(tamarEnrich(bond));return e?mdEje(e.dias/365,e.tir):NaN;}
+    if(tipo==='dlk'){const e=dlkEnrich(bond);return e&&e.md>0?e.md:NaN;}
+    const c=calcLecap(bond);
+    return c?mdEje(c.dias/365,c.tir):NaN;
+  }catch(e){return NaN;}
+}
+
 // Las matrices de forwards se pintan con la escala de toda la app (escala3),
 // sobre todos los forwards de la matriz. La diagonal (la tasa de cada bono) va
 // aparte, en azul, y no entra en la escala. Sirve para pesos y para dólares, en
@@ -21651,9 +21666,9 @@ function fwdBuildTable(bonds, tipo, wrapId){
     return;
   }
 
-  const rows=bonds.map(b=>({bond:b,tasa:fwdTasa(b,tipo),dur:fwdDuration(b,tipo),precio:b.precio||null}))
+  const rows=bonds.map(b=>({bond:b,tasa:fwdTasa(b,tipo),dur:fwdDuration(b,tipo),md:fwdMD(b,tipo),precio:b.precio||null}))
     .filter(r=>r.dur!==null&&r.dur>0)
-    .sort((a,b)=>a.dur-b.dur);
+    .sort((a,b)=>(a.md>0?a.md:a.dur)-(b.md>0?b.md:b.dur));
 
   if(!rows.length){wrap.innerHTML=`<div style="color:var(--text3);font-size:var(--fs12);padding:.5rem">Sin datos de tasa/duration.</div>`;return;}
 
@@ -21672,7 +21687,7 @@ function fwdBuildTable(bonds, tipo, wrapId){
 
   let html=`<table style="border-collapse:collapse;font-size:var(--fs11);"><thead><tr>`;
   html+=`<th style="${th}text-align:left;color:var(--accent);font-weight:700" title="La tasa de la matriz">${fwdMedida(tipo)}</th><th style="${th}text-align:right">Px</th>`;
-  html+=`<th style="${th}text-align:right" title="Años al vencimiento, con los que se calcula el forward; en un bono con cupón, su duration">Años</th>`;
+  html+=`<th style="${th}text-align:right" title="Duration modificada, que ordena la matriz. El forward se calcula con los años al vencimiento (en un bono con cupón, su duration): están en el globo de cada fila">MD</th>`;
   rows.forEach(r=>{html+=`<th style="${thB}">${r.bond.ticker}</th>`;});
   html+=`</tr></thead><tbody>`;
 
@@ -21684,7 +21699,7 @@ function fwdBuildTable(bonds, tipo, wrapId){
     // edita como el de una letra: es uno solo al put y al vencimiento.
     html+=`<td style="${td}text-align:right;color:var(--text2);cursor:pointer" title="${ri.bond.cupon?'Precio sucio por cada 100 de nominal. ':''}Click para editar precio" data-px="${betrEsc(ri.bond.ticker)}"
       onclick="fwdEditPx(this,'${ri.bond.ticker}','${tipo}')">${pxDisplay}</td>`;
-    html+=`<td style="${td}text-align:right;color:var(--text3)"${ri.bond.cupon?' title="Duration en años: con cupón, es la que va en la cuenta"':''}>${fmtN(ri.dur,2)}</td>`;
+    html+=`<td style="${td}text-align:right;color:var(--text3)" title="${ri.bond.cupon?'Duration':'Años al vencimiento'}: ${fmtN(ri.dur,2)}, con los que se calcula el forward">${ri.md>0?fmtN(ri.md,2):'—'}</td>`;
     rows.forEach((rj,j)=>{
       if(j<i){html+=`<td style="${td}background:var(--bg);"></td>`;}
       else if(j===i){const st=fwdCeldaEstilo(ri.tasa,esc,true);html+=`<td style="${td}${st}">${tasaLabel}</td>`;}
@@ -23938,9 +23953,10 @@ function usdFwdBuildTable(bonds,wrapId){
     const tir=usdFwdGetYield(b);
     const dur=tir!=null?usdFwdGetDuration(b,tir):null;
     const precio=usdFwdPxOverrides[b.ticker]??b.lastPrecio;
-    return{bond:b,tir,dur,precio};
+    // La MD ordena la matriz y va en su columna; el forward sale de la Macaulay.
+    return{bond:b,tir,dur,md:dur!=null&&tir!=null?dur/(1+tir/100):null,precio};
   }).filter(r=>r.tir!=null&&r.dur!=null&&r.dur>0);
-  rows.sort((a,b)=>a.dur-b.dur);
+  rows.sort((a,b)=>a.md-b.md);
   if(!rows.length){wrap.innerHTML=`<div style="color:var(--text3);font-size:var(--fs12);padding:.5rem">Sin precios cargados. Actualizá precios primero (↻ en la barra).</div>`;return;}
   const allVals=[];
   for(let i=0;i<rows.length;i++)
@@ -23954,17 +23970,17 @@ function usdFwdBuildTable(bonds,wrapId){
   const thB='padding:5px 8px;font-size:var(--fs10);color:var(--text);font-weight:700;text-align:center;white-space:nowrap;border-bottom:1px solid var(--border2);';
   const td='padding:5px 8px;font-family:var(--mono);font-size:var(--fs11);text-align:center;white-space:nowrap;border-bottom:1px solid var(--border);border-right:1px solid var(--border);';
   let html=`<table style="border-collapse:collapse;font-size:var(--fs11);"><thead><tr>`;
-  html+=`<th style="${th}text-align:left;color:var(--accent);font-weight:700" title="La tasa de la matriz">TIR</th><th style="${th}text-align:right">Px</th><th style="${th}text-align:right" title="Duration de Macaulay, en años">Duration</th>`;
+  html+=`<th style="${th}text-align:left;color:var(--accent);font-weight:700" title="La tasa de la matriz">TIR</th><th style="${th}text-align:right">Px</th><th style="${th}text-align:right" title="Duration modificada, que ordena la matriz. El forward se calcula con la duration de Macaulay: está en el globo de cada fila">MD</th>`;
   rows.forEach(r=>{html+=`<th style="${thB}">${r.bond.ticker}</th>`;});
   html+=`</tr></thead><tbody>`;
   rows.forEach((ri,i)=>{
     const tirLabel=ri.tir!=null?ri.tir.toFixed(2)+'%':'—';
     const pxDisplay=ri.precio!=null?ri.precio.toFixed(2):'—';
-    const durDisplay=ri.dur!=null?ri.dur.toFixed(2):'—';
+    const durDisplay=ri.md!=null&&isFinite(ri.md)?ri.md.toFixed(2):'—';
     html+=`<tr>`;
     html+=`<td style="${td}text-align:left;color:var(--accent);font-weight:500">${ri.bond.ticker}</td>`;
     html+=`<td style="${td}text-align:right;color:var(--text2);cursor:pointer" title="Click para editar precio" data-px="${betrEsc(ri.bond.ticker)}" onclick="usdFwdEditPx(this,'${ri.bond.ticker}')">${pxDisplay}</td>`;
-    html+=`<td style="${td}text-align:right;color:var(--text3)">${durDisplay}</td>`;
+    html+=`<td style="${td}text-align:right;color:var(--text3)" title="Duration de Macaulay: ${ri.dur.toFixed(2)}, con la que se calcula el forward">${durDisplay}</td>`;
     rows.forEach((rj,j)=>{
       if(j<i){html+=`<td style="${td}background:var(--bg);"></td>`;}
       else if(j===i){const st=fwdCeldaEstilo(ri.tir,esc,true);html+=`<td style="${td}${st}">${tirLabel}</td>`;}
