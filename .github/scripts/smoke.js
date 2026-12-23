@@ -4327,7 +4327,7 @@ const omitir = (label, motivo) =>
     if (tr && tr.data.length > 3) {
       const d = tr.data;
       const pend = (d[2].y - d[1].y) / (d[2].x - d[1].x), pend2 = (d[d.length - 1].y - d[d.length - 2].y) / (d[d.length - 1].x - d[d.length - 2].x);
-      out.recta = Math.abs(pend - pend2) < 1e-3;
+      out.recta = Math.abs(pend - pend2) < 1e-3 * Math.max(1, Math.abs(pend));
       out.info = (document.querySelector('[data-curva-sel="tf"] .curva-info') || {}).textContent || '';
     }
     curvaSetModelo(prev.modelo || 'log');
@@ -4342,6 +4342,86 @@ const omitir = (label, motivo) =>
   if (cur.recta == null) omitir('el selector repinta la curva de tasa fija', 'sin LECAP con precio');
   else check(cur.recta && /Lineal/.test(cur.info), 'el selector repinta la curva de tasa fija con el modelo elegido', cur.info);
   check(cur.sync, 'la preferencia de curva viaja por usuario');
+
+  // Desde el 23/12/2026 los gráficos de pesos van por duration modificada, como
+  // los de dólares: cada punto en la MD de su bono, a la tasa que se grafica.
+  console.log('\nGráficos de pesos por duration modificada');
+  const gmd = await page.evaluate(async () => {
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const titulo = ch => ch ? ch.options.scales.x.title.text : null;
+    const cerca = (a, b) => isFinite(a) && isFinite(b) && Math.abs(a - b) < 1e-9;
+    const out = {};
+    switchSection('pesos'); switchTab('lecap'); await espera(1200); renderChart();
+    const letras = curveChart ? curveChart.data.datasets[0].data : [];
+    const conMd = DATA.filter(r => r.modDuration > 0 && r.precio != null && r.dias > 0);
+    out.tf = { titulo: titulo(curveChart), n: letras.length,
+      ok: conMd.length > 0 && conMd.every(r => letras.some(p => cerca(p.x, r.modDuration))) };
+    switchTab('cer'); await espera(1500); cerRenderTabChart();
+    const pc = cerTabChart ? cerTabChart.data.datasets[1].data : [];
+    const mdCer = p => { const b = CER_BONDS.find(x => x.ticker === p.ticker), e = b && cerEnrich(b); return e ? e.modDuration : null; };
+    const malCer = pc.filter(p => !(cerca(p.x, mdCer(p)) && p.dias > 0));
+    out.cer = { titulo: titulo(cerTabChart), n: pc.length, ok: pc.length > 0 && !malCer.length,
+      mal: malCer.slice(0, 3).map(p => ({ t: p.ticker, x: p.x, md: mdCer(p), dias: p.dias })) };
+    switchTab('tamar'); await espera(1500); tamarRenderTabChart();
+    const pt = tamarTabChart ? tamarTabChart.data.datasets[1].data : [];
+    out.tamar = { titulo: titulo(tamarTabChart), n: pt.length,
+      ok: pt.length > 0 && pt.every(p => { const r = TAMAR_DATA.find(x => x.ticker === p.ticker); return !!r && cerca(p.x, r.modDuration); }) };
+    switchTab('dlk'); await espera(1500); dlkRenderTabChart();
+    const pd = dlkTabChart ? dlkTabChart.data.datasets[1].data : [];
+    out.dlk = { titulo: titulo(dlkTabChart), n: pd.length,
+      ok: pd.length > 0 && pd.every(p => { const r = DLK_DATA.find(x => x.ticker === p.ticker); return !!r && r.durMac > 0 && cerca(p.x, r.durMac / (1 + r.tir / 100)); }) };
+    // La matriz de forwards, en pesos y en dólares: ordenada y con su columna por
+    // MD; el forward sigue con los años (o la Macaulay), que van en el globo.
+    const colMd = sel => { const t = document.querySelector(sel + ' table'), cs = t ? [...t.querySelectorAll('tbody tr')].map(tr => tr.children[2]) : [];
+      return { th: t ? t.querySelectorAll('thead th')[2].textContent : null, n: cs.length, cs,
+        orden: cs.map(c => parseFloat(c.textContent.replace(',', '.'))).every((v, i, a) => i === 0 || v >= a[i - 1]) }; };
+    switchTab('lecap'); await espera(800);
+    const vT = calcEstado('lecap').vista;
+    calcPanelVista('lecap', 'fwd'); await espera(400);
+    const fT = colMd('#calc-fwd-lecap');
+    out.fwd = { th: fT.th, n: fT.n, orden: fT.orden, anios: fT.cs.every(c => /con los que se calcula el forward/.test(c.title)) };
+    calcPanelVista('lecap', vT);
+    switchSection('usd'); switchUsdTab('usd-bonares'); await espera(1500);
+    const vU = calcEstado('usd-bonares').vista;
+    calcPanelVista('usd-bonares', 'fwd'); await espera(400);
+    const fU = colMd('#calc-fwd-usd-bonares');
+    out.fwdUsd = { th: fU.th, n: fU.n, orden: fU.orden, mac: fU.cs.every(c => /Macaulay/.test(c.title)) };
+    calcPanelVista('usd-bonares', vU);
+    switchSection('pesos');
+    // Resumen: con el CER en tasa nominal, su MD sale de la TIR proyectada, así
+    // cae junto a la LECAP del mismo plazo.
+    switchTab('breakeven'); await espera(2000);
+    const tipos = new Set(beChartTFSelectedTipos);
+    beChartTFSelectedTipos = new Set(['tf', 'cer']); beRenderChartTF();
+    const dsT = beChartTF ? beChartTF.data.datasets : [];
+    const de = l => (dsT.find(d => d.label === l) || { data: [] }).data;
+    const lec = de('tf').filter(p => LECAPS.some(b => b.ticker === p.ticker)), cerN = de('cer');
+    out.resumen = { titulo: titulo(beChartTF), cerTitulo: titulo(beChartCER), lec: lec.length, cer: cerN.length,
+      lecOk: lec.every(p => { const c = calcLecap(LECAPS.find(b => b.ticker === p.ticker)); return !!c && cerca(p.x, c.dias / 365 / (1 + c.tir / 100)); }),
+      cerOk: cerN.every(p => { const e = cerEnrich(CER_BONDS.find(b => b.ticker === p.ticker)); return !!e && cerca(p.x, e.duration / (1 + e.tirProy / 100)); }) };
+    beChartTFSelectedTipos = tipos; beRenderChartTF();
+    // Curvas: la MD que guarda el archivo.
+    switchTab('curvas-ars'); await espera(3500);
+    const c2 = curvasArsChart ? curvasArsChart.data.datasets.filter(d => !d.label.startsWith('_') && d.data.length) : [];
+    const filas = [..._curvasArsCache.snap1, ..._curvasArsCache.snap2];
+    out.curvas = { titulo: titulo(curvasArsChart), n: c2.reduce((s, d) => s + d.data.length, 0),
+      ok: c2.length > 0 && c2.every(d => d.data.every(p => filas.some(r => cerca(+r.md, p.x) && r.dias === p.dias))) };
+    switchTab('dual'); await espera(2500);
+    out.dual = titulo(dualChart);
+    switchTab('breakeven');
+    return out;
+  });
+  const MDX = 'Duration modificada (años)';
+  check(['tf', 'cer', 'tamar', 'dlk'].every(k => gmd[k].titulo === MDX && gmd[k].n > 0 && gmd[k].ok),
+        'tasa fija, CER, TAMAR y dollar linked: el eje X es la duration modificada de cada bono',
+        JSON.stringify({ tf: gmd.tf, cer: gmd.cer, tamar: gmd.tamar, dlk: gmd.dlk }));
+  check(gmd.resumen.titulo === MDX && gmd.resumen.cerTitulo === MDX && gmd.resumen.lec > 0 && gmd.resumen.lecOk && gmd.resumen.cerOk,
+        'Resumen: la MD a la tasa que se grafica; el CER en nominal, con su TIR proyectada', JSON.stringify(gmd.resumen));
+  check(gmd.curvas.titulo === MDX && gmd.curvas.n > 0 && gmd.curvas.ok, 'Curvas en pesos: cada bono en la MD que guarda el archivo', JSON.stringify(gmd.curvas));
+  check(gmd.fwd.th === 'MD' && gmd.fwd.n > 1 && gmd.fwd.orden && gmd.fwd.anios && gmd.fwdUsd.th === 'MD' && gmd.fwdUsd.n > 1 && gmd.fwdUsd.orden && gmd.fwdUsd.mac,
+        'la matriz de forwards se ordena y se lee por MD, en pesos y en dólares; el forward sigue con los años', JSON.stringify({ fwd: gmd.fwd, usd: gmd.fwdUsd }));
+  if (gmd.dual == null) omitir('Duales por duration modificada', 'sin gráfico de duales');
+  else check(gmd.dual === MDX, 'Duales: el eje X es la duration modificada', gmd.dual);
 
   // La solapa DUAL: cada pata al vencimiento con los senderos elegidos, quién
   // gana, y la indiferencia, que tiene que devolver exactamente la otra pata.
@@ -6389,8 +6469,9 @@ const omitir = (label, motivo) =>
       const ds = sintChart && sintChart.data.datasets.find(d => /^Sintético/.test(d.label));
       out.sint = ds ? ds.data.length : 0;
       out.esperados = SINT_DATA.filter(r => r.tea != null && r.diasFechaFixing > 0).length;
-      // El mismo número que la columna TIR, a los días del fixing, como en el Resumen.
-      out.mismos = !!ds && ds.data.every(p => SINT_DATA.some(r => sintNameFromVcto(r.dlkBond.vcto) === p.t && Math.abs(p.y - r.tea * 100) < 1e-9 && p.x === r.diasFechaFixing));
+      // El mismo número que la columna TIR, por la MD hasta el fixing, como en el Resumen.
+      out.mismos = !!ds && ds.data.every(p => SINT_DATA.some(r => sintNameFromVcto(r.dlkBond.vcto) === p.t && Math.abs(p.y - r.tea * 100) < 1e-9
+        && p.dias === r.diasFechaFixing && Math.abs(p.x - r.diasFechaFixing / 365 / (1 + r.tea)) < 1e-9));
       out.selector = !!document.querySelector('[data-curva-sel="sint"] select');
     }
     SINT_BONDS = previo; SINT_DATA = SINT_BONDS.map(sintEnrich); sintRenderTable();
@@ -8954,7 +9035,7 @@ const omitir = (label, motivo) =>
           tna: !!fila && fila.textContent.includes(fmtP2(ft.tna)),
           sinBorrar: !!fila && !fila.querySelector('.rbtn.del'),
           bonos: calcClave('tf').bonos().some(b => b.ticker === f.ticker),
-          grafico: !!curveChart && curveChart.data.datasets[0].data.some(p => Math.abs(p.y - f[chartMode]) < 1e-9 && p.x === f.dias),
+          grafico: !!curveChart && curveChart.data.datasets[0].data.some(p => Math.abs(p.y - f[chartMode]) < 1e-9 && Math.abs(p.x - f.modDuration) < 1e-9),
           run: !runGrupos()[0][1].some(b => b.ticker === f.ticker),
           pxc: !pxcGrupos().some(g => g[0] === 'Tasa fija' && g[1].some(b => b.ticker === f.ticker && !dualCombos('TAMAR').has(b.ticker))),
           suFamilia: fj.every(x => ({ cer: CER_BONDS, tamar: TAMAR_BONDS, dlk: DLK_BONDS }[x.fam] || []).some(b => b.ticker === x.ticker)),
